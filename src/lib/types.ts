@@ -109,6 +109,18 @@ export interface QaAttachment {
   created_at: string;
 }
 
+export interface QaCustomNode {
+  id: string;
+  name: string;
+  is_module: boolean;
+  screen_key: string | null;
+  parent_id: string | null;
+  linked_screen_keys: string[];
+  icon: string;
+  created_at: string;
+  updated_at: string;
+}
+
 export const QA_STATUS_META: Record<
   QaScreenStatus,
   {

@@ -30,21 +30,18 @@ export function QualityMaxMark({
       className={cn("h-9 w-9 shrink-0", className)}
       aria-label="QualityMax Logo"
     >
-      {/* Arco superior/esquerdo estilo GMax formando Q */}
       <path
         d="M36.5 11.5C23.6 10.6 12.6 20.4 11.8 33.3C11.1 45.2 19.6 55.3 31.1 56.8"
         stroke={arcPrimary}
         strokeWidth="7.5"
         strokeLinecap="round"
       />
-      {/* Arco inferior/direito azul institucional */}
       <path
         d="M25.5 55.5C34.5 58.2 44.6 54.4 49.8 46.2C52.6 41.8 53.7 36.6 53.1 31.5"
         stroke={arcAccent}
         strokeWidth="7.5"
         strokeLinecap="round"
       />
-      {/* Cauda do Q integrada ao selo Max */}
       <rect x="27" y="29" width="27" height="14" rx="4" fill={pillBg} />
       <text
         x="40.5"
@@ -59,7 +56,6 @@ export function QualityMaxMark({
       >
         Max
       </text>
-      {/* Pequeno selo de QA (quadrado + check) no canto superior direito */}
       <rect x="40" y="9" width="16" height="14" rx="3.2" fill={arcAccent} />
       <path
         d="M44 16.2L46.8 19L52.2 13.4"
@@ -75,73 +71,35 @@ export function QualityMaxMark({
 interface WordmarkProps {
   className?: string;
   size?: "sm" | "md" | "lg";
-  subtitle?: string;
 }
 
 /**
- * Wordmark no padrão exato de GerenteMax SOFTWARES -> QualityMax QUALITY ASSURANCE.
+ * Logo principal oficial enviada pelo usuário (tema claro e tema escuro).
  */
 export function QualityMaxWordmark({
   className,
   size = "lg",
-  subtitle = "QUALITY ASSURANCE",
 }: WordmarkProps) {
-  const sizes = {
-    sm: {
-      title: "text-xl",
-      sub: "text-[9px] tracking-[0.34em]",
-      reg: "text-[9px]",
-    },
-    md: {
-      title: "text-3xl",
-      sub: "text-[11px] tracking-[0.38em]",
-      reg: "text-[11px]",
-    },
-    lg: {
-      title: "text-5xl sm:text-6xl",
-      sub: "text-xs sm:text-sm tracking-[0.44em]",
-      reg: "text-sm",
-    },
+  const heightClass = {
+    sm: "h-8 sm:h-9",
+    md: "h-12 sm:h-14",
+    lg: "h-16 sm:h-20",
   }[size];
 
   return (
-    <div className={cn("inline-flex flex-col select-none", className)}>
-      <div className="flex items-start leading-none">
-        <span
-          className={cn(
-            "font-extrabold italic tracking-tight text-[#111318] dark:text-white",
-            sizes.title
-          )}
-        >
-          Quality
-        </span>
-        <span
-          className={cn(
-            "font-extrabold italic tracking-tight text-[#0052A5] dark:text-[#3b93ec]",
-            sizes.title
-          )}
-        >
-          Max
-        </span>
-        <span
-          className={cn(
-            "ml-0.5 mt-0.5 font-semibold text-[#646e82]",
-            sizes.reg
-          )}
-        >
-          ®
-        </span>
-      </div>
-      <div className="mt-1 flex justify-end pr-2">
-        <span
-          className={cn(
-            "font-medium uppercase text-[#565f73] dark:text-[#98a2b3]",
-            sizes.sub
-          )}
-        >
-          {subtitle}
-        </span>
-      </div>
+    <div className={cn("inline-flex items-center select-none", className)}>
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/qualitymax-logo.png"
+        alt="QualityMax — Quality Assurance"
+        className={cn("w-auto object-contain dark:hidden", heightClass)}
+      />
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img
+        src="/qualitymax-logo-dark.png"
+        alt="QualityMax — Quality Assurance"
+        className={cn("hidden w-auto object-contain dark:block", heightClass)}
+      />
     </div>
   );
 }

@@ -11,6 +11,7 @@ import {
   ExternalLink,
   FileText,
   Home,
+  Layers,
   Maximize2,
   Moon,
   RefreshCw,
@@ -24,7 +25,6 @@ import { ReportCornerPanel } from "./ReportCornerPanel";
 import { QualityMaxWordmark } from "@/components/brand/QualityMaxLogo";
 import { ErpIcon } from "@/components/ui/ErpIcon";
 import { useQa } from "@/context/QaContext";
-import { getAllErpScreens } from "@/data/erp-navigation";
 import { ERP_HOMOLOG_BASE_URL } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 
@@ -32,12 +32,14 @@ const TOP_NAV_LINKS = [
   { href: "/", label: "Início", icon: Home },
   { href: "/checklists", label: "Checklists", icon: ClipboardList },
   { href: "/desenvolvedores", label: "Desenvolvedores", icon: Users },
+  { href: "/modulos", label: "Telas & Módulos", icon: Layers },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const router = useRouter();
   const {
+    allScreens,
     darkMode,
     toggleDarkMode,
     reportOpen,
@@ -51,7 +53,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
-  const allScreens = useMemo(() => getAllErpScreens(), []);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {

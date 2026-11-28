@@ -5,6 +5,7 @@ import type {
   QaChecklistItem,
   QaChecklistRun,
   QaChecklistRunItem,
+  QaCustomNode,
   QaDeveloper,
   QaRunItemStatus,
   QaRunStatus,
@@ -491,5 +492,97 @@ export async function deleteAttachment(attachment: QaAttachment): Promise<void> 
     .from("qa_attachments")
     .delete()
     .eq("id", attachment.id);
+  if (error) throw error;
+}
+
+
+// ============================================================================
+// CUSTOM SCREENS & MODULES (qa_custom_nodes)
+// ============================================================================
+
+export async function fetchCustomNodes(): Promise<QaCustomNode[]> {
+  const { data, error } = await supabase
+    .from("qa_custom_nodes")
+    .select("*")
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as QaCustomNode[];
+}
+
+export function slugifyScreenRoute(name: string): string {
+  const base = name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `/custom/${base || "tela"}-${Date.now().toString(36).slice(-4)}`;
+}
+
+export async function createCustomNode(payload: {
+  name: string;
+  is_module: boolean;
+  parent_id: string | null;
+  linked_screen_keys: string[];
+  icon: string;
+}): Promise<QaCustomNode> {
+  const screenKey = payload.is_module
+    ? null
+    : slugifyScreenRoute(payload.name);
+
+  const { data, error } = await supabase
+    .from("qa_custom_nodes")
+    .insert({
+      name: payload.name.trim(),
+      is_module: payload.is_module,
+      screen_key: screenKey,
+      parent_id: payload.parent_id || null,
+      linked_screen_keys: payload.is_module ? payload.linked_screen_keys : [],
+      icon: payload.icon || "box",
+    })
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaCustomNode;
+}
+
+export async function updateCustomNode(
+  id: string,
+  payload: {
+    name: string;
+    is_module: boolean;
+    screen_key: string | null;
+    parent_id: string | null;
+    linked_screen_keys: string[];
+    icon: string;
+  }
+): Promise<QaCustomNode> {
+  const nextScreenKey = payload.is_module
+    ? null
+    : payload.screen_key || slugifyScreenRoute(payload.name);
+
+  const { data, error } = await supabase
+    .from("qa_custom_nodes")
+    .update({
+      name: payload.name.trim(),
+      is_module: payload.is_module,
+      screen_key: nextScreenKey,
+      parent_id: payload.parent_id || null,
+      linked_screen_keys: payload.is_module ? payload.linked_screen_keys : [],
+      icon: payload.icon || "box",
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id)
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaCustomNode;
+}
+
+export async function deleteCustomNode(id: string): Promise<void> {
+  const { error } = await supabase
+    .from("qa_custom_nodes")
+    .delete()
+    .eq("id", id);
   if (error) throw error;
 }

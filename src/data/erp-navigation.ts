@@ -1,3 +1,5 @@
+import type { QaCustomNode } from "@/lib/types";
+
 export type ErpIconName =
   | "home"
   | "star"
@@ -1191,4 +1193,280 @@ export function collectScreenKeysInModule(mod: ErpRailModule): string[] {
     }
   }
   return Array.from(keys);
+}
+
+export const ERP_ICON_CATALOG: { name: ErpIconName; label: string }[] = [
+  { name: "home", label: "Início / Casa" },
+  { name: "layout-dashboard", label: "Dashboard" },
+  { name: "book-open", label: "Cadastros" },
+  { name: "box", label: "Módulo / Caixa" },
+  { name: "boxes", label: "Estoque / Cargas" },
+  { name: "clipboard-list", label: "Checklist / Lista" },
+  { name: "truck", label: "Frota / Caminhão" },
+  { name: "car", label: "Veículo" },
+  { name: "fuel", label: "Combustível" },
+  { name: "route", label: "Rota" },
+  { name: "map-pin", label: "Local / Pino" },
+  { name: "map-pinned", label: "Monitoramento" },
+  { name: "banknote", label: "Financeiro / Dinheiro" },
+  { name: "wallet", label: "Carteira / Pagamento" },
+  { name: "hand-coins", label: "Contas / Recebíveis" },
+  { name: "shopping-cart", label: "Comercial / Vendas" },
+  { name: "store", label: "Loja / Adiantamento" },
+  { name: "target", label: "Metas / Gerencial" },
+  { name: "trending-up", label: "Produtividade" },
+  { name: "trophy", label: "Ranking" },
+  { name: "gauge", label: "Disponibilidade" },
+  { name: "users", label: "Usuários / Pessoas" },
+  { name: "shield-check", label: "Permissões / Segurança" },
+  { name: "package", label: "Produto" },
+  { name: "layers", label: "Grupos / Camadas" },
+  { name: "building-2", label: "Empresa" },
+  { name: "tag", label: "Segmento / Etiqueta" },
+  { name: "file-text", label: "Documento / Fiscal" },
+  { name: "file-pen-line", label: "Pedidos / Edição" },
+  { name: "square-kanban", label: "Fluxos / Kanban" },
+  { name: "hourglass", label: "Atrasos / Tempo" },
+  { name: "wrench", label: "Manutenção / Útil" },
+  { name: "settings", label: "Configurações" },
+  { name: "folder-tree", label: "Modelos / Árvore" },
+  { name: "split", label: "Rateio / Divisão" },
+  { name: "wheat", label: "Safra / Agro" },
+  { name: "message-circle", label: "Chat / Mensagens" },
+  { name: "star", label: "Favorito / Atalho" },
+];
+
+export interface ParentTargetOption {
+  id: string;
+  label: string;
+  breadcrumb: string;
+  icon: ErpIconName;
+  isCustom?: boolean;
+}
+
+function cloneNodes(nodes: ErpNavNode[]): ErpNavNode[] {
+  return nodes.map((n) =>
+    n.kind === "screen"
+      ? { ...n }
+      : { ...n, children: cloneNodes(n.children) }
+  );
+}
+
+function findGroupById(
+  nodes: ErpNavNode[],
+  targetId: string
+): ErpNavGroup | null {
+  for (const n of nodes) {
+    if (n.kind === "group") {
+      if (n.id === targetId) return n;
+      const found = findGroupById(n.children, targetId);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function collectParentTargetsFromNodes(
+  nodes: ErpNavNode[],
+  trail: string[],
+  out: ParentTargetOption[]
+) {
+  for (const n of nodes) {
+    if (n.kind === "group") {
+      const nextTrail = [...trail, n.label];
+      out.push({
+        id: n.id,
+        label: n.label,
+        breadcrumb: nextTrail.join(" › "),
+        icon: n.icon,
+      });
+      collectParentTargetsFromNodes(n.children, nextTrail, out);
+    }
+  }
+}
+
+export function buildMergedNavigation(customNodes: QaCustomNode[]): {
+  railModules: ErpRailModule[];
+  allScreens: FlatErpScreen[];
+  parentTargets: ParentTargetOption[];
+} {
+  const railModules: ErpRailModule[] = ERP_RAIL_MODULES.map((m) => ({
+    ...m,
+    children: cloneNodes(m.children),
+  }));
+
+  const nativeScreens = getAllErpScreens();
+  const screenMetaByKey = new Map<string, FlatErpScreen>();
+  for (const s of nativeScreens) {
+    screenMetaByKey.set(s.screenKey, s);
+  }
+  for (const cn of customNodes) {
+    if (!cn.is_module && cn.screen_key) {
+      screenMetaByKey.set(cn.screen_key, {
+        screenKey: cn.screen_key,
+        label: cn.name,
+        moduleName: "Personalizado",
+        breadcrumb: [cn.name],
+        icon: (cn.icon as ErpIconName) || "box",
+      });
+    }
+  }
+
+  const customModules = customNodes.filter((n) => n.is_module);
+  const customScreens = customNodes.filter((n) => !n.is_module && n.screen_key);
+
+  const customGroupMap = new Map<string, ErpNavGroup>();
+  const customRailMap = new Map<string, ErpRailModule>();
+
+  // 1. Instantiate custom modules (root rail or nested group)
+  for (const cm of customModules) {
+    const icon = (cm.icon as ErpIconName) || "box";
+    const linkedChildren: ErpNavNode[] = (cm.linked_screen_keys ?? [])
+      .map((key) => {
+        const meta = screenMetaByKey.get(key);
+        if (!meta) return null;
+        return {
+          kind: "screen" as const,
+          id: `linked-${cm.id}-${key}`,
+          label: meta.label,
+          screenKey: meta.screenKey,
+          icon: meta.icon,
+        };
+      })
+      .filter((x): x is ErpNavScreen => Boolean(x));
+
+    if (!cm.parent_id) {
+      const mod: ErpRailModule = {
+        id: cm.id,
+        label: cm.name,
+        icon,
+        children: linkedChildren,
+      };
+      customRailMap.set(cm.id, mod);
+    } else {
+      const grp: ErpNavGroup = {
+        kind: "group",
+        id: cm.id,
+        label: cm.name,
+        icon,
+        count: linkedChildren.length,
+        children: linkedChildren,
+      };
+      customGroupMap.set(cm.id, grp);
+    }
+  }
+
+  // Helper to locate a target container (rail module or group) by id
+  const findTargetContainer = (
+    targetId: string
+  ): { children: ErpNavNode[]; isModule?: ErpRailModule; isGroup?: ErpNavGroup } | null => {
+    const rail =
+      railModules.find((m) => m.id === targetId) ??
+      customRailMap.get(targetId);
+    if (rail) return { children: rail.children, isModule: rail };
+
+    const customGrp = customGroupMap.get(targetId);
+    if (customGrp) return { children: customGrp.children, isGroup: customGrp };
+
+    for (const m of railModules) {
+      const grp = findGroupById(m.children, targetId);
+      if (grp) return { children: grp.children, isGroup: grp };
+    }
+    return null;
+  };
+
+  // Attach root custom modules before Medcenter
+  const medcenterIndex = railModules.findIndex((m) => m.id === "medcenter");
+  const rootCustomModules = Array.from(customRailMap.values());
+  if (medcenterIndex >= 0) {
+    railModules.splice(medcenterIndex, 0, ...rootCustomModules);
+  } else {
+    railModules.push(...rootCustomModules);
+  }
+
+  // 2. Attach nested custom modules into their parents
+  for (const cm of customModules) {
+    if (!cm.parent_id) continue;
+    const grp = customGroupMap.get(cm.id);
+    if (!grp) continue;
+    const parent = findTargetContainer(cm.parent_id);
+    if (parent) {
+      parent.children.push(grp);
+      if (parent.isModule?.isEmptyModule) {
+        parent.isModule.isEmptyModule = false;
+      }
+      if (parent.isGroup) {
+        parent.isGroup.count = (parent.isGroup.count ?? parent.children.length - 1) + 1;
+      }
+    } else {
+      // Fallback: put as root module if parent no longer exists
+      railModules.push({
+        id: cm.id,
+        label: cm.name,
+        icon: grp.icon,
+        children: grp.children,
+      });
+    }
+  }
+
+  // 3. Attach custom screens into their linked parents
+  for (const cs of customScreens) {
+    const screenNode: ErpNavScreen = {
+      kind: "screen",
+      id: cs.id,
+      label: cs.name,
+      screenKey: cs.screen_key!,
+      icon: (cs.icon as ErpIconName) || "box",
+    };
+
+    const parent = cs.parent_id ? findTargetContainer(cs.parent_id) : null;
+    if (parent) {
+      parent.children.push(screenNode);
+      if (parent.isModule?.isEmptyModule) {
+        parent.isModule.isEmptyModule = false;
+      }
+      if (parent.isGroup) {
+        parent.isGroup.count = parent.children.length;
+      }
+    } else {
+      const fallback = railModules.find((m) => m.id === "util");
+      fallback?.children.push(screenNode);
+    }
+  }
+
+  // 4. Collect merged flat screens
+  const mergedMap = new Map<string, FlatErpScreen>();
+  const ordered = [
+    ...railModules.filter(
+      (m) => m.dividerBefore || m.id === "fluxos" || m.id === "util" || customRailMap.has(m.id)
+    ),
+    ...railModules.filter(
+      (m) => !m.dividerBefore && m.id !== "fluxos" && m.id !== "util" && !customRailMap.has(m.id)
+    ),
+  ];
+
+  for (const mod of ordered) {
+    if (mod.children.length === 0) continue;
+    collectScreensFromNodes(mod.children, mod.label, [mod.label], mergedMap);
+  }
+
+  // 5. Collect all parent targets (for linking dropdown)
+  const parentTargets: ParentTargetOption[] = [];
+  for (const mod of railModules) {
+    if (mod.id === "atalhos") continue;
+    parentTargets.push({
+      id: mod.id,
+      label: mod.label,
+      breadcrumb: mod.label,
+      icon: mod.icon,
+      isCustom: customRailMap.has(mod.id),
+    });
+    collectParentTargetsFromNodes(mod.children, [mod.label], parentTargets);
+  }
+
+  return {
+    railModules,
+    allScreens: Array.from(mergedMap.values()),
+    parentTargets,
+  };
 }

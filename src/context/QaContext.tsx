@@ -8,11 +8,18 @@ import React, {
   useMemo,
   useState,
 } from "react";
-import { DEFAULT_PINNED_SCREEN_KEYS } from "@/data/erp-navigation";
+import {
+  DEFAULT_PINNED_SCREEN_KEYS,
+  buildMergedNavigation,
+  type ErpRailModule,
+  type FlatErpScreen,
+  type ParentTargetOption,
+} from "@/data/erp-navigation";
 import {
   fetchAttachments,
   fetchChecklistRuns,
   fetchChecklists,
+  fetchCustomNodes,
   fetchDevelopers,
   fetchScreenReviews,
 } from "@/lib/qa-api";
@@ -20,6 +27,7 @@ import type {
   QaAttachment,
   QaChecklist,
   QaChecklistRun,
+  QaCustomNode,
   QaDeveloper,
   QaScreenReview,
 } from "@/lib/types";
@@ -39,6 +47,11 @@ interface QaContextValue {
   checklists: QaChecklist[];
   runs: QaChecklistRun[];
   attachments: QaAttachment[];
+  customNodes: QaCustomNode[];
+  railModules: ErpRailModule[];
+  allScreens: FlatErpScreen[];
+  parentTargets: ParentTargetOption[];
+  findScreenByKey: (screenKey: string) => FlatErpScreen | undefined;
   pinnedKeys: string[];
   togglePin: (screenKey: string) => void;
   darkMode: boolean;
@@ -64,6 +77,7 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
   const [checklists, setChecklists] = useState<QaChecklist[]>([]);
   const [runs, setRuns] = useState<QaChecklistRun[]>([]);
   const [attachments, setAttachments] = useState<QaAttachment[]>([]);
+  const [customNodes, setCustomNodes] = useState<QaCustomNode[]>([]);
   const [pinnedKeys, setPinnedKeys] = useState<string[]>(
     DEFAULT_PINNED_SCREEN_KEYS
   );
@@ -89,18 +103,20 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
   const refreshAll = useCallback(async () => {
     try {
       setError(null);
-      const [devs, revs, chks, rns, atts] = await Promise.all([
+      const [devs, revs, chks, rns, atts, nodes] = await Promise.all([
         fetchDevelopers(),
         fetchScreenReviews(),
         fetchChecklists(),
         fetchChecklistRuns(),
         fetchAttachments(),
+        fetchCustomNodes(),
       ]);
       setDevelopers(devs);
       setScreenReviews(revs);
       setChecklists(chks);
       setRuns(rns);
       setAttachments(atts);
+      setCustomNodes(nodes);
     } catch (err) {
       const msg =
         err instanceof Error ? err.message : "Falha ao carregar dados do QA.";
@@ -171,6 +187,17 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
     return map;
   }, [screenReviews]);
 
+  const mergedNav = useMemo(
+    () => buildMergedNavigation(customNodes),
+    [customNodes]
+  );
+
+  const findScreenByKey = useCallback(
+    (screenKey: string) =>
+      mergedNav.allScreens.find((s) => s.screenKey === screenKey),
+    [mergedNav.allScreens]
+  );
+
   const value = useMemo<QaContextValue>(
     () => ({
       loading,
@@ -181,6 +208,11 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       checklists,
       runs,
       attachments,
+      customNodes,
+      railModules: mergedNav.railModules,
+      allScreens: mergedNav.allScreens,
+      parentTargets: mergedNav.parentTargets,
+      findScreenByKey,
       pinnedKeys,
       togglePin,
       darkMode,
@@ -201,6 +233,9 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       checklists,
       runs,
       attachments,
+      customNodes,
+      mergedNav,
+      findScreenByKey,
       pinnedKeys,
       togglePin,
       darkMode,

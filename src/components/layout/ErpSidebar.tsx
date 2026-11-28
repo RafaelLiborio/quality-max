@@ -6,11 +6,8 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import { ChevronRight, Search, Star, X } from "lucide-react";
 import {
-  ERP_RAIL_MODULES,
   collectScreenKeysInModule,
   collectScreenKeysInNode,
-  findErpScreenByKey,
-  getAllErpScreens,
   type ErpNavGroup,
   type ErpNavNode,
   type ErpRailModule,
@@ -33,7 +30,14 @@ export function ErpSidebar() {
   const activeScreenKey =
     pathname === "/tela" ? searchParams.get("key") ?? "" : "";
 
-  const { reviewsByKey, pinnedKeys, togglePin } = useQa();
+  const {
+    railModules,
+    allScreens,
+    findScreenByKey,
+    reviewsByKey,
+    pinnedKeys,
+    togglePin,
+  } = useQa();
 
   const [panelOpen, setPanelOpen] = useState(true);
   const [selectedRailId, setSelectedRailId] = useState<string>("todo");
@@ -42,8 +46,8 @@ export function ErpSidebar() {
   const [navDir, setNavDir] = useState<1 | -1>(1);
 
   const activeModule: ErpRailModule | null = useMemo(
-    () => ERP_RAIL_MODULES.find((m) => m.id === selectedRailId) ?? null,
-    [selectedRailId]
+    () => railModules.find((m) => m.id === selectedRailId) ?? null,
+    [railModules, selectedRailId]
   );
 
   const handleSelectRail = (mod: ErpRailModule) => {
@@ -107,8 +111,6 @@ export function ErpSidebar() {
     return selectedRailId;
   }, [searchQuery, crumbs, selectedRailId]);
 
-  const allScreens = useMemo(() => getAllErpScreens(), []);
-
   const searchResults = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     if (!q) return null;
@@ -131,28 +133,20 @@ export function ErpSidebar() {
     collect(currentNodes);
 
     return Array.from(keys)
-      .map((k) => findErpScreenByKey(k))
+      .map((k) => findScreenByKey(k))
       .filter((s): s is NonNullable<typeof s> => Boolean(s))
       .filter(
         (s) =>
           s.label.toLowerCase().includes(q) ||
           s.screenKey.toLowerCase().includes(q)
       );
-  }, [searchQuery, selectedRailId, crumbs.length, allScreens, currentNodes]);
+  }, [searchQuery, selectedRailId, crumbs.length, allScreens, currentNodes, findScreenByKey]);
 
-  const topRailItems = ERP_RAIL_MODULES.filter(
-    (m) =>
-      !m.dividerBefore &&
-      m.id !== "fluxos" &&
-      m.id !== "util" &&
-      m.id !== "medcenter"
+  const topRailItems = railModules.filter(
+    (m) => m.id === "inicio" || m.id === "atalhos" || m.id === "dashboards" || m.id === "cadastros"
   );
-  const moduleRailItems = ERP_RAIL_MODULES.filter(
-    (m) =>
-      m.dividerBefore ||
-      m.id === "fluxos" ||
-      m.id === "util" ||
-      m.id === "medcenter"
+  const moduleRailItems = railModules.filter(
+    (m) => m.id !== "inicio" && m.id !== "atalhos" && m.id !== "dashboards" && m.id !== "cadastros"
   );
 
   const getStatusDot = (screenKey: string) => {
@@ -494,7 +488,7 @@ export function ErpSidebar() {
                       </Link>
                       {renderScreenLink("/inicio", "Início (ERP)", "home")}
 
-                      {ERP_RAIL_MODULES.filter(
+                      {railModules.filter(
                         (m) => m.id === "dashboards" || m.id === "cadastros"
                       ).map((mod) => {
                         const keys = collectScreenKeysInModule(mod);
@@ -569,7 +563,7 @@ export function ErpSidebar() {
                         </div>
                       ) : (
                         pinnedKeys.map((key) => {
-                          const scr = findErpScreenByKey(key);
+                          const scr = findScreenByKey(key);
                           if (!scr) return null;
                           return renderScreenLink(
                             scr.screenKey,

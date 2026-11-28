@@ -17,7 +17,6 @@ import {
 } from "lucide-react";
 import { useQa } from "@/context/QaContext";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
-import { getAllErpScreens } from "@/data/erp-navigation";
 import {
   deleteChecklistTemplate,
   launchChecklistToScreens,
@@ -45,8 +44,8 @@ const makeDraftItem = (
 });
 
 export default function ChecklistsPage() {
-  const { checklists, runs, developers, refreshAll, notify } = useQa();
-  const allScreens = useMemo(() => getAllErpScreens(), []);
+  const { allScreens, checklists, runs, developers, refreshAll, notify } =
+    useQa();
 
   // Editor de modelo
   const [editingId, setEditingId] = useState<string | undefined>(undefined);

@@ -16,16 +16,14 @@ import {
 import { QualityMaxWordmark } from "@/components/brand/QualityMaxLogo";
 import { ErpIcon } from "@/components/ui/ErpIcon";
 import { useQa } from "@/context/QaContext";
-import {
-  ERP_RAIL_MODULES,
-  collectScreenKeysInModule,
-  getAllErpScreens,
-} from "@/data/erp-navigation";
+import { collectScreenKeysInModule } from "@/data/erp-navigation";
 import { QA_STATUS_META } from "@/lib/types";
 import { cn, formatShortDateBr } from "@/lib/utils";
 
 export default function DashboardHomePage() {
   const {
+    railModules,
+    allScreens,
     screenReviews,
     developers,
     checklists,
@@ -33,8 +31,6 @@ export default function DashboardHomePage() {
     attachments,
     reviewsByKey,
   } = useQa();
-
-  const allScreens = useMemo(() => getAllErpScreens(), []);
 
   const summary = useMemo(() => {
     const verified = screenReviews.filter((r) => r.status !== "pendente");
@@ -54,7 +50,7 @@ export default function DashboardHomePage() {
   }, [allScreens.length, screenReviews]);
 
   const moduleProgress = useMemo(() => {
-    return ERP_RAIL_MODULES.filter((m) => m.children.length > 0).map((mod) => {
+    return railModules.filter((m) => m.children.length > 0).map((mod) => {
       const keys = collectScreenKeysInModule(mod);
       let verified = 0;
       let changed = 0;
@@ -74,7 +70,7 @@ export default function DashboardHomePage() {
         pct: keys.length > 0 ? Math.round((verified / keys.length) * 100) : 0,
       };
     });
-  }, [reviewsByKey]);
+  }, [railModules, reviewsByKey]);
 
   const devStats = useMemo(() => {
     return developers.map((dev) => {

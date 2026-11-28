@@ -18,13 +18,13 @@ import {
   X,
 } from "lucide-react";
 import { useQa } from "@/context/QaContext";
-import { getAllErpScreens } from "@/data/erp-navigation";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
 import { QA_STATUS_META, type QaScreenStatus } from "@/lib/types";
 import { cn, formatShortDateBr } from "@/lib/utils";
 
 export function ReportCornerPanel() {
   const {
+    allScreens,
     screenReviews,
     developers,
     runs,
@@ -39,7 +39,7 @@ export function ReportCornerPanel() {
   const [devFilter, setDevFilter] = useState<string>("all");
   const [statusFilter, setStatusFilter] = useState<string>("all");
 
-  const totalErpScreens = useMemo(() => getAllErpScreens().length, []);
+  const totalErpScreens = allScreens.length;
 
   const devMap = useMemo(() => {
     const map = new Map<string, (typeof developers)[number]>();

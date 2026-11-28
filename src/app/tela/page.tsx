@@ -22,7 +22,6 @@ import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
 import { MediaAttachmentsPanel } from "@/components/qa/MediaAttachmentsPanel";
 import { ScreenChecklistRunCard } from "@/components/qa/ScreenChecklistRunCard";
 import { useQa } from "@/context/QaContext";
-import { findErpScreenByKey } from "@/data/erp-navigation";
 import {
   fetchScreenReviewHistory,
   launchChecklistToScreens,
@@ -40,28 +39,29 @@ function ScreenWorkspaceInner() {
   const searchParams = useSearchParams();
   const screenKey = searchParams.get("key") || "/inicio";
 
+  const {
+    developers,
+    reviewsByKey,
+    checklists,
+    runs,
+    findScreenByKey,
+    pinnedKeys,
+    togglePin,
+    refreshAll,
+    notify,
+  } = useQa();
+
   const screenMeta = useMemo(
     () =>
-      findErpScreenByKey(screenKey) ?? {
+      findScreenByKey(screenKey) ?? {
         screenKey,
         label: screenKey,
         moduleName: "ERP",
         breadcrumb: ["ERP", screenKey],
         icon: "box" as const,
       },
-    [screenKey]
+    [screenKey, findScreenByKey]
   );
-
-  const {
-    developers,
-    reviewsByKey,
-    checklists,
-    runs,
-    pinnedKeys,
-    togglePin,
-    refreshAll,
-    notify,
-  } = useQa();
 
   const existingReview = reviewsByKey.get(screenKey);
   const screenRuns = useMemo(
