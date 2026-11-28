@@ -1,0 +1,225 @@
+"use client";
+
+import React, {
+  createContext,
+  useCallback,
+  useContext,
+  useEffect,
+  useMemo,
+  useState,
+} from "react";
+import { DEFAULT_PINNED_SCREEN_KEYS } from "@/data/erp-navigation";
+import {
+  fetchAttachments,
+  fetchChecklistRuns,
+  fetchChecklists,
+  fetchDevelopers,
+  fetchScreenReviews,
+} from "@/lib/qa-api";
+import type {
+  QaAttachment,
+  QaChecklist,
+  QaChecklistRun,
+  QaDeveloper,
+  QaScreenReview,
+} from "@/lib/types";
+
+export interface ToastMessage {
+  id: string;
+  title: string;
+  type: "success" | "error" | "info";
+}
+
+interface QaContextValue {
+  loading: boolean;
+  error: string | null;
+  developers: QaDeveloper[];
+  screenReviews: QaScreenReview[];
+  reviewsByKey: Map<string, QaScreenReview>;
+  checklists: QaChecklist[];
+  runs: QaChecklistRun[];
+  attachments: QaAttachment[];
+  pinnedKeys: string[];
+  togglePin: (screenKey: string) => void;
+  darkMode: boolean;
+  toggleDarkMode: () => void;
+  reportOpen: boolean;
+  setReportOpen: (open: boolean) => void;
+  refreshAll: () => Promise<void>;
+  notify: (title: string, type?: ToastMessage["type"]) => void;
+  toasts: ToastMessage[];
+  dismissToast: (id: string) => void;
+}
+
+const QaContext = createContext<QaContextValue | null>(null);
+
+const PINNED_STORAGE_KEY = "qualitymax_pinned_screens_v1";
+const THEME_STORAGE_KEY = "qualitymax_theme_v1";
+
+export function QaProvider({ children }: { children: React.ReactNode }) {
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [developers, setDevelopers] = useState<QaDeveloper[]>([]);
+  const [screenReviews, setScreenReviews] = useState<QaScreenReview[]>([]);
+  const [checklists, setChecklists] = useState<QaChecklist[]>([]);
+  const [runs, setRuns] = useState<QaChecklistRun[]>([]);
+  const [attachments, setAttachments] = useState<QaAttachment[]>([]);
+  const [pinnedKeys, setPinnedKeys] = useState<string[]>(
+    DEFAULT_PINNED_SCREEN_KEYS
+  );
+  const [darkMode, setDarkMode] = useState(false);
+  const [reportOpen, setReportOpen] = useState(true);
+  const [toasts, setToasts] = useState<ToastMessage[]>([]);
+
+  const dismissToast = useCallback((id: string) => {
+    setToasts((prev) => prev.filter((t) => t.id !== id));
+  }, []);
+
+  const notify = useCallback(
+    (title: string, type: ToastMessage["type"] = "success") => {
+      const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+      setToasts((prev) => [...prev.slice(-3), { id, title, type }]);
+      setTimeout(() => {
+        dismissToast(id);
+      }, 4000);
+    },
+    [dismissToast]
+  );
+
+  const refreshAll = useCallback(async () => {
+    try {
+      setError(null);
+      const [devs, revs, chks, rns, atts] = await Promise.all([
+        fetchDevelopers(),
+        fetchScreenReviews(),
+        fetchChecklists(),
+        fetchChecklistRuns(),
+        fetchAttachments(),
+      ]);
+      setDevelopers(devs);
+      setScreenReviews(revs);
+      setChecklists(chks);
+      setRuns(rns);
+      setAttachments(atts);
+    } catch (err) {
+      const msg =
+        err instanceof Error ? err.message : "Falha ao carregar dados do QA.";
+      setError(msg);
+    } finally {
+      setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    refreshAll();
+  }, [refreshAll]);
+
+  useEffect(() => {
+    try {
+      const savedPins = localStorage.getItem(PINNED_STORAGE_KEY);
+      if (savedPins) {
+        const parsed = JSON.parse(savedPins);
+        if (Array.isArray(parsed)) setPinnedKeys(parsed);
+      }
+      const savedTheme = localStorage.getItem(THEME_STORAGE_KEY);
+      if (savedTheme === "dark") {
+        setDarkMode(true);
+        document.documentElement.classList.add("dark");
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const togglePin = useCallback((screenKey: string) => {
+    setPinnedKeys((prev) => {
+      const exists = prev.includes(screenKey);
+      const next = exists
+        ? prev.filter((k) => k !== screenKey)
+        : [screenKey, ...prev];
+      try {
+        localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const toggleDarkMode = useCallback(() => {
+    setDarkMode((prev) => {
+      const next = !prev;
+      if (next) {
+        document.documentElement.classList.add("dark");
+      } else {
+        document.documentElement.classList.remove("dark");
+      }
+      try {
+        localStorage.setItem(THEME_STORAGE_KEY, next ? "dark" : "light");
+      } catch {
+        // ignore
+      }
+      return next;
+    });
+  }, []);
+
+  const reviewsByKey = useMemo(() => {
+    const map = new Map<string, QaScreenReview>();
+    for (const r of screenReviews) {
+      map.set(r.screen_key, r);
+    }
+    return map;
+  }, [screenReviews]);
+
+  const value = useMemo<QaContextValue>(
+    () => ({
+      loading,
+      error,
+      developers,
+      screenReviews,
+      reviewsByKey,
+      checklists,
+      runs,
+      attachments,
+      pinnedKeys,
+      togglePin,
+      darkMode,
+      toggleDarkMode,
+      reportOpen,
+      setReportOpen,
+      refreshAll,
+      notify,
+      toasts,
+      dismissToast,
+    }),
+    [
+      loading,
+      error,
+      developers,
+      screenReviews,
+      reviewsByKey,
+      checklists,
+      runs,
+      attachments,
+      pinnedKeys,
+      togglePin,
+      darkMode,
+      toggleDarkMode,
+      reportOpen,
+      refreshAll,
+      notify,
+      toasts,
+      dismissToast,
+    ]
+  );
+
+  return <QaContext.Provider value={value}>{children}</QaContext.Provider>;
+}
+
+export function useQa() {
+  const ctx = useContext(QaContext);
+  if (!ctx) {
+    throw new Error("useQa deve ser utilizado dentro de QaProvider.");
+  }
+  return ctx;
+}

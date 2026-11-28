@@ -1,0 +1,96 @@
+"use client";
+
+import React from "react";
+import {
+  Banknote,
+  BookOpen,
+  Box,
+  Boxes,
+  Building2,
+  Car,
+  ClipboardList,
+  FilePenLine,
+  FileText,
+  FolderTree,
+  Fuel,
+  Gauge,
+  HandCoins,
+  Home,
+  Hourglass,
+  Layers,
+  LayoutDashboard,
+  MapPin,
+  MapPinned,
+  MessageCircle,
+  Package,
+  Route,
+  Settings,
+  ShieldCheck,
+  ShoppingCart,
+  Split,
+  SquareKanban,
+  Star,
+  Store,
+  Tag,
+  Target,
+  TrendingUp,
+  Trophy,
+  Truck,
+  Users,
+  Wallet,
+  Wheat,
+  Wrench,
+} from "lucide-react";
+import type { ErpIconName } from "@/data/erp-navigation";
+
+const ICON_MAP: Record<ErpIconName, React.ComponentType<{ className?: string }>> = {
+  home: Home,
+  star: Star,
+  "layout-dashboard": LayoutDashboard,
+  "book-open": BookOpen,
+  box: Box,
+  "clipboard-list": ClipboardList,
+  truck: Truck,
+  banknote: Banknote,
+  "square-kanban": SquareKanban,
+  wrench: Wrench,
+  "shopping-cart": ShoppingCart,
+  target: Target,
+  "file-pen-line": FilePenLine,
+  "map-pinned": MapPinned,
+  boxes: Boxes,
+  trophy: Trophy,
+  "trending-up": TrendingUp,
+  gauge: Gauge,
+  "hand-coins": HandCoins,
+  users: Users,
+  "shield-check": ShieldCheck,
+  package: Package,
+  layers: Layers,
+  "building-2": Building2,
+  tag: Tag,
+  settings: Settings,
+  "file-text": FileText,
+  wheat: Wheat,
+  route: Route,
+  "map-pin": MapPin,
+  split: Split,
+  car: Car,
+  fuel: Fuel,
+  "folder-tree": FolderTree,
+  wallet: Wallet,
+  "message-circle": MessageCircle,
+  store: Store,
+  hourglass: Hourglass,
+};
+
+export function ErpIcon({
+  name,
+  className = "h-4 w-4",
+}: {
+  name: ErpIconName;
+  className?: string;
+}) {
+  const Icon = ICON_MAP[name] ?? Box;
+  return <Icon className={className} />;
+}

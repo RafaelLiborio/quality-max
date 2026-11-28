@@ -1,0 +1,495 @@
+import { QA_ATTACHMENTS_BUCKET, supabase } from "./supabase";
+import type {
+  QaAttachment,
+  QaChecklist,
+  QaChecklistItem,
+  QaChecklistRun,
+  QaChecklistRunItem,
+  QaDeveloper,
+  QaRunItemStatus,
+  QaRunStatus,
+  QaScreenReview,
+  QaScreenReviewHistory,
+  QaScreenStatus,
+} from "./types";
+
+// ============================================================================
+// DEVELOPERS
+// ============================================================================
+
+export async function fetchDevelopers(): Promise<QaDeveloper[]> {
+  const { data, error } = await supabase
+    .from("qa_developers")
+    .select("*")
+    .order("name", { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as QaDeveloper[];
+}
+
+export async function createDeveloper(payload: {
+  name: string;
+  role: string;
+  email: string;
+  avatar_color: string;
+  active?: boolean;
+}): Promise<QaDeveloper> {
+  const { data, error } = await supabase
+    .from("qa_developers")
+    .insert({
+      name: payload.name.trim(),
+      role: payload.role.trim() || "Desenvolvedor Full Stack",
+      email: payload.email.trim(),
+      avatar_color: payload.avatar_color || "#0052A5",
+      active: payload.active ?? true,
+    })
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaDeveloper;
+}
+
+export async function updateDeveloper(
+  id: string,
+  payload: Partial<{
+    name: string;
+    role: string;
+    email: string;
+    avatar_color: string;
+    active: boolean;
+  }>
+): Promise<QaDeveloper> {
+  const { data, error } = await supabase
+    .from("qa_developers")
+    .update({
+      ...payload,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id)
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaDeveloper;
+}
+
+export async function deleteDeveloper(id: string): Promise<void> {
+  const { error } = await supabase.from("qa_developers").delete().eq("id", id);
+  if (error) throw error;
+}
+
+// ============================================================================
+// SCREEN REVIEWS & HISTORY
+// ============================================================================
+
+export async function fetchScreenReviews(): Promise<QaScreenReview[]> {
+  const { data, error } = await supabase
+    .from("qa_screen_reviews")
+    .select("*")
+    .order("updated_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as QaScreenReview[];
+}
+
+export async function fetchScreenReviewHistory(
+  screenReviewId: string
+): Promise<QaScreenReviewHistory[]> {
+  const { data, error } = await supabase
+    .from("qa_screen_review_history")
+    .select("*")
+    .eq("screen_review_id", screenReviewId)
+    .order("created_at", { ascending: false })
+    .limit(20);
+  if (error) throw error;
+  return (data ?? []) as QaScreenReviewHistory[];
+}
+
+export async function upsertScreenReview(payload: {
+  screen_key: string;
+  screen_name: string;
+  module_name: string;
+  status: QaScreenStatus;
+  has_changes: boolean;
+  developer_id: string | null;
+  notes: string;
+  verified_by?: string;
+}): Promise<QaScreenReview> {
+  const now = new Date().toISOString();
+  const { data, error } = await supabase
+    .from("qa_screen_reviews")
+    .upsert(
+      {
+        screen_key: payload.screen_key,
+        screen_name: payload.screen_name,
+        module_name: payload.module_name,
+        status: payload.status,
+        has_changes: payload.has_changes,
+        developer_id: payload.developer_id,
+        notes: payload.notes,
+        verified_by: payload.verified_by ?? "QA",
+        verified_at: now,
+        updated_at: now,
+      },
+      { onConflict: "screen_key" }
+    )
+    .select("*")
+    .single();
+  if (error) throw error;
+
+  const review = data as QaScreenReview;
+
+  await supabase.from("qa_screen_review_history").insert({
+    screen_review_id: review.id,
+    status: review.status,
+    has_changes: review.has_changes,
+    developer_id: review.developer_id,
+    notes: review.notes,
+  });
+
+  return review;
+}
+
+// ============================================================================
+// CHECKLIST TEMPLATES
+// ============================================================================
+
+export async function fetchChecklists(): Promise<QaChecklist[]> {
+  const { data: checklists, error } = await supabase
+    .from("qa_checklists")
+    .select("*")
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+
+  const { data: items, error: itemsError } = await supabase
+    .from("qa_checklist_items")
+    .select("*")
+    .order("position", { ascending: true });
+  if (itemsError) throw itemsError;
+
+  const itemsByChecklist = new Map<string, QaChecklistItem[]>();
+  for (const item of (items ?? []) as QaChecklistItem[]) {
+    const arr = itemsByChecklist.get(item.checklist_id) ?? [];
+    arr.push(item);
+    itemsByChecklist.set(item.checklist_id, arr);
+  }
+
+  return ((checklists ?? []) as QaChecklist[]).map((c) => ({
+    ...c,
+    items: itemsByChecklist.get(c.id) ?? [],
+  }));
+}
+
+export async function saveChecklistTemplate(payload: {
+  id?: string;
+  title: string;
+  description: string;
+  category: string;
+  items: { title: string; description: string; required: boolean }[];
+}): Promise<QaChecklist> {
+  const now = new Date().toISOString();
+  let checklistId = payload.id;
+
+  if (checklistId) {
+    const { error } = await supabase
+      .from("qa_checklists")
+      .update({
+        title: payload.title.trim(),
+        description: payload.description.trim(),
+        category: payload.category.trim() || "Geral",
+        updated_at: now,
+      })
+      .eq("id", checklistId);
+    if (error) throw error;
+
+    const { error: delError } = await supabase
+      .from("qa_checklist_items")
+      .delete()
+      .eq("checklist_id", checklistId);
+    if (delError) throw delError;
+  } else {
+    const { data, error } = await supabase
+      .from("qa_checklists")
+      .insert({
+        title: payload.title.trim(),
+        description: payload.description.trim(),
+        category: payload.category.trim() || "Geral",
+      })
+      .select("*")
+      .single();
+    if (error) throw error;
+    checklistId = (data as QaChecklist).id;
+  }
+
+  if (payload.items.length > 0) {
+    const rows = payload.items
+      .filter((i) => i.title.trim().length > 0)
+      .map((item, idx) => ({
+        checklist_id: checklistId!,
+        title: item.title.trim(),
+        description: item.description.trim(),
+        position: idx + 1,
+        required: item.required,
+      }));
+    if (rows.length > 0) {
+      const { error: insError } = await supabase
+        .from("qa_checklist_items")
+        .insert(rows);
+      if (insError) throw insError;
+    }
+  }
+
+  const all = await fetchChecklists();
+  const created = all.find((c) => c.id === checklistId);
+  if (!created) throw new Error("Checklist não encontrado após salvar.");
+  return created;
+}
+
+export async function deleteChecklistTemplate(id: string): Promise<void> {
+  const { error } = await supabase.from("qa_checklists").delete().eq("id", id);
+  if (error) throw error;
+}
+
+// ============================================================================
+// CHECKLIST RUNS (LINKED TO SCREENS)
+// ============================================================================
+
+export async function fetchChecklistRuns(): Promise<QaChecklistRun[]> {
+  const { data: runs, error } = await supabase
+    .from("qa_checklist_runs")
+    .select("*")
+    .order("launched_at", { ascending: false });
+  if (error) throw error;
+
+  const { data: items, error: itemsError } = await supabase
+    .from("qa_checklist_run_items")
+    .select("*")
+    .order("position", { ascending: true });
+  if (itemsError) throw itemsError;
+
+  const itemsByRun = new Map<string, QaChecklistRunItem[]>();
+  for (const item of (items ?? []) as QaChecklistRunItem[]) {
+    const arr = itemsByRun.get(item.run_id) ?? [];
+    arr.push(item);
+    itemsByRun.set(item.run_id, arr);
+  }
+
+  return ((runs ?? []) as QaChecklistRun[]).map((r) => ({
+    ...r,
+    items: itemsByRun.get(r.id) ?? [],
+  }));
+}
+
+export async function launchChecklistToScreens(payload: {
+  checklist: QaChecklist;
+  screens: { screen_key: string; screen_name: string; module_name: string }[];
+  developer_id?: string | null;
+  notes?: string;
+}): Promise<QaChecklistRun[]> {
+  const createdRuns: QaChecklistRun[] = [];
+  const templateItems = payload.checklist.items ?? [];
+
+  for (const scr of payload.screens) {
+    const { data: runData, error: runErr } = await supabase
+      .from("qa_checklist_runs")
+      .insert({
+        checklist_id: payload.checklist.id,
+        screen_key: scr.screen_key,
+        screen_name: scr.screen_name,
+        module_name: scr.module_name,
+        title: payload.checklist.title,
+        status: "em_andamento",
+        developer_id: payload.developer_id ?? null,
+        has_changes: false,
+        notes: payload.notes ?? "",
+      })
+      .select("*")
+      .single();
+    if (runErr) throw runErr;
+
+    const run = runData as QaChecklistRun;
+    if (templateItems.length > 0) {
+      const runItems = templateItems.map((it, idx) => ({
+        run_id: run.id,
+        checklist_item_id: it.id,
+        title: it.title,
+        description: it.description,
+        position: idx + 1,
+        status: "pendente" as QaRunItemStatus,
+        note: "",
+      }));
+      const { error: riErr } = await supabase
+        .from("qa_checklist_run_items")
+        .insert(runItems);
+      if (riErr) throw riErr;
+    }
+
+    createdRuns.push(run);
+  }
+
+  return createdRuns;
+}
+
+export async function updateChecklistRunItem(
+  itemId: string,
+  payload: { status?: QaRunItemStatus; note?: string }
+): Promise<QaChecklistRunItem> {
+  const { data, error } = await supabase
+    .from("qa_checklist_run_items")
+    .update({
+      ...payload,
+      checked_at:
+        payload.status && payload.status !== "pendente"
+          ? new Date().toISOString()
+          : null,
+    })
+    .eq("id", itemId)
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaChecklistRunItem;
+}
+
+export async function updateChecklistRunMeta(
+  runId: string,
+  payload: Partial<{
+    status: QaRunStatus;
+    developer_id: string | null;
+    has_changes: boolean;
+    notes: string;
+    completed_at: string | null;
+  }>
+): Promise<QaChecklistRun> {
+  const { data, error } = await supabase
+    .from("qa_checklist_runs")
+    .update({
+      ...payload,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", runId)
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaChecklistRun;
+}
+
+export async function deleteChecklistRun(runId: string): Promise<void> {
+  const { error } = await supabase
+    .from("qa_checklist_runs")
+    .delete()
+    .eq("id", runId);
+  if (error) throw error;
+}
+
+// ============================================================================
+// ATTACHMENTS (IMAGES & VIDEOS + CTRL+V)
+// ============================================================================
+
+export async function fetchAttachments(): Promise<QaAttachment[]> {
+  const { data, error } = await supabase
+    .from("qa_attachments")
+    .select("*")
+    .order("created_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as QaAttachment[];
+}
+
+function sanitizeFileName(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9._-]/g, "_")
+    .slice(-80);
+}
+
+export async function uploadAttachment(payload: {
+  file: File;
+  screen_key: string;
+  run_id?: string | null;
+  run_item_id?: string | null;
+  caption?: string;
+}): Promise<QaAttachment> {
+  const { file, screen_key, run_id = null, run_item_id = null, caption = "" } =
+    payload;
+  const isVideo = file.type.startsWith("video/");
+  const isImage = file.type.startsWith("image/");
+  if (!isVideo && !isImage) {
+    throw new Error(
+      `Tipo de arquivo não suportado (${file.type || file.name}). Envie imagens ou vídeos.`
+    );
+  }
+
+  const extFromName = file.name.includes(".")
+    ? file.name.split(".").pop()
+    : isVideo
+    ? "mp4"
+    : "png";
+  const safeBase = sanitizeFileName(
+    file.name || `colado_${Date.now()}.${extFromName}`
+  );
+  const folder = screen_key.replace(/[^a-zA-Z0-9_-]/g, "_").replace(/^_+/, "");
+  const storagePath = `${folder || "geral"}/${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2, 8)}-${safeBase}`;
+
+  const { error: uploadError } = await supabase.storage
+    .from(QA_ATTACHMENTS_BUCKET)
+    .upload(storagePath, file, {
+      contentType: file.type,
+      upsert: false,
+    });
+
+  if (uploadError) throw uploadError;
+
+  const { data: urlData } = supabase.storage
+    .from(QA_ATTACHMENTS_BUCKET)
+    .getPublicUrl(storagePath);
+
+  const { data: row, error: dbError } = await supabase
+    .from("qa_attachments")
+    .insert({
+      screen_key,
+      run_id,
+      run_item_id,
+      file_name: file.name || safeBase,
+      file_type: isVideo ? "video" : "image",
+      mime_type: file.type,
+      file_size: file.size,
+      storage_path: storagePath,
+      public_url: urlData.publicUrl,
+      caption,
+    })
+    .select("*")
+    .single();
+
+  if (dbError) {
+    await supabase.storage.from(QA_ATTACHMENTS_BUCKET).remove([storagePath]);
+    throw dbError;
+  }
+
+  return row as QaAttachment;
+}
+
+export async function updateAttachmentCaption(
+  id: string,
+  caption: string
+): Promise<QaAttachment> {
+  const { data, error } = await supabase
+    .from("qa_attachments")
+    .update({ caption })
+    .eq("id", id)
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaAttachment;
+}
+
+export async function deleteAttachment(attachment: QaAttachment): Promise<void> {
+  if (attachment.storage_path) {
+    await supabase.storage
+      .from(QA_ATTACHMENTS_BUCKET)
+      .remove([attachment.storage_path]);
+  }
+  const { error } = await supabase
+    .from("qa_attachments")
+    .delete()
+    .eq("id", attachment.id);
+  if (error) throw error;
+}
