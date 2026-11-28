@@ -1,6 +1,7 @@
 "use client";
 
 import React from "react";
+import { useQa } from "@/context/QaContext";
 import { cn } from "@/lib/utils";
 
 interface LogoMarkProps {
@@ -80,6 +81,8 @@ export function QualityMaxWordmark({
   className,
   size = "lg",
 }: WordmarkProps) {
+  const { darkMode } = useQa();
+
   const heightClass = {
     sm: "h-8 sm:h-9",
     md: "h-12 sm:h-14",
@@ -90,15 +93,9 @@ export function QualityMaxWordmark({
     <div className={cn("inline-flex items-center select-none", className)}>
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src="/qualitymax-logo.png"
+        src={darkMode ? "/qualitymax-logo-dark.png" : "/qualitymax-logo.png"}
         alt="QualityMax — Quality Assurance"
-        className={cn("w-auto object-contain dark:hidden", heightClass)}
-      />
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img
-        src="/qualitymax-logo-dark.png"
-        alt="QualityMax — Quality Assurance"
-        className={cn("hidden w-auto object-contain dark:block", heightClass)}
+        className={cn("w-auto object-contain", heightClass)}
       />
     </div>
   );
