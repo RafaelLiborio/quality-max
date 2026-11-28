@@ -2,6 +2,7 @@
 
 import React, { useMemo, useState } from "react";
 import Link from "next/link";
+import { motion } from "framer-motion";
 import {
   CheckCircle2,
   Edit3,
@@ -135,15 +136,15 @@ export default function DevelopersPage() {
   return (
     <div className="mx-auto max-w-5xl space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3">
-          <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
-            <Users className="h-5 w-5" />
+        <div className="flex items-center gap-3.5">
+          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
+            <Users className="h-6 w-6" />
           </div>
           <div>
-            <h1 className="text-xl font-extrabold text-[var(--gmax-text)]">
+            <h1 className="text-2xl font-extrabold text-[var(--gmax-text)]">
               Cadastro de Desenvolvedores
             </h1>
-            <p className="text-xs text-[var(--gmax-text-muted)]">
+            <p className="text-sm text-[var(--gmax-text-muted)]">
               Gerencie os Devs responsáveis pelas alterações nas telas do ERP (Alexandre, Felipe, Eduardo, Gil, Vinicius e novos cadastros).
             </p>
           </div>
@@ -153,12 +154,12 @@ export default function DevelopersPage() {
       {/* Formulário em tela dedicada (não modal) */}
       <form
         onSubmit={handleSubmit}
-        className="rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs"
+        className="rounded-2xl border bg-[var(--gmax-surface)] p-6 shadow-xs"
       >
-        <div className="mb-4 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            <UserPlus className="h-4.5 w-4.5 text-[var(--gmax-blue)]" />
-            <h2 className="text-sm font-bold text-[var(--gmax-text)]">
+        <div className="mb-5 flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <UserPlus className="h-5 w-5 text-[var(--gmax-blue)]" />
+            <h2 className="text-base font-bold text-[var(--gmax-text)]">
               {editingId
                 ? "Editar Desenvolvedor"
                 : "Cadastrar Novo Desenvolvedor"}
@@ -177,7 +178,7 @@ export default function DevelopersPage() {
 
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-[var(--gmax-text)]">
+            <label className="mb-1.5 block text-[13px] font-semibold text-[var(--gmax-text)]">
               Nome *
             </label>
             <input
@@ -186,12 +187,12 @@ export default function DevelopersPage() {
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Ex: Lucas"
-              className="w-full rounded-xl border bg-[var(--gmax-bg)] px-3 py-2 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+              className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-[var(--gmax-text)]">
+            <label className="mb-1.5 block text-[13px] font-semibold text-[var(--gmax-text)]">
               Cargo / Especialidade
             </label>
             <input
@@ -199,12 +200,12 @@ export default function DevelopersPage() {
               value={role}
               onChange={(e) => setRole(e.target.value)}
               placeholder="Desenvolvedor Full Stack"
-              className="w-full rounded-xl border bg-[var(--gmax-bg)] px-3 py-2 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+              className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-[var(--gmax-text)]">
+            <label className="mb-1.5 block text-[13px] font-semibold text-[var(--gmax-text)]">
               E-mail (opcional)
             </label>
             <input
@@ -212,22 +213,23 @@ export default function DevelopersPage() {
               value={email}
               onChange={(e) => setEmail(e.target.value)}
               placeholder="dev@gerentemax.com"
-              className="w-full rounded-xl border bg-[var(--gmax-bg)] px-3 py-2 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+              className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="mb-1.5 block text-xs font-semibold text-[var(--gmax-text)]">
+            <label className="mb-1.5 block text-[13px] font-semibold text-[var(--gmax-text)]">
               Cor de Identificação
             </label>
-            <div className="flex flex-wrap items-center gap-1.5 pt-1">
+            <div className="flex flex-wrap items-center gap-2 pt-2">
               {AVATAR_COLORS.map((c) => (
-                <button
+                <motion.button
+                  whileTap={{ scale: 0.9 }}
                   key={c}
                   type="button"
                   onClick={() => setAvatarColor(c)}
                   className={cn(
-                    "h-6 w-6 rounded-full transition-transform",
+                    "h-7 w-7 rounded-full transition-transform",
                     avatarColor === c
                       ? "scale-110 ring-2 ring-[var(--gmax-text)] ring-offset-2 ring-offset-[var(--gmax-surface)]"
                       : "opacity-80 hover:opacity-100"
@@ -239,26 +241,40 @@ export default function DevelopersPage() {
           </div>
         </div>
 
-        <div className="mt-4 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-          <label className="inline-flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--gmax-text)]">
-            <input
-              type="checkbox"
-              checked={active}
-              onChange={(e) => setActive(e.target.checked)}
-              className="h-4 w-4 rounded accent-[var(--gmax-blue)]"
-            />
-            <span>Desenvolvedor ativo para seleção nas telas</span>
-          </label>
-
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
           <button
+            type="button"
+            onClick={() => setActive((v) => !v)}
+            className="inline-flex items-center gap-3 text-sm font-medium text-[var(--gmax-text)]"
+          >
+            <span
+              className={cn(
+                "relative inline-flex h-6 w-11 items-center rounded-full p-0.5 transition-colors",
+                active ? "bg-[var(--gmax-blue)]" : "bg-[var(--gmax-border)]"
+              )}
+            >
+              <motion.span
+                layout
+                transition={{ type: "spring", stiffness: 500, damping: 32 }}
+                className={cn(
+                  "h-5 w-5 rounded-full bg-white shadow-xs",
+                  active ? "ml-auto" : "mr-auto"
+                )}
+              />
+            </span>
+            <span>Desenvolvedor ativo para seleção nas telas</span>
+          </button>
+
+          <motion.button
+            whileTap={{ scale: 0.97 }}
             type="submit"
             disabled={saving}
-            className="inline-flex items-center gap-2 rounded-xl bg-[var(--gmax-blue)] px-5 py-2.5 text-xs font-semibold text-white shadow-sm hover:bg-[var(--gmax-blue-hover)] disabled:opacity-60"
+            className="inline-flex items-center gap-2 rounded-xl bg-[var(--gmax-blue)] px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[var(--gmax-blue-hover)] disabled:opacity-60"
           >
             {editingId ? (
-              <Save className="h-4 w-4" />
+              <Save className="h-4.5 w-4.5" />
             ) : (
-              <Plus className="h-4 w-4" />
+              <Plus className="h-4.5 w-4.5" />
             )}
             <span>
               {saving
@@ -267,7 +283,7 @@ export default function DevelopersPage() {
                 ? "Salvar Alterações"
                 : "Cadastrar Desenvolvedor"}
             </span>
-          </button>
+          </motion.button>
         </div>
       </form>
 
@@ -280,26 +296,28 @@ export default function DevelopersPage() {
             screens: [],
           };
           return (
-            <div
+            <motion.div
+              layout
+              whileHover={{ y: -2 }}
               key={dev.id}
-              className="rounded-2xl border bg-[var(--gmax-surface)] p-4 shadow-xs"
+              className="rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-shadow hover:shadow-md"
             >
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
+                <div className="flex items-center gap-3.5">
                   <div
-                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl text-sm font-extrabold text-white shadow-xs"
+                    className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-sm font-extrabold text-white shadow-xs"
                     style={{ backgroundColor: dev.avatar_color }}
                   >
                     {dev.name.slice(0, 2).toUpperCase()}
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
-                      <h3 className="text-sm font-bold text-[var(--gmax-text)]">
+                      <h3 className="text-base font-bold text-[var(--gmax-text)]">
                         {dev.name}
                       </h3>
                       <span
                         className={cn(
-                          "rounded-full px-2 py-0.5 text-[10px] font-semibold",
+                          "rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
                           dev.active
                             ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                             : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
@@ -312,7 +330,7 @@ export default function DevelopersPage() {
                       {dev.role}
                     </p>
                     {dev.email && (
-                      <p className="text-[11px] text-[var(--gmax-text-muted)]">
+                      <p className="text-xs text-[var(--gmax-text-muted)]">
                         {dev.email}
                       </p>
                     )}
@@ -324,28 +342,28 @@ export default function DevelopersPage() {
                     type="button"
                     onClick={() => startEdit(dev)}
                     title="Editar desenvolvedor"
-                    className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-blue)]"
+                    className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-blue)]"
                   >
-                    <Edit3 className="h-4 w-4" />
+                    <Edit3 className="h-4.5 w-4.5" />
                   </button>
                   <button
                     type="button"
                     onClick={() => handleDelete(dev)}
                     title="Remover desenvolvedor"
-                    className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
+                    className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
                   >
-                    <Trash2 className="h-4 w-4" />
+                    <Trash2 className="h-4.5 w-4.5" />
                   </button>
                 </div>
               </div>
 
-              <div className="mt-4 flex items-center gap-3 border-t pt-3 text-xs">
-                <span className="inline-flex items-center gap-1.5 rounded-lg bg-[var(--gmax-bg)] px-2.5 py-1 font-semibold text-[var(--gmax-text)]">
-                  <CheckCircle2 className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+              <div className="mt-4 flex items-center gap-3 border-t pt-3.5 text-xs">
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--gmax-bg)] px-3 py-1.5 font-semibold text-[var(--gmax-text)]">
+                  <CheckCircle2 className="h-4 w-4 text-[var(--gmax-blue)]" />
                   {stats.total} tela(s) atribuída(s)
                 </span>
-                <span className="inline-flex items-center gap-1.5 rounded-lg bg-amber-50 px-2.5 py-1 font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
-                  <GitCommitHorizontal className="h-3.5 w-3.5" />
+                <span className="inline-flex items-center gap-1.5 rounded-xl bg-amber-50 px-3 py-1.5 font-semibold text-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                  <GitCommitHorizontal className="h-4 w-4" />
                   {stats.changed} com alteração
                 </span>
               </div>
@@ -356,19 +374,19 @@ export default function DevelopersPage() {
                     <Link
                       key={s.id}
                       href={`/tela?key=${encodeURIComponent(s.screen_key)}`}
-                      className="rounded-md border bg-[var(--gmax-bg)] px-2 py-0.5 text-[11px] font-medium text-[var(--gmax-text)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+                      className="rounded-lg border bg-[var(--gmax-bg)] px-2.5 py-1 text-xs font-medium text-[var(--gmax-text)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
                     >
                       {s.screen_name}
                     </Link>
                   ))}
                   {stats.screens.length > 4 && (
-                    <span className="px-1 py-0.5 text-[11px] text-[var(--gmax-text-muted)]">
+                    <span className="px-1.5 py-1 text-xs text-[var(--gmax-text-muted)]">
                       +{stats.screens.length - 4} mais
                     </span>
                   )}
                 </div>
               )}
-            </div>
+            </motion.div>
           );
         })}
       </section>

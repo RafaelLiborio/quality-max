@@ -5,13 +5,13 @@ import { motion } from "framer-motion";
 import {
   Check,
   ChevronDown,
-  ChevronUp,
   ClipboardCheck,
   Minus,
   Trash2,
   X,
 } from "lucide-react";
 import { useQa } from "@/context/QaContext";
+import { AnimatedCollapse } from "@/components/ui/AnimatedCollapse";
 import {
   deleteChecklistRun,
   updateChecklistRunItem,
@@ -124,31 +124,36 @@ export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
   return (
     <motion.div
       layout
+      initial={{ opacity: 0, y: 8 }}
+      animate={{ opacity: 1, y: 0 }}
       className="overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-xs"
     >
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b bg-[var(--gmax-bg)]/50 px-4 py-3">
-        <div className="flex min-w-0 items-center gap-3">
-          <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
-            <ClipboardCheck className="h-4.5 w-4.5" />
+      <div
+        onClick={() => setExpanded((v) => !v)}
+        className="flex cursor-pointer flex-wrap items-center justify-between gap-3 border-b bg-[var(--gmax-bg)]/50 px-5 py-4 transition-colors hover:bg-[var(--gmax-surface-muted)]/60"
+      >
+        <div className="flex min-w-0 items-center gap-3.5">
+          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
+            <ClipboardCheck className="h-5 w-5" />
           </div>
           <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h4 className="truncate text-sm font-bold text-[var(--gmax-text)]">
+            <div className="flex flex-wrap items-center gap-2.5">
+              <h4 className="truncate text-[15px] font-bold text-[var(--gmax-text)]">
                 {run.title}
               </h4>
               <span
                 className={cn(
-                  "rounded-full border px-2 py-0.5 text-[10.5px] font-semibold",
+                  "rounded-full border px-2.5 py-0.5 text-xs font-semibold",
                   statusBadge.cls
                 )}
               >
                 {statusBadge.label}
               </span>
             </div>
-            <div className="mt-0.5 flex flex-wrap items-center gap-2 text-[11px] text-[var(--gmax-text-muted)]">
+            <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--gmax-text-muted)]">
               <span>Lançado em {formatShortDateBr(run.launched_at)}</span>
               <span>•</span>
-              <span>
+              <span className="font-semibold text-[var(--gmax-text)]">
                 {stats.done}/{stats.total} itens ({stats.pct}%)
               </span>
               {assignedDev && (
@@ -161,35 +166,42 @@ export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
           </div>
         </div>
 
-        <div className="flex items-center gap-1.5">
-          <button
+        <div
+          className="flex items-center gap-2"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <motion.button
+            whileTap={{ scale: 0.9 }}
             type="button"
             onClick={handleDeleteRun}
             title="Remover checklist desta tela"
-            className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
+            className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
           >
-            <Trash2 className="h-4 w-4" />
-          </button>
+            <Trash2 className="h-4.5 w-4.5" />
+          </motion.button>
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
+            title={expanded ? "Recolher itens" : "Expandir itens"}
+            className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
           >
-            {expanded ? (
-              <ChevronUp className="h-4 w-4" />
-            ) : (
-              <ChevronDown className="h-4 w-4" />
-            )}
+            <motion.span
+              animate={{ rotate: expanded ? 180 : 0 }}
+              transition={{ type: "spring", stiffness: 380, damping: 28 }}
+              className="block"
+            >
+              <ChevronDown className="h-4.5 w-4.5" />
+            </motion.span>
           </button>
         </div>
       </div>
 
-      {/* Barra de progresso estilo 21st.dev */}
-      <div className="h-1.5 w-full bg-[var(--gmax-surface-muted)]">
+      {/* Barra de progresso */}
+      <div className="h-2 w-full bg-[var(--gmax-surface-muted)]">
         <motion.div
           initial={{ width: 0 }}
           animate={{ width: `${stats.pct}%` }}
-          transition={{ duration: 0.35 }}
+          transition={{ duration: 0.4, ease: "easeOut" }}
           className={cn(
             "h-full transition-colors",
             stats.rejected > 0
@@ -201,19 +213,19 @@ export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
         />
       </div>
 
-      {expanded && (
+      <AnimatedCollapse open={expanded}>
         <div className="divide-y">
           {items.map((item) => {
             const busy = savingId === item.id;
             return (
               <div
                 key={item.id}
-                className="flex flex-col gap-2 px-4 py-3 sm:flex-row sm:items-start sm:justify-between"
+                className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-start sm:justify-between"
               >
                 <div className="min-w-0 flex-1">
                   <div
                     className={cn(
-                      "text-[13px] font-medium",
+                      "text-sm font-semibold",
                       item.status === "aprovado"
                         ? "text-emerald-700 dark:text-emerald-300"
                         : item.status === "reprovado"
@@ -224,7 +236,7 @@ export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
                     {item.position}. {item.title}
                   </div>
                   {item.description && (
-                    <p className="mt-0.5 text-[11.5px] text-[var(--gmax-text-muted)]">
+                    <p className="mt-1 text-xs leading-relaxed text-[var(--gmax-text-muted)]">
                       {item.description}
                     </p>
                   )}
@@ -237,12 +249,13 @@ export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
                       }
                     }}
                     placeholder="Observação opcional deste item..."
-                    className="mt-1.5 w-full max-w-lg rounded-md border border-transparent bg-[var(--gmax-bg)]/70 px-2.5 py-1 text-[11.5px] text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)]/70 focus:border-[var(--gmax-blue)] focus:bg-[var(--gmax-surface)] focus:outline-none"
+                    className="mt-2 w-full max-w-xl rounded-lg border border-transparent bg-[var(--gmax-bg)]/80 px-3 py-1.5 text-xs text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)]/70 focus:border-[var(--gmax-blue)] focus:bg-[var(--gmax-surface)] focus:outline-none"
                   />
                 </div>
 
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <button
+                <div className="flex shrink-0 items-center gap-2">
+                  <motion.button
+                    whileTap={{ scale: 0.92 }}
                     type="button"
                     disabled={busy}
                     onClick={() =>
@@ -252,17 +265,18 @@ export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
                       )
                     }
                     className={cn(
-                      "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-all",
+                      "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all",
                       item.status === "aprovado"
-                        ? "border-emerald-500 bg-emerald-500 text-white"
+                        ? "border-emerald-500 bg-emerald-500 text-white shadow-xs"
                         : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)] hover:border-emerald-400 hover:text-emerald-600"
                     )}
                   >
-                    <Check className="h-3.5 w-3.5" />
+                    <Check className="h-4 w-4" />
                     <span>OK</span>
-                  </button>
+                  </motion.button>
 
-                  <button
+                  <motion.button
+                    whileTap={{ scale: 0.92 }}
                     type="button"
                     disabled={busy}
                     onClick={() =>
@@ -272,17 +286,18 @@ export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
                       )
                     }
                     className={cn(
-                      "inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition-all",
+                      "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all",
                       item.status === "reprovado"
-                        ? "border-rose-500 bg-rose-500 text-white"
+                        ? "border-rose-500 bg-rose-500 text-white shadow-xs"
                         : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)] hover:border-rose-400 hover:text-rose-600"
                     )}
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X className="h-4 w-4" />
                     <span>Falha</span>
-                  </button>
+                  </motion.button>
 
-                  <button
+                  <motion.button
+                    whileTap={{ scale: 0.92 }}
                     type="button"
                     disabled={busy}
                     onClick={() =>
@@ -292,21 +307,21 @@ export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
                       )
                     }
                     className={cn(
-                      "inline-flex items-center gap-1 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-all",
+                      "inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-all",
                       item.status === "na"
-                        ? "border-slate-500 bg-slate-500 text-white"
+                        ? "border-slate-500 bg-slate-500 text-white shadow-xs"
                         : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)] hover:border-slate-400"
                     )}
                   >
-                    <Minus className="h-3 w-3" />
+                    <Minus className="h-3.5 w-3.5" />
                     <span>N/A</span>
-                  </button>
+                  </motion.button>
                 </div>
               </div>
             );
           })}
         </div>
-      )}
+      </AnimatedCollapse>
     </motion.div>
   );
 }

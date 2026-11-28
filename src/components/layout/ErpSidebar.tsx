@@ -4,12 +4,7 @@ import React, { useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
-import {
-  ChevronRight,
-  Search,
-  Star,
-  X,
-} from "lucide-react";
+import { ChevronRight, Search, Star, X } from "lucide-react";
 import {
   ERP_RAIL_MODULES,
   collectScreenKeysInModule,
@@ -44,6 +39,7 @@ export function ErpSidebar() {
   const [selectedRailId, setSelectedRailId] = useState<string>("todo");
   const [crumbs, setCrumbs] = useState<PanelCrumb[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
+  const [navDir, setNavDir] = useState<1 | -1>(1);
 
   const activeModule: ErpRailModule | null = useMemo(
     () => ERP_RAIL_MODULES.find((m) => m.id === selectedRailId) ?? null,
@@ -55,6 +51,7 @@ export function ErpSidebar() {
       setPanelOpen(false);
       return;
     }
+    setNavDir(1);
     setSelectedRailId(mod.id);
     setSearchQuery("");
     setCrumbs([]);
@@ -65,6 +62,7 @@ export function ErpSidebar() {
     if (panelOpen && selectedRailId === "todo") {
       setPanelOpen(false);
     } else {
+      setNavDir(-1);
       setSelectedRailId("todo");
       setCrumbs([]);
       setSearchQuery("");
@@ -73,6 +71,7 @@ export function ErpSidebar() {
   };
 
   const openGroup = (group: ErpNavGroup) => {
+    setNavDir(1);
     setCrumbs((prev) => [
       ...prev,
       { id: group.id, label: group.label, nodes: group.children },
@@ -81,6 +80,7 @@ export function ErpSidebar() {
   };
 
   const goToCrumb = (index: number) => {
+    setNavDir(-1);
     if (index < 0) {
       setCrumbs([]);
     } else {
@@ -89,7 +89,6 @@ export function ErpSidebar() {
     setSearchQuery("");
   };
 
-  // Determine current nodes in panel
   const currentTitle = useMemo(() => {
     if (crumbs.length > 0) return crumbs[crumbs.length - 1].label;
     if (selectedRailId === "todo") return "Todo o sistema";
@@ -101,6 +100,12 @@ export function ErpSidebar() {
     if (selectedRailId === "todo") return [];
     return activeModule?.children ?? [];
   }, [crumbs, selectedRailId, activeModule]);
+
+  const panelViewKey = useMemo(() => {
+    if (searchQuery.trim()) return "search";
+    if (crumbs.length > 0) return crumbs[crumbs.length - 1].id;
+    return selectedRailId;
+  }, [searchQuery, crumbs, selectedRailId]);
 
   const allScreens = useMemo(() => getAllErpScreens(), []);
 
@@ -117,7 +122,6 @@ export function ErpSidebar() {
       );
     }
 
-    // Collect screens inside current module/crumb
     const keys = new Set<string>();
     const collect = (nodes: ErpNavNode[]) => {
       for (const n of nodes) {
@@ -136,8 +140,20 @@ export function ErpSidebar() {
       );
   }, [searchQuery, selectedRailId, crumbs.length, allScreens, currentNodes]);
 
-  const topRailItems = ERP_RAIL_MODULES.filter((m) => !m.dividerBefore && m.id !== "fluxos" && m.id !== "util" && m.id !== "medcenter");
-  const moduleRailItems = ERP_RAIL_MODULES.filter((m) => m.dividerBefore || m.id === "fluxos" || m.id === "util" || m.id === "medcenter");
+  const topRailItems = ERP_RAIL_MODULES.filter(
+    (m) =>
+      !m.dividerBefore &&
+      m.id !== "fluxos" &&
+      m.id !== "util" &&
+      m.id !== "medcenter"
+  );
+  const moduleRailItems = ERP_RAIL_MODULES.filter(
+    (m) =>
+      m.dividerBefore ||
+      m.id === "fluxos" ||
+      m.id === "util" ||
+      m.id === "medcenter"
+  );
 
   const getStatusDot = (screenKey: string) => {
     const rev = reviewsByKey.get(screenKey);
@@ -145,9 +161,11 @@ export function ErpSidebar() {
     const meta = QA_STATUS_META[rev.status];
     return (
       <span
-        title={`Status QA: ${meta.label}${rev.has_changes ? " (Com alterações)" : ""}`}
+        title={`Status QA: ${meta.label}${
+          rev.has_changes ? " (Com alterações)" : ""
+        }`}
         className={cn(
-          "h-2 w-2 shrink-0 rounded-full ring-2 ring-white dark:ring-[#1b1e27]",
+          "h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white dark:ring-[#1b1e27]",
           meta.dotClass
         )}
       />
@@ -174,17 +192,22 @@ export function ErpSidebar() {
     const rev = reviewsByKey.get(screenKey);
 
     return (
-      <div
+      <motion.div
+        whileHover={{ x: 2 }}
+        transition={{ duration: 0.12 }}
         key={`${screenKey}-${label}`}
         className={cn(
-          "group relative flex items-center gap-2 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors",
+          "group relative flex items-center gap-2 rounded-xl px-3 py-2.5 text-[14px] font-medium transition-colors",
           isActive
             ? "bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
             : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
         )}
       >
         {isActive && (
-          <span className="absolute left-0 top-1.5 bottom-1.5 w-[2.5px] rounded-r bg-[var(--gmax-blue)]" />
+          <motion.span
+            layoutId="sidebar-active-indicator"
+            className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-[var(--gmax-blue)]"
+          />
         )}
         <Link
           href={`/tela?key=${encodeURIComponent(screenKey)}`}
@@ -193,16 +216,16 @@ export function ErpSidebar() {
           <ErpIcon
             name={icon}
             className={cn(
-              "h-4 w-4 shrink-0",
+              "h-4.5 w-4.5 shrink-0",
               isActive
                 ? "text-[var(--gmax-blue)]"
                 : "text-[var(--gmax-text-muted)]"
             )}
           />
           <div className="min-w-0 flex-1">
-            <div className="truncate leading-tight">{label}</div>
+            <div className="truncate leading-snug">{label}</div>
             {subtitle && (
-              <div className="truncate text-[11px] font-normal text-[var(--gmax-text-muted)]">
+              <div className="truncate text-[11.5px] font-normal text-[var(--gmax-text-muted)]">
                 {subtitle}
               </div>
             )}
@@ -213,7 +236,7 @@ export function ErpSidebar() {
           {rev?.has_changes && (
             <span
               title="Teve alteração"
-              className="rounded bg-amber-100 px-1 py-0.5 text-[9px] font-bold uppercase text-amber-800 dark:bg-amber-950 dark:text-amber-300"
+              className="rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-bold uppercase text-amber-800 dark:bg-amber-950 dark:text-amber-300"
             >
               ALT
             </span>
@@ -235,26 +258,28 @@ export function ErpSidebar() {
             )}
           >
             <Star
-              className={cn("h-3.5 w-3.5", isPinned && "fill-amber-400")}
+              className={cn("h-4 w-4", isPinned && "fill-amber-400")}
             />
           </button>
         </div>
-      </div>
+      </motion.div>
     );
   };
 
   return (
     <aside className="no-print flex h-screen shrink-0 select-none">
-      {/* Rail azul fixo (76px) idêntico ao ERP GerenteMax */}
-      <div className="flex h-full w-[76px] flex-col items-center bg-[var(--gmax-rail-bg)] py-2.5 text-white shadow-inner">
-        <button
+      {/* Rail azul fixo (84px) no padrão GerenteMax */}
+      <div className="flex h-full w-[84px] flex-col items-center bg-[var(--gmax-rail-bg)] py-3 text-white shadow-inner">
+        <motion.button
+          whileHover={{ scale: 1.04 }}
+          whileTap={{ scale: 0.94 }}
           type="button"
           onClick={handleToggleAllSystem}
           aria-controls="sidebar-panel"
           aria-expanded={panelOpen}
           title={panelOpen ? "Fechar menu" : "Abrir menu"}
           className={cn(
-            "mb-2 flex h-12 w-12 items-center justify-center rounded-xl transition-all",
+            "mb-2.5 flex h-13 w-13 items-center justify-center rounded-xl transition-colors",
             panelOpen && selectedRailId === "todo"
               ? "bg-white shadow-sm"
               : "hover:bg-white/15"
@@ -264,80 +289,100 @@ export function ErpSidebar() {
             variant={
               panelOpen && selectedRailId === "todo" ? "color" : "on-blue"
             }
-            className="h-9 w-9"
+            className="h-10 w-10"
           />
-        </button>
+        </motion.button>
 
-        <div className="qa-rail-scroll flex w-full flex-1 flex-col items-center gap-1 overflow-y-auto px-1.5 pb-3">
+        <div className="qa-rail-scroll flex w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto px-1.5 pb-4">
           {topRailItems.map((mod) => {
             const active = panelOpen && selectedRailId === mod.id;
             return (
-              <button
+              <motion.button
                 key={mod.id}
+                whileTap={{ scale: 0.95 }}
                 type="button"
                 onClick={() => handleSelectRail(mod)}
                 className={cn(
-                  "flex w-full flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center transition-all",
+                  "relative flex w-full flex-col items-center justify-center gap-1 rounded-xl px-1 py-2.5 text-center transition-colors",
                   active
-                    ? "bg-[var(--gmax-rail-active-bg)] text-[var(--gmax-rail-active-fg)] shadow-sm"
+                    ? "text-[var(--gmax-rail-active-fg)]"
                     : "text-white/90 hover:bg-white/12 hover:text-white"
                 )}
               >
-                <ErpIcon name={mod.icon} className="h-[18px] w-[18px]" />
-                <span className="text-[10.5px] font-medium leading-tight tracking-tight">
-                  {mod.label}
+                {active && (
+                  <motion.span
+                    layoutId="erp-rail-active"
+                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-xl bg-[var(--gmax-rail-active-bg)] shadow-sm"
+                  />
+                )}
+                <span className="relative z-10 flex flex-col items-center gap-1">
+                  <ErpIcon name={mod.icon} className="h-5 w-5" />
+                  <span className="text-[11.5px] font-medium leading-tight tracking-tight">
+                    {mod.label}
+                  </span>
                 </span>
-              </button>
+              </motion.button>
             );
           })}
 
-          <div className="my-1.5 h-px w-9 bg-white/20" />
+          <div className="my-1.5 h-px w-10 bg-white/20" />
 
           {moduleRailItems.map((mod) => {
             const active = panelOpen && selectedRailId === mod.id;
             return (
-              <button
+              <motion.button
                 key={mod.id}
+                whileTap={{ scale: 0.95 }}
                 type="button"
                 onClick={() => handleSelectRail(mod)}
                 className={cn(
-                  "flex w-full flex-col items-center justify-center gap-1 rounded-xl px-1 py-2 text-center transition-all",
+                  "relative flex w-full flex-col items-center justify-center gap-1 rounded-xl px-1 py-2.5 text-center transition-colors",
                   active
-                    ? "bg-[var(--gmax-rail-active-bg)] text-[var(--gmax-rail-active-fg)] shadow-sm"
+                    ? "text-[var(--gmax-rail-active-fg)]"
                     : "text-white/90 hover:bg-white/12 hover:text-white"
                 )}
               >
-                <ErpIcon name={mod.icon} className="h-[18px] w-[18px]" />
-                <span className="text-[10.5px] font-medium leading-tight tracking-tight">
-                  {mod.label}
+                {active && (
+                  <motion.span
+                    layoutId="erp-rail-active"
+                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
+                    className="absolute inset-0 rounded-xl bg-[var(--gmax-rail-active-bg)] shadow-sm"
+                  />
+                )}
+                <span className="relative z-10 flex flex-col items-center gap-1">
+                  <ErpIcon name={mod.icon} className="h-5 w-5" />
+                  <span className="text-[11.5px] font-medium leading-tight tracking-tight">
+                    {mod.label}
+                  </span>
                 </span>
-              </button>
+              </motion.button>
             );
           })}
         </div>
       </div>
 
-      {/* Painel secundário expansível (272px) */}
+      {/* Painel secundário expansível (304px) com mola suave */}
       <AnimatePresence initial={false}>
         {panelOpen && (
           <motion.div
             id="sidebar-panel"
             initial={{ width: 0, opacity: 0 }}
-            animate={{ width: 272, opacity: 1 }}
+            animate={{ width: 304, opacity: 1 }}
             exit={{ width: 0, opacity: 0 }}
-            transition={{ duration: 0.18, ease: "easeOut" }}
+            transition={{ type: "spring", stiffness: 360, damping: 34 }}
             className="flex h-full flex-col overflow-hidden border-r bg-[var(--gmax-surface)]"
           >
             {/* Cabeçalho do painel */}
-            <div className="flex items-center justify-between border-b px-3.5 py-3">
+            <div className="flex items-center justify-between border-b px-4 py-3.5">
               <div className="min-w-0 flex-1">
-                <div className="text-[13.5px] font-semibold text-[var(--gmax-text)] truncate">
+                <div className="truncate text-[15px] font-bold text-[var(--gmax-text)]">
                   {currentTitle}
                 </div>
                 {crumbs.length > 0 && (
                   <nav
                     aria-label="Caminho"
-                    className="mt-0.5 flex flex-wrap items-center gap-1 text-[11px] text-[var(--gmax-text-muted)]"
+                    className="mt-1 flex flex-wrap items-center gap-1 text-xs text-[var(--gmax-text-muted)]"
                   >
                     <button
                       type="button"
@@ -355,9 +400,9 @@ export function ErpSidebar() {
                           type="button"
                           onClick={() => goToCrumb(idx)}
                           className={cn(
-                            "truncate max-w-[110px]",
+                            "max-w-[125px] truncate",
                             idx === crumbs.length - 1
-                              ? "font-medium text-[var(--gmax-text)]"
+                              ? "font-semibold text-[var(--gmax-text)]"
                               : "hover:text-[var(--gmax-blue)] hover:underline"
                           )}
                         >
@@ -368,243 +413,258 @@ export function ErpSidebar() {
                   </nav>
                 )}
               </div>
-              <button
+              <motion.button
+                whileHover={{ scale: 1.08 }}
+                whileTap={{ scale: 0.9 }}
                 type="button"
                 onClick={() => setPanelOpen(false)}
                 title="Recolher painel"
-                className="rounded-lg p-1 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
+                className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
               >
-                <X className="h-4 w-4" />
-              </button>
+                <X className="h-4.5 w-4.5" />
+              </motion.button>
             </div>
 
             {/* Busca contextual */}
-            <div className="border-b px-3 py-2.5">
+            <div className="border-b px-3.5 py-3">
               <div className="relative flex items-center">
-                <Search className="pointer-events-none absolute left-2.5 h-3.5 w-3.5 text-[var(--gmax-text-muted)]" />
+                <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--gmax-text-muted)]" />
                 <input
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
                   placeholder={`Buscar em ${currentTitle.toLowerCase()}...`}
-                  className="w-full rounded-lg border bg-[var(--gmax-bg)] py-1.5 pl-8 pr-7 text-[12.5px] text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                  className="w-full rounded-xl border bg-[var(--gmax-bg)] py-2 pl-9 pr-8 text-sm text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:border-[var(--gmax-blue)] focus:outline-none"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery("")}
-                    className="absolute right-2 text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+                    className="absolute right-2.5 text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
                   >
-                    <X className="h-3.5 w-3.5" />
+                    <X className="h-4 w-4" />
                   </button>
                 )}
               </div>
             </div>
 
-            {/* Conteúdo navegável */}
-            <div className="qa-scroll flex-1 overflow-y-auto px-2.5 py-2.5">
-              {searchResults ? (
-                <div className="space-y-1">
-                  <div className="px-2 pb-1 text-[10px] font-semibold uppercase tracking-wider text-[var(--gmax-text-muted)]">
-                    Resultados ({searchResults.length})
-                  </div>
-                  {searchResults.length === 0 ? (
-                    <div className="px-2 py-6 text-center text-xs text-[var(--gmax-text-muted)]">
-                      Nenhuma tela encontrada para &ldquo;{searchQuery}&rdquo;.
-                    </div>
-                  ) : (
-                    searchResults.map((s) =>
-                      renderScreenLink(
-                        s.screenKey,
-                        s.label,
-                        s.icon,
-                        s.breadcrumb.slice(0, -1).join(" › ")
-                      )
-                    )
-                  )}
-                </div>
-              ) : selectedRailId === "todo" && crumbs.length === 0 ? (
-                <div className="space-y-1">
-                  <Link
-                    href="/"
-                    className={cn(
-                      "flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors",
-                      pathname === "/"
-                        ? "bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
-                        : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
-                    )}
-                  >
-                    <ErpIcon name="home" className="h-4 w-4" />
-                    <span>Visão Geral QA</span>
-                  </Link>
-                  {renderScreenLink("/inicio", "Início (ERP)", "home")}
-
-                  {ERP_RAIL_MODULES.filter(
-                    (m) => m.id === "dashboards" || m.id === "cadastros"
-                  ).map((mod) => {
-                    const keys = collectScreenKeysInModule(mod);
-                    const done = getReviewedCount(keys);
-                    return (
-                      <button
-                        key={mod.id}
-                        type="button"
-                        onClick={() => handleSelectRail(mod)}
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <ErpIcon
-                            name={mod.icon}
-                            className="h-4 w-4 text-[var(--gmax-text-muted)]"
-                          />
-                          <span>{mod.label}</span>
-                        </span>
-                        <span className="flex items-center gap-1.5 text-[11px] text-[var(--gmax-text-muted)]">
-                          <span>
-                            {done}/{keys.length}
-                          </span>
-                          <ChevronRight className="h-3.5 w-3.5" />
-                        </span>
-                      </button>
-                    );
-                  })}
-
-                  <div className="px-2.5 pt-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--gmax-text-muted)]">
-                    Módulos
-                  </div>
-
-                  {moduleRailItems.map((mod) => {
-                    const keys = collectScreenKeysInModule(mod);
-                    const done = getReviewedCount(keys);
-                    return (
-                      <button
-                        key={mod.id}
-                        type="button"
-                        onClick={() => handleSelectRail(mod)}
-                        className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
-                      >
-                        <span className="flex items-center gap-2.5">
-                          <ErpIcon
-                            name={mod.icon}
-                            className="h-4 w-4 text-[var(--gmax-text-muted)]"
-                          />
-                          <span>{mod.label}</span>
-                        </span>
-                        <span className="flex items-center gap-1.5 text-[11px] text-[var(--gmax-text-muted)]">
-                          {keys.length > 0 && (
-                            <span>
-                              {done}/{keys.length}
-                            </span>
-                          )}
-                          <ChevronRight className="h-3.5 w-3.5" />
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : activeModule?.isShortcuts && crumbs.length === 0 ? (
-                <div className="space-y-1">
-                  <div className="px-2 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--gmax-text-muted)]">
-                    Fixados & Recentes
-                  </div>
-                  {pinnedKeys.length === 0 ? (
-                    <div className="px-2 py-6 text-center text-xs text-[var(--gmax-text-muted)]">
-                      Clique na estrela ao lado de qualquer tela para fixá-la aqui.
-                    </div>
-                  ) : (
-                    pinnedKeys.map((key) => {
-                      const scr = findErpScreenByKey(key);
-                      if (!scr) return null;
-                      return renderScreenLink(
-                        scr.screenKey,
-                        scr.label,
-                        scr.icon,
-                        scr.breadcrumb.slice(0, -1).join(" › ")
-                      );
-                    })
-                  )}
-                </div>
-              ) : activeModule?.isEmptyModule && crumbs.length === 0 ? (
-                <div className="space-y-3 p-2">
-                  <div className="rounded-xl border border-dashed bg-[var(--gmax-bg)] p-3.5 text-xs leading-relaxed text-[var(--gmax-text-muted)]">
-                    {activeModule.emptyMessage}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={handleToggleAllSystem}
-                    className="w-full rounded-lg border bg-[var(--gmax-surface)] px-3 py-2 text-xs font-medium text-[var(--gmax-blue)] hover:bg-[var(--gmax-surface-muted)]"
-                  >
-                    Ver Todo o sistema
-                  </button>
-                </div>
-              ) : (
-                <div className="space-y-0.5">
-                  {activeModule?.isHome && crumbs.length === 0 && (
-                    <Link
-                      href="/"
-                      className={cn(
-                        "mb-1 flex items-center gap-2.5 rounded-lg px-2.5 py-2 text-[13px] font-medium transition-colors",
-                        pathname === "/"
-                          ? "bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
-                          : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
-                      )}
-                    >
-                      <ErpIcon name="layout-dashboard" className="h-4 w-4" />
-                      <span>Dashboard Quality Max</span>
-                    </Link>
-                  )}
-
-                  {currentNodes.map((node, index) => {
-                    const prevNode = index > 0 ? currentNodes[index - 1] : null;
-                    const showSection =
-                      node.section && node.section !== prevNode?.section;
-
-                    return (
-                      <React.Fragment key={node.id}>
-                        {showSection && (
-                          <div className="px-2.5 pt-3 pb-1 text-[10px] font-bold uppercase tracking-wider text-[var(--gmax-text-muted)]">
-                            {node.section}
-                          </div>
-                        )}
-                        {node.kind === "group" ? (
-                          (() => {
-                            const groupKeys = collectScreenKeysInNode(node);
-                            const done = getReviewedCount(groupKeys);
-                            return (
-                              <button
-                                type="button"
-                                onClick={() => openGroup(node)}
-                                className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-[13px] font-medium text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
-                              >
-                                <span className="flex min-w-0 items-center gap-2.5">
-                                  <ErpIcon
-                                    name={node.icon}
-                                    className="h-4 w-4 shrink-0 text-[var(--gmax-text-muted)]"
-                                  />
-                                  <span className="truncate">{node.label}</span>
-                                </span>
-                                <span className="flex shrink-0 items-center gap-1.5 text-[11px] text-[var(--gmax-text-muted)]">
-                                  <span className="rounded bg-[var(--gmax-surface-muted)] px-1.5 py-0.5 text-[10.5px] font-semibold">
-                                    {done > 0
-                                      ? `${done}/${node.count ?? groupKeys.length}`
-                                      : node.count ?? groupKeys.length}
-                                  </span>
-                                  <ChevronRight className="h-3.5 w-3.5" />
-                                </span>
-                              </button>
-                            );
-                          })()
-                        ) : (
+            {/* Conteúdo navegável com transição lateral ao entrar/voltar */}
+            <div className="qa-scroll flex-1 overflow-x-hidden overflow-y-auto px-3 py-3">
+              <AnimatePresence mode="wait" initial={false}>
+                <motion.div
+                  key={panelViewKey}
+                  initial={{ opacity: 0, x: navDir * 18 }}
+                  animate={{ opacity: 1, x: 0 }}
+                  exit={{ opacity: 0, x: -navDir * 18 }}
+                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+                >
+                  {searchResults ? (
+                    <div className="space-y-1">
+                      <div className="px-2.5 pb-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--gmax-text-muted)]">
+                        Resultados ({searchResults.length})
+                      </div>
+                      {searchResults.length === 0 ? (
+                        <div className="px-3 py-8 text-center text-sm text-[var(--gmax-text-muted)]">
+                          Nenhuma tela encontrada para &ldquo;{searchQuery}&rdquo;.
+                        </div>
+                      ) : (
+                        searchResults.map((s) =>
                           renderScreenLink(
-                            node.screenKey,
-                            node.label,
-                            node.icon
+                            s.screenKey,
+                            s.label,
+                            s.icon,
+                            s.breadcrumb.slice(0, -1).join(" › ")
                           )
+                        )
+                      )}
+                    </div>
+                  ) : selectedRailId === "todo" && crumbs.length === 0 ? (
+                    <div className="space-y-1">
+                      <Link
+                        href="/"
+                        className={cn(
+                          "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-medium transition-colors",
+                          pathname === "/"
+                            ? "bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
+                            : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
                         )}
-                      </React.Fragment>
-                    );
-                  })}
-                </div>
-              )}
+                      >
+                        <ErpIcon name="home" className="h-4.5 w-4.5" />
+                        <span>Visão Geral QA</span>
+                      </Link>
+                      {renderScreenLink("/inicio", "Início (ERP)", "home")}
+
+                      {ERP_RAIL_MODULES.filter(
+                        (m) => m.id === "dashboards" || m.id === "cadastros"
+                      ).map((mod) => {
+                        const keys = collectScreenKeysInModule(mod);
+                        const done = getReviewedCount(keys);
+                        return (
+                          <motion.button
+                            whileHover={{ x: 2 }}
+                            key={mod.id}
+                            type="button"
+                            onClick={() => handleSelectRail(mod)}
+                            className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[14px] font-medium text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <ErpIcon
+                                name={mod.icon}
+                                className="h-4.5 w-4.5 text-[var(--gmax-text-muted)]"
+                              />
+                              <span>{mod.label}</span>
+                            </span>
+                            <span className="flex items-center gap-1.5 text-xs text-[var(--gmax-text-muted)]">
+                              <span>
+                                {done}/{keys.length}
+                              </span>
+                              <ChevronRight className="h-4 w-4" />
+                            </span>
+                          </motion.button>
+                        );
+                      })}
+
+                      <div className="px-3 pt-4 pb-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--gmax-text-muted)]">
+                        Módulos
+                      </div>
+
+                      {moduleRailItems.map((mod) => {
+                        const keys = collectScreenKeysInModule(mod);
+                        const done = getReviewedCount(keys);
+                        return (
+                          <motion.button
+                            whileHover={{ x: 2 }}
+                            key={mod.id}
+                            type="button"
+                            onClick={() => handleSelectRail(mod)}
+                            className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[14px] font-medium text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                          >
+                            <span className="flex items-center gap-2.5">
+                              <ErpIcon
+                                name={mod.icon}
+                                className="h-4.5 w-4.5 text-[var(--gmax-text-muted)]"
+                              />
+                              <span>{mod.label}</span>
+                            </span>
+                            <span className="flex items-center gap-1.5 text-xs text-[var(--gmax-text-muted)]">
+                              {keys.length > 0 && (
+                                <span>
+                                  {done}/{keys.length}
+                                </span>
+                              )}
+                              <ChevronRight className="h-4 w-4" />
+                            </span>
+                          </motion.button>
+                        );
+                      })}
+                    </div>
+                  ) : activeModule?.isShortcuts && crumbs.length === 0 ? (
+                    <div className="space-y-1">
+                      <div className="px-2.5 pb-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--gmax-text-muted)]">
+                        Fixados & Recentes
+                      </div>
+                      {pinnedKeys.length === 0 ? (
+                        <div className="px-3 py-8 text-center text-sm text-[var(--gmax-text-muted)]">
+                          Clique na estrela ao lado de qualquer tela para fixá-la aqui.
+                        </div>
+                      ) : (
+                        pinnedKeys.map((key) => {
+                          const scr = findErpScreenByKey(key);
+                          if (!scr) return null;
+                          return renderScreenLink(
+                            scr.screenKey,
+                            scr.label,
+                            scr.icon,
+                            scr.breadcrumb.slice(0, -1).join(" › ")
+                          );
+                        })
+                      )}
+                    </div>
+                  ) : activeModule?.isEmptyModule && crumbs.length === 0 ? (
+                    <div className="space-y-3 p-2">
+                      <div className="rounded-xl border border-dashed bg-[var(--gmax-bg)] p-4 text-sm leading-relaxed text-[var(--gmax-text-muted)]">
+                        {activeModule.emptyMessage}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleToggleAllSystem}
+                        className="w-full rounded-xl border bg-[var(--gmax-surface)] px-3.5 py-2.5 text-sm font-semibold text-[var(--gmax-blue)] hover:bg-[var(--gmax-surface-muted)]"
+                      >
+                        Ver Todo o sistema
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="space-y-0.5">
+                      {activeModule?.isHome && crumbs.length === 0 && (
+                        <Link
+                          href="/"
+                          className={cn(
+                            "mb-1 flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-medium transition-colors",
+                            pathname === "/"
+                              ? "bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
+                              : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                          )}
+                        >
+                          <ErpIcon name="layout-dashboard" className="h-4.5 w-4.5" />
+                          <span>Dashboard Quality Max</span>
+                        </Link>
+                      )}
+
+                      {currentNodes.map((node, index) => {
+                        const prevNode = index > 0 ? currentNodes[index - 1] : null;
+                        const showSection =
+                          node.section && node.section !== prevNode?.section;
+
+                        return (
+                          <React.Fragment key={node.id}>
+                            {showSection && (
+                              <div className="px-3 pt-4 pb-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--gmax-text-muted)]">
+                                {node.section}
+                              </div>
+                            )}
+                            {node.kind === "group" ? (
+                              (() => {
+                                const groupKeys = collectScreenKeysInNode(node);
+                                const done = getReviewedCount(groupKeys);
+                                return (
+                                  <motion.button
+                                    whileHover={{ x: 2 }}
+                                    type="button"
+                                    onClick={() => openGroup(node)}
+                                    className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[14px] font-medium text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                                  >
+                                    <span className="flex min-w-0 items-center gap-2.5">
+                                      <ErpIcon
+                                        name={node.icon}
+                                        className="h-4.5 w-4.5 shrink-0 text-[var(--gmax-text-muted)]"
+                                      />
+                                      <span className="truncate">{node.label}</span>
+                                    </span>
+                                    <span className="flex shrink-0 items-center gap-1.5 text-xs text-[var(--gmax-text-muted)]">
+                                      <span className="rounded-md bg-[var(--gmax-surface-muted)] px-2 py-0.5 text-[11.5px] font-semibold">
+                                        {done > 0
+                                          ? `${done}/${node.count ?? groupKeys.length}`
+                                          : node.count ?? groupKeys.length}
+                                      </span>
+                                      <ChevronRight className="h-4 w-4" />
+                                    </span>
+                                  </motion.button>
+                                );
+                              })()
+                            ) : (
+                              renderScreenLink(
+                                node.screenKey,
+                                node.label,
+                                node.icon
+                              )
+                            )}
+                          </React.Fragment>
+                        );
+                      })}
+                    </div>
+                  )}
+                </motion.div>
+              </AnimatePresence>
             </div>
           </motion.div>
         )}
