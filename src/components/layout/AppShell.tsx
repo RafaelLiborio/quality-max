@@ -8,7 +8,6 @@ import {
   AlertCircle,
   CheckCircle2,
   ClipboardList,
-  ExternalLink,
   FileText,
   Home,
   Layers,
@@ -25,7 +24,6 @@ import { ReportCornerPanel } from "./ReportCornerPanel";
 import { QualityMaxWordmark } from "@/components/brand/QualityMaxLogo";
 import { ErpIcon } from "@/components/ui/ErpIcon";
 import { useQa } from "@/context/QaContext";
-import { ERP_HOMOLOG_BASE_URL } from "@/lib/supabase";
 import { cn } from "@/lib/utils";
 
 const TOP_NAV_LINKS = [
@@ -99,14 +97,14 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       </Suspense>
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Topbar ampliada no padrão GerenteMax */}
-        <header className="no-print flex h-16 shrink-0 items-center justify-between border-b bg-[var(--gmax-surface)] px-5 sm:px-7">
-          <div className="flex items-center gap-6">
-            <Link href="/" className="flex items-center gap-2.5">
+        {/* Topbar responsiva em linha única no padrão GerenteMax */}
+        <header className="no-print flex h-16 shrink-0 items-center justify-between gap-3 border-b bg-[var(--gmax-surface)] px-4 sm:px-6">
+          <div className="flex min-w-0 items-center gap-3 lg:gap-5">
+            <Link href="/" className="flex shrink-0 items-center">
               <QualityMaxWordmark size="sm" />
             </Link>
 
-            <nav className="hidden items-center gap-1.5 md:flex">
+            <nav className="hidden items-center gap-1 md:flex">
               {TOP_NAV_LINKS.map((item) => {
                 const active = pathname === item.href;
                 const Icon = item.icon;
@@ -115,7 +113,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     key={item.href}
                     href={item.href}
                     className={cn(
-                      "relative inline-flex items-center gap-2 rounded-xl px-3.5 py-2 text-sm font-semibold transition-colors",
+                      "relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-[13px] font-semibold transition-colors lg:px-3",
                       active
                         ? "text-[var(--gmax-blue)]"
                         : "text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
@@ -132,7 +130,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                         className="absolute inset-0 rounded-xl bg-[var(--gmax-blue-soft)]"
                       />
                     )}
-                    <Icon className="relative z-10 h-4 w-4" />
+                    <Icon className="relative z-10 h-4 w-4 shrink-0" />
                     <span className="relative z-10">{item.label}</span>
                   </Link>
                 );
@@ -140,40 +138,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </nav>
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex shrink-0 items-center gap-1.5">
             <motion.button
               whileTap={{ scale: 0.97 }}
               type="button"
               onClick={() => setCmdOpen(true)}
-              title="Abrir pesquisa (Ctrl+K)"
-              className="inline-flex items-center gap-2.5 rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-sm text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-text)]"
+              title="Buscar tela (Ctrl+K)"
+              className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border bg-[var(--gmax-bg)] px-3 text-[13px] text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-text)]"
             >
-              <Search className="h-4 w-4" />
-              <span className="hidden sm:inline">Buscar tela...</span>
-              <kbd className="hidden rounded border bg-[var(--gmax-surface)] px-1.5 py-0.5 text-[11px] font-semibold sm:inline">
+              <Search className="h-4 w-4 shrink-0" />
+              <span className="hidden xl:inline">Buscar tela...</span>
+              <kbd className="hidden rounded border bg-[var(--gmax-surface)] px-1.5 py-0.5 text-[11px] font-semibold 2xl:inline">
                 Ctrl+K
               </kbd>
             </motion.button>
-
-            <a
-              href={ERP_HOMOLOG_BASE_URL}
-              target="_blank"
-              rel="noreferrer"
-              title="Abrir ERP Homologação"
-              className="hidden items-center gap-1.5 rounded-xl border px-3.5 py-2 text-sm font-medium text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)] lg:inline-flex"
-            >
-              <span>ERP Homolog</span>
-              <ExternalLink className="h-3.5 w-3.5" />
-            </a>
 
             <motion.button
               whileTap={{ scale: 0.92 }}
               type="button"
               onClick={refreshAll}
               title="Sincronizar com Supabase"
-              className="rounded-xl p-2.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
             >
-              <RefreshCw className={cn("h-4.5 w-4.5", loading && "animate-spin")} />
+              <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
             </motion.button>
 
             <motion.button
@@ -181,9 +168,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={toggleFullscreen}
               title="Alternar tela cheia"
-              className="hidden rounded-xl p-2.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] sm:inline-flex"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] sm:flex"
             >
-              <Maximize2 className="h-4.5 w-4.5" />
+              <Maximize2 className="h-4 w-4" />
             </motion.button>
 
             <motion.button
@@ -191,12 +178,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={toggleDarkMode}
               title={darkMode ? "Ativar tema claro" : "Ativar tema escuro"}
-              className="rounded-xl p-2.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
             >
               {darkMode ? (
-                <Sun className="h-4.5 w-4.5 text-amber-400" />
+                <Sun className="h-4 w-4 text-amber-400" />
               ) : (
-                <Moon className="h-4.5 w-4.5" />
+                <Moon className="h-4 w-4" />
               )}
             </motion.button>
 
@@ -206,26 +193,26 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setReportOpen(!reportOpen)}
               title="Alternar painel de relatório"
               className={cn(
-                "inline-flex items-center gap-2 rounded-xl border px-3.5 py-2 text-sm font-semibold transition-colors",
+                "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-[13px] font-semibold transition-colors",
                 reportOpen
                   ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
                   : "text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
               )}
             >
-              <FileText className="h-4 w-4" />
+              <FileText className="h-4 w-4 shrink-0" />
               <span className="hidden sm:inline">Relatório</span>
             </motion.button>
 
-            <div className="ml-1 hidden items-center gap-2.5 border-l pl-3.5 xl:flex">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--gmax-blue-soft)] text-sm font-bold text-[var(--gmax-blue)]">
+            <div className="ml-1 hidden shrink-0 items-center gap-2.5 border-l pl-3 2xl:flex">
+              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--gmax-blue-soft)] text-xs font-bold text-[var(--gmax-blue)]">
                 QA
               </div>
-              <div className="leading-tight">
-                <div className="text-sm font-semibold text-[var(--gmax-text)]">
+              <div className="leading-tight whitespace-nowrap">
+                <div className="text-xs font-semibold text-[var(--gmax-text)]">
                   Quality Max
                 </div>
-                <div className="text-[11.5px] text-[var(--gmax-text-muted)]">
-                  Homologação - Frota
+                <div className="text-[11px] text-[var(--gmax-text-muted)]">
+                  Plataforma QA
                 </div>
               </div>
             </div>

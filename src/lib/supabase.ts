@@ -15,4 +15,3 @@ export const supabase = createClient(supabaseUrl, supabaseKey, {
 });
 
 export const QA_ATTACHMENTS_BUCKET = "qa-attachments";
-export const ERP_HOMOLOG_BASE_URL = "https://homolog.erp.gerentemax.com";

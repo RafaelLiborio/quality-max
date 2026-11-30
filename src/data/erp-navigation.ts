@@ -1114,7 +1114,7 @@ export const ERP_RAIL_MODULES: ErpRailModule[] = [
     icon: "box",
     isEmptyModule: true,
     emptyMessage:
-      "O módulo Medcenter está presente na barra do ERP (Homologação - Frota) sem submódulos habilitados para este ambiente.",
+      "O módulo Medcenter está presente na barra do ERP sem submódulos habilitados para este ambiente.",
     children: [],
   },
 ];

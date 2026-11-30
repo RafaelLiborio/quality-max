@@ -8,7 +8,6 @@ import {
   CheckCircle2,
   ChevronDown,
   ClipboardPlus,
-  ExternalLink,
   GitCommitHorizontal,
   History,
   Plus,
@@ -27,7 +26,6 @@ import {
   launchChecklistToScreens,
   upsertScreenReview,
 } from "@/lib/qa-api";
-import { ERP_HOMOLOG_BASE_URL } from "@/lib/supabase";
 import {
   QA_STATUS_META,
   type QaScreenReviewHistory,
@@ -263,16 +261,6 @@ function ScreenWorkspaceInner() {
             />
             <span>{isPinned ? "Nos Atalhos" : "Fixar Atalho"}</span>
           </motion.button>
-
-          <a
-            href={`${ERP_HOMOLOG_BASE_URL}${screenKey}`}
-            target="_blank"
-            rel="noreferrer"
-            className="inline-flex items-center gap-2 rounded-xl border bg-[var(--gmax-surface)] px-3.5 py-2.5 text-sm font-semibold text-[var(--gmax-blue)] transition-colors hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue-soft)]"
-          >
-            <span>Abrir no ERP Homolog</span>
-            <ExternalLink className="h-4 w-4" />
-          </a>
         </div>
       </motion.div>
 
