@@ -12,7 +12,6 @@ import {
   Filter,
   GitCommitHorizontal,
   Paperclip,
-  Printer,
   Search,
   UserCog,
   X,
@@ -434,30 +433,23 @@ function ReportPanelBody() {
       </div>
 
       {/* Rodapé de Exportação */}
-      <div className="no-print grid grid-cols-3 gap-2 border-t bg-[var(--gmax-bg)]/50 p-3">
-        <button
-          type="button"
-          onClick={handleExportCsv}
-          className="flex items-center justify-center gap-1.5 rounded-xl border bg-[var(--gmax-surface)] px-2.5 py-2 text-xs font-semibold text-[var(--gmax-text)] transition-transform hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)] active:scale-95"
-        >
-          <Download className="h-3.5 w-3.5" />
-          <span>CSV</span>
-        </button>
+      <div className="no-print flex items-center gap-2 border-t bg-[var(--gmax-bg)]/50 p-3">
         <button
           type="button"
           onClick={handleCopyMarkdown}
-          className="flex items-center justify-center gap-1.5 rounded-xl border bg-[var(--gmax-surface)] px-2.5 py-2 text-xs font-semibold text-[var(--gmax-text)] transition-transform hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)] active:scale-95"
+          className="flex h-9 flex-1 items-center justify-center gap-1.5 rounded-xl border bg-[var(--gmax-surface)] px-3 text-xs font-semibold text-[var(--gmax-text)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)] active:scale-97"
         >
           <Copy className="h-3.5 w-3.5" />
           <span>Copiar</span>
         </button>
         <button
           type="button"
-          onClick={() => window.print()}
-          className="flex items-center justify-center gap-1.5 rounded-xl border bg-[var(--gmax-surface)] px-2.5 py-2 text-xs font-semibold text-[var(--gmax-text)] transition-transform hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)] active:scale-95"
+          onClick={handleExportCsv}
+          title="Baixar relatório"
+          aria-label="Baixar relatório"
+          className="flex h-9 w-10 shrink-0 items-center justify-center rounded-xl border bg-[var(--gmax-surface)] text-[var(--gmax-text)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)] active:scale-95"
         >
-          <Printer className="h-3.5 w-3.5" />
-          <span>Imprimir</span>
+          <Download className="h-4 w-4" />
         </button>
       </div>
     </motion.aside>
