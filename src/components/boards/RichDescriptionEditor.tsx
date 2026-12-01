@@ -101,6 +101,7 @@ function AutoTextarea({
   onKeyDown: (e: React.KeyboardEvent<HTMLTextAreaElement>) => void;
 }) {
   const localRef = useRef<HTMLTextAreaElement | null>(null);
+  const lastResizedValueRef = useRef<string | null>(null);
 
   const resize = useCallback(() => {
     const el = localRef.current;
@@ -110,6 +111,8 @@ function AutoTextarea({
   }, []);
 
   useEffect(() => {
+    if (lastResizedValueRef.current === value) return;
+    lastResizedValueRef.current = value;
     resize();
   }, [value, resize]);
 
@@ -161,10 +164,9 @@ function AutoTextarea({
   );
 }
 
-export const RichDescriptionEditor = forwardRef<
-  RichDescriptionHandle,
-  RichDescriptionEditorProps
->(function RichDescriptionEditor(
+export const RichDescriptionEditor = React.memo(
+  forwardRef<RichDescriptionHandle, RichDescriptionEditorProps>(
+    function RichDescriptionEditor(
   {
     value,
     onChange,
@@ -512,4 +514,6 @@ export const RichDescriptionEditor = forwardRef<
       )}
     </div>
   );
-});
+    }
+  )
+);

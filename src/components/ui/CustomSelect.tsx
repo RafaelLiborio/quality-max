@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, ChevronDown, Search, X } from "lucide-react";
@@ -28,7 +28,9 @@ interface CustomSelectProps {
   menuMinWidth?: number;
 }
 
-export function CustomSelect({
+const MAX_VISIBLE_OPTIONS = 60;
+
+export const CustomSelect = React.memo(function CustomSelect({
   value,
   onChange,
   options,
@@ -42,6 +44,7 @@ export function CustomSelect({
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   const menuRef = useRef<HTMLDivElement | null>(null);
   const searchInputRef = useRef<HTMLInputElement | null>(null);
+  const rafRef = useRef<number | null>(null);
 
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -76,11 +79,16 @@ export function CustomSelect({
     );
   }, [options, query]);
 
-  const updatePosition = () => {
+  const visibleOptions = useMemo(
+    () => filteredOptions.slice(0, MAX_VISIBLE_OPTIONS),
+    [filteredOptions]
+  );
+
+  const updatePosition = useCallback(() => {
     const el = triggerRef.current;
     if (!el) return;
     const rect = el.getBoundingClientRect();
-    const estimatedMenuHeight = Math.min(340, options.length * 42 + 64);
+    const estimatedMenuHeight = Math.min(340, visibleOptions.length * 42 + 64);
     const spaceBelow = window.innerHeight - rect.bottom;
     const spaceAbove = rect.top;
     const openUpward = spaceBelow < estimatedMenuHeight && spaceAbove > spaceBelow;
@@ -95,22 +103,31 @@ export function CustomSelect({
       width,
       openUpward,
     });
-  };
+  }, [visibleOptions.length, menuMinWidth]);
 
   useEffect(() => {
     if (!open) return;
     updatePosition();
-    const idx = filteredOptions.findIndex((o) => o.value === value);
+    const idx = visibleOptions.findIndex((o) => o.value === value);
     setHighlightedIndex(idx >= 0 ? idx : 0);
 
     if (showSearch) {
       setTimeout(() => searchInputRef.current?.focus(), 20);
     }
 
-    const onScrollOrResize = () => updatePosition();
+    const onScrollOrResize = (e: Event) => {
+      // Nunca reposiciona nem dispara re-render ao rolar a própria lista do select
+      if (e.target instanceof Node && menuRef.current?.contains(e.target)) {
+        return;
+      }
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      rafRef.current = requestAnimationFrame(updatePosition);
+    };
+
     window.addEventListener("resize", onScrollOrResize);
     window.addEventListener("scroll", onScrollOrResize, true);
     return () => {
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
       window.removeEventListener("resize", onScrollOrResize);
       window.removeEventListener("scroll", onScrollOrResize, true);
     };
@@ -139,18 +156,18 @@ export function CustomSelect({
       } else if (e.key === "ArrowDown") {
         e.preventDefault();
         setHighlightedIndex((prev) =>
-          filteredOptions.length === 0 ? 0 : (prev + 1) % filteredOptions.length
+          visibleOptions.length === 0 ? 0 : (prev + 1) % visibleOptions.length
         );
       } else if (e.key === "ArrowUp") {
         e.preventDefault();
         setHighlightedIndex((prev) =>
-          filteredOptions.length === 0
+          visibleOptions.length === 0
             ? 0
-            : (prev - 1 + filteredOptions.length) % filteredOptions.length
+            : (prev - 1 + visibleOptions.length) % visibleOptions.length
         );
-      } else if (e.key === "Enter" && filteredOptions[highlightedIndex]) {
+      } else if (e.key === "Enter" && visibleOptions[highlightedIndex]) {
         e.preventDefault();
-        onChange(filteredOptions[highlightedIndex].value);
+        onChange(visibleOptions[highlightedIndex].value);
         setOpen(false);
         setQuery("");
       }
@@ -161,7 +178,7 @@ export function CustomSelect({
       document.removeEventListener("mousedown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [open, filteredOptions, highlightedIndex, onChange]);
+  }, [open, visibleOptions, highlightedIndex, onChange]);
 
   const renderLeading = (opt: SelectOption) => {
     if (opt.avatarText) {
@@ -200,7 +217,7 @@ export function CustomSelect({
           setOpen((v) => !v);
         }}
         className={cn(
-          "group flex w-full items-center justify-between gap-2 rounded-xl border bg-[var(--gmax-bg)] text-left font-medium text-[var(--gmax-text)] transition-all",
+          "group flex w-full items-center justify-between gap-2 rounded-xl border bg-[var(--gmax-bg)] text-left font-medium text-[var(--gmax-text)] transition-colors",
           "hover:border-[var(--gmax-blue)]/60 focus:border-[var(--gmax-blue)] focus:outline-none focus:ring-2 focus:ring-[var(--gmax-blue)]/15",
           open &&
             "border-[var(--gmax-blue)] bg-[var(--gmax-surface)] ring-2 ring-[var(--gmax-blue)]/15",
@@ -222,13 +239,12 @@ export function CustomSelect({
           </span>
         </span>
 
-        <motion.span
-          animate={{ rotate: open ? 180 : 0 }}
-          transition={{ type: "spring", stiffness: 420, damping: 28 }}
-          className="shrink-0 text-[var(--gmax-text-muted)] group-hover:text-[var(--gmax-blue)]"
-        >
-          <ChevronDown className="h-4 w-4" />
-        </motion.span>
+        <ChevronDown
+          className={cn(
+            "h-4 w-4 shrink-0 text-[var(--gmax-text-muted)] transition-transform duration-150 group-hover:text-[var(--gmax-blue)]",
+            open && "rotate-180"
+          )}
+        />
       </button>
 
       {mounted &&
@@ -240,16 +256,16 @@ export function CustomSelect({
                 role="listbox"
                 initial={{
                   opacity: 0,
-                  scale: 0.96,
+                  scale: 0.97,
                   y: coords.openUpward ? 6 : -6,
                 }}
                 animate={{ opacity: 1, scale: 1, y: 0 }}
                 exit={{
                   opacity: 0,
-                  scale: 0.96,
+                  scale: 0.97,
                   y: coords.openUpward ? 6 : -6,
                 }}
-                transition={{ type: "spring", stiffness: 440, damping: 30 }}
+                transition={{ duration: 0.12, ease: [0.22, 1, 0.36, 1] }}
                 style={{
                   position: "fixed",
                   top: coords.openUpward ? undefined : coords.top,
@@ -291,67 +307,73 @@ export function CustomSelect({
                 )}
 
                 <div className="qa-scroll max-h-68 overflow-y-auto p-1.5">
-                  {filteredOptions.length === 0 ? (
+                  {visibleOptions.length === 0 ? (
                     <div className="px-3 py-5 text-center text-xs text-[var(--gmax-text-muted)]">
                       Nenhuma opção encontrada.
                     </div>
                   ) : (
-                    filteredOptions.map((opt, idx) => {
-                      const isSelected = opt.value === value;
-                      const isHighlighted = idx === highlightedIndex;
-                      return (
-                        <button
-                          key={`${opt.value}-${idx}`}
-                          type="button"
-                          role="option"
-                          aria-selected={isSelected}
-                          onMouseEnter={() => setHighlightedIndex(idx)}
-                          onClick={() => {
-                            onChange(opt.value);
-                            setOpen(false);
-                            setQuery("");
-                          }}
-                          className={cn(
-                            "flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left transition-colors",
-                            isSelected
-                              ? "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
-                              : isHighlighted
-                              ? "bg-[var(--gmax-surface-muted)] text-[var(--gmax-text)]"
-                              : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
-                          )}
-                        >
-                          <div className="flex min-w-0 flex-1 items-center gap-2.5">
-                            {renderLeading(opt)}
-                            <div className="min-w-0 flex-1">
-                              <div
-                                className={cn(
-                                  "truncate text-[13.5px]",
-                                  isSelected ? "font-bold" : "font-medium"
-                                )}
-                              >
-                                {opt.label}
-                              </div>
-                              {opt.description && (
-                                <div className="truncate text-[11.5px] text-[var(--gmax-text-muted)]">
-                                  {opt.description}
+                    <>
+                      {visibleOptions.map((opt, idx) => {
+                        const isSelected = opt.value === value;
+                        const isHighlighted = idx === highlightedIndex;
+                        return (
+                          <button
+                            key={`${opt.value}-${idx}`}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            onClick={() => {
+                              onChange(opt.value);
+                              setOpen(false);
+                              setQuery("");
+                            }}
+                            className={cn(
+                              "flex w-full items-center justify-between gap-2.5 rounded-xl px-3 py-2 text-left transition-colors",
+                              isSelected
+                                ? "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
+                                : isHighlighted
+                                ? "bg-[var(--gmax-surface-muted)] text-[var(--gmax-text)]"
+                                : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                            )}
+                          >
+                            <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                              {renderLeading(opt)}
+                              <div className="min-w-0 flex-1">
+                                <div
+                                  className={cn(
+                                    "truncate text-[13.5px]",
+                                    isSelected ? "font-bold" : "font-medium"
+                                  )}
+                                >
+                                  {opt.label}
                                 </div>
+                                {opt.description && (
+                                  <div className="truncate text-[11.5px] text-[var(--gmax-text-muted)]">
+                                    {opt.description}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+
+                            <div className="flex shrink-0 items-center gap-2">
+                              {opt.badge && (
+                                <span className="rounded-md bg-[var(--gmax-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--gmax-text-muted)]">
+                                  {opt.badge}
+                                </span>
+                              )}
+                              {isSelected && (
+                                <Check className="h-4 w-4 text-[var(--gmax-blue)]" />
                               )}
                             </div>
-                          </div>
-
-                          <div className="flex shrink-0 items-center gap-2">
-                            {opt.badge && (
-                              <span className="rounded-md bg-[var(--gmax-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--gmax-text-muted)]">
-                                {opt.badge}
-                              </span>
-                            )}
-                            {isSelected && (
-                              <Check className="h-4 w-4 text-[var(--gmax-blue)]" />
-                            )}
-                          </div>
-                        </button>
-                      );
-                    })
+                          </button>
+                        );
+                      })}
+                      {filteredOptions.length > MAX_VISIBLE_OPTIONS && (
+                        <div className="px-3 py-2 text-center text-[11px] font-medium text-[var(--gmax-text-muted)]">
+                          Mostrando {MAX_VISIBLE_OPTIONS} de {filteredOptions.length} — digite para filtrar
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               </motion.div>
@@ -361,4 +383,4 @@ export function CustomSelect({
         )}
     </div>
   );
-}
+});

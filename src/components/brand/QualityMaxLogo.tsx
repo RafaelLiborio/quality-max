@@ -10,62 +10,18 @@ interface LogoMarkProps {
 }
 
 /**
- * Ícone compacto no padrão visual da marca GMax (QualityMax / QMax).
+ * Ícone compacto oficial QA Max.
  */
 export function QualityMaxMark({
-  variant = "on-blue",
   className,
 }: LogoMarkProps) {
-  const isOnBlue = variant === "on-blue";
-  const arcPrimary = isOnBlue ? "#FFFFFF" : "#1E222B";
-  const arcAccent = isOnBlue ? "#DBEAFE" : "#0052A5";
-  const pillBg = isOnBlue ? "#FFFFFF" : "#0052A5";
-  const pillText = isOnBlue ? "#0052A5" : "#FFFFFF";
-  const checkStroke = isOnBlue ? "#0052A5" : "#FFFFFF";
-
   return (
-    <svg
-      viewBox="0 0 64 64"
-      fill="none"
-      xmlns="http://www.w3.org/2000/svg"
-      className={cn("h-9 w-9 shrink-0", className)}
-      aria-label="QualityMax Logo"
-    >
-      <path
-        d="M36.5 11.5C23.6 10.6 12.6 20.4 11.8 33.3C11.1 45.2 19.6 55.3 31.1 56.8"
-        stroke={arcPrimary}
-        strokeWidth="7.5"
-        strokeLinecap="round"
-      />
-      <path
-        d="M25.5 55.5C34.5 58.2 44.6 54.4 49.8 46.2C52.6 41.8 53.7 36.6 53.1 31.5"
-        stroke={arcAccent}
-        strokeWidth="7.5"
-        strokeLinecap="round"
-      />
-      <rect x="27" y="29" width="27" height="14" rx="4" fill={pillBg} />
-      <text
-        x="40.5"
-        y="39"
-        textAnchor="middle"
-        fill={pillText}
-        fontSize="9.5"
-        fontWeight="800"
-        fontStyle="italic"
-        fontFamily="Inter, system-ui, sans-serif"
-        letterSpacing="-0.3"
-      >
-        Max
-      </text>
-      <rect x="40" y="9" width="16" height="14" rx="3.2" fill={arcAccent} />
-      <path
-        d="M44 16.2L46.8 19L52.2 13.4"
-        stroke={checkStroke}
-        strokeWidth="2.3"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-    </svg>
+    // eslint-disable-next-line @next/next/no-img-element
+    <img
+      src="/qamax-icon.png"
+      alt="QA Max"
+      className={cn("h-10 w-10 shrink-0 rounded-lg object-contain", className)}
+    />
   );
 }
 

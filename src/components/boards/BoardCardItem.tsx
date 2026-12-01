@@ -1,6 +1,6 @@
 "use client";
 
-import React from "react";
+import React, { useMemo } from "react";
 import {
   Bug,
   CalendarClock,
@@ -25,7 +25,7 @@ interface BoardCardItemProps {
   isDragging?: boolean;
   onDragStart: (e: React.DragEvent<HTMLDivElement>, cardId: string) => void;
   onDragEnd: () => void;
-  onClick: () => void;
+  onSelectCard: (card: QaBoardCard) => void;
 }
 
 export const BoardCardItem = React.memo(function BoardCardItem({
@@ -34,11 +34,14 @@ export const BoardCardItem = React.memo(function BoardCardItem({
   isDragging,
   onDragStart,
   onDragEnd,
-  onClick,
+  onSelectCard,
 }: BoardCardItemProps) {
   const typeMeta = BOARD_TYPE_META[card.work_item_type];
   const attachments = card.attachments ?? [];
-  const inlineImages = extractDescriptionImages(card.description);
+  const inlineImages = useMemo(
+    () => extractDescriptionImages(card.description),
+    [card.description]
+  );
   const firstImageUrl =
     inlineImages[0] ?? attachments.find((a) => a.file_type === "image")?.public_url;
   const totalImages = inlineImages.length + attachments.length;
@@ -58,17 +61,17 @@ export const BoardCardItem = React.memo(function BoardCardItem({
       draggable
       onDragStart={(e) => onDragStart(e, card.id)}
       onDragEnd={onDragEnd}
-      onClick={onClick}
+      onClick={() => onSelectCard(card)}
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onClick();
+          onSelectCard(card);
         }
       }}
       className={cn(
-        "group relative cursor-grab overflow-hidden rounded-xl border bg-[var(--gmax-surface)] shadow-2xs transition-all duration-150 active:cursor-grabbing",
+        "group relative cursor-grab overflow-hidden rounded-xl border bg-[var(--gmax-surface)] shadow-2xs transition-[transform,border-color,box-shadow] duration-150 active:cursor-grabbing",
         "hover:-translate-y-0.5 hover:border-[var(--gmax-blue)]/70 hover:shadow-md",
         isDragging && "scale-[0.97] opacity-45"
       )}

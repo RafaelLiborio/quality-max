@@ -128,24 +128,14 @@ function ToastViewport() {
   );
 }
 
-export function AppShell({ children }: { children: React.ReactNode }) {
-  const pathname = usePathname();
+function CommandPalette() {
   const router = useRouter();
-  const {
-    allScreens,
-    darkMode,
-    toggleDarkMode,
-    reportOpen,
-    setReportOpen,
-    refreshAll,
-    loading,
-    error,
-  } = useQa();
-
+  const { allScreens } = useQa();
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
 
   useEffect(() => {
+    const onOpen = () => setCmdOpen(true);
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -154,8 +144,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         setCmdOpen(false);
       }
     };
+    window.addEventListener("qa:open-cmd", onOpen);
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("qa:open-cmd", onOpen);
+      window.removeEventListener("keydown", onKeyDown);
+    };
   }, []);
 
   const cmdResults = useMemo(() => {
@@ -171,6 +165,94 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       )
       .slice(0, 18);
   }, [cmdOpen, cmdQuery, allScreens]);
+
+  return (
+    <AnimatePresence>
+      {cmdOpen && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          transition={{ duration: 0.12 }}
+          onClick={() => setCmdOpen(false)}
+          className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 p-4 pt-20"
+        >
+          <motion.div
+            initial={{ opacity: 0, y: -10, scale: 0.98 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: -8, scale: 0.98 }}
+            transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}
+            onClick={(e) => e.stopPropagation()}
+            className="w-full max-w-2xl overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-2xl"
+          >
+            <div className="flex items-center gap-3 border-b px-5 py-4">
+              <Search className="h-5 w-5 text-[var(--gmax-blue)]" />
+              <input
+                autoFocus
+                type="text"
+                value={cmdQuery}
+                onChange={(e) => setCmdQuery(e.target.value)}
+                placeholder="Digite o nome da tela ou rota do ERP (ex: Veículos, Frete, Fluxos)..."
+                className="flex-1 bg-transparent text-base text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:outline-none"
+              />
+              <button
+                type="button"
+                onClick={() => setCmdOpen(false)}
+                className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+            <div className="qa-scroll max-h-96 overflow-y-auto p-2.5">
+              {cmdResults.map((s) => (
+                <button
+                  key={s.screenKey}
+                  type="button"
+                  onClick={() => {
+                    setCmdOpen(false);
+                    setCmdQuery("");
+                    router.push(`/tela?key=${encodeURIComponent(s.screenKey)}`);
+                  }}
+                  className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--gmax-surface-muted)]"
+                >
+                  <span className="flex items-center gap-3">
+                    <ErpIcon
+                      name={s.icon}
+                      className="h-4.5 w-4.5 text-[var(--gmax-blue)]"
+                    />
+                    <span>
+                      <span className="block text-sm font-semibold text-[var(--gmax-text)]">
+                        {s.label}
+                      </span>
+                      <span className="block text-xs text-[var(--gmax-text-muted)]">
+                        {s.breadcrumb.join(" › ")}
+                      </span>
+                    </span>
+                  </span>
+                  <code className="rounded-lg bg-[var(--gmax-bg)] px-2 py-1 text-xs text-[var(--gmax-text-muted)]">
+                    {s.screenKey}
+                  </code>
+                </button>
+              ))}
+            </div>
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const pathname = usePathname();
+  const {
+    darkMode,
+    toggleDarkMode,
+    reportOpen,
+    setReportOpen,
+    refreshAll,
+    loading,
+    error,
+  } = useQa();
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -235,9 +317,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex shrink-0 items-center gap-1.5">
             <button
               type="button"
-              onClick={() => setCmdOpen(true)}
+              onClick={() => window.dispatchEvent(new CustomEvent("qa:open-cmd"))}
               title="Buscar tela (Ctrl+K)"
-              className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border bg-[var(--gmax-bg)] px-3 text-[13px] text-[var(--gmax-text-muted)] transition-all hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-text)] active:scale-97"
+              className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border bg-[var(--gmax-bg)] px-3 text-[13px] text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-text)] active:scale-97"
             >
               <Search className="h-4 w-4 shrink-0" />
               <span className="hidden xl:inline">Buscar tela...</span>
@@ -282,7 +364,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setReportOpen(!reportOpen)}
               title="Alternar painel de relatório"
               className={cn(
-                "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-[13px] font-semibold transition-all active:scale-96",
+                "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-[13px] font-semibold transition-colors active:scale-96",
                 reportOpen
                   ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
                   : "text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
@@ -326,92 +408,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
           <main className="qa-scroll min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
-            <motion.div
-              key={pathname}
-              initial={{ opacity: 0, y: 6 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-              className="h-full"
-            >
-              {children}
-            </motion.div>
+            <div className="h-full">{children}</div>
           </main>
           <ReportCornerPanel />
         </div>
       </div>
 
-      {/* Modal de Pesquisa Rápida Ctrl+K */}
-      <AnimatePresence>
-        {cmdOpen && (
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            onClick={() => setCmdOpen(false)}
-            className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 p-4 pt-20 backdrop-blur-xs"
-          >
-            <motion.div
-              initial={{ opacity: 0, y: -12, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -10, scale: 0.97 }}
-              transition={{ type: "spring", stiffness: 400, damping: 30 }}
-              onClick={(e) => e.stopPropagation()}
-              className="w-full max-w-2xl overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-2xl"
-            >
-              <div className="flex items-center gap-3 border-b px-5 py-4">
-                <Search className="h-5 w-5 text-[var(--gmax-blue)]" />
-                <input
-                  autoFocus
-                  type="text"
-                  value={cmdQuery}
-                  onChange={(e) => setCmdQuery(e.target.value)}
-                  placeholder="Digite o nome da tela ou rota do ERP (ex: Veículos, Frete, Fluxos)..."
-                  className="flex-1 bg-transparent text-base text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:outline-none"
-                />
-                <button
-                  type="button"
-                  onClick={() => setCmdOpen(false)}
-                  className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-              <div className="qa-scroll max-h-96 overflow-y-auto p-2.5">
-                {cmdResults.map((s) => (
-                  <button
-                    key={s.screenKey}
-                    type="button"
-                    onClick={() => {
-                      setCmdOpen(false);
-                      setCmdQuery("");
-                      router.push(`/tela?key=${encodeURIComponent(s.screenKey)}`);
-                    }}
-                    className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--gmax-surface-muted)]"
-                  >
-                    <span className="flex items-center gap-3">
-                      <ErpIcon
-                        name={s.icon}
-                        className="h-4.5 w-4.5 text-[var(--gmax-blue)]"
-                      />
-                      <span>
-                        <span className="block text-sm font-semibold text-[var(--gmax-text)]">
-                          {s.label}
-                        </span>
-                        <span className="block text-xs text-[var(--gmax-text-muted)]">
-                          {s.breadcrumb.join(" › ")}
-                        </span>
-                      </span>
-                    </span>
-                    <code className="rounded-lg bg-[var(--gmax-bg)] px-2 py-1 text-xs text-[var(--gmax-text-muted)]">
-                      {s.screenKey}
-                    </code>
-                  </button>
-                ))}
-              </div>
-            </motion.div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+      <CommandPalette />
 
       <ToastViewport />
     </div>

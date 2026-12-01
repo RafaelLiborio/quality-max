@@ -24,7 +24,7 @@ interface PanelCrumb {
   nodes: ErpNavNode[];
 }
 
-export function ErpSidebar() {
+export const ErpSidebar = React.memo(function ErpSidebar() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const activeScreenKey =
@@ -142,12 +142,30 @@ export function ErpSidebar() {
       );
   }, [searchQuery, selectedRailId, crumbs.length, allScreens, currentNodes, findScreenByKey]);
 
-  const topRailItems = railModules.filter(
-    (m) => m.id === "inicio" || m.id === "atalhos" || m.id === "dashboards" || m.id === "cadastros"
+  const topRailItems = useMemo(
+    () =>
+      railModules.filter(
+        (m) =>
+          m.id === "inicio" ||
+          m.id === "atalhos" ||
+          m.id === "dashboards" ||
+          m.id === "cadastros"
+      ),
+    [railModules]
   );
-  const moduleRailItems = railModules.filter(
-    (m) => m.id !== "inicio" && m.id !== "atalhos" && m.id !== "dashboards" && m.id !== "cadastros"
+  const moduleRailItems = useMemo(
+    () =>
+      railModules.filter(
+        (m) =>
+          m.id !== "inicio" &&
+          m.id !== "atalhos" &&
+          m.id !== "dashboards" &&
+          m.id !== "cadastros"
+      ),
+    [railModules]
   );
+
+  const pinnedKeySet = useMemo(() => new Set(pinnedKeys), [pinnedKeys]);
 
   const moduleKeysMap = useMemo(() => {
     const map = new Map<string, string[]>();
@@ -190,14 +208,14 @@ export function ErpSidebar() {
     subtitle?: string
   ) => {
     const isActive = activeScreenKey === screenKey;
-    const isPinned = pinnedKeys.includes(screenKey);
+    const isPinned = pinnedKeySet.has(screenKey);
     const rev = reviewsByKey.get(screenKey);
 
     return (
       <div
         key={`${screenKey}-${label}`}
         className={cn(
-          "group relative flex items-center gap-2 rounded-xl px-3 py-2.5 text-[14px] font-medium transition-all duration-150 hover:translate-x-0.5",
+          "group relative flex items-center gap-2 rounded-xl px-3 py-2.5 text-[14px] font-medium transition-colors duration-150",
           isActive
             ? "bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
             : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
@@ -279,18 +297,13 @@ export function ErpSidebar() {
           aria-expanded={panelOpen}
           title={panelOpen ? "Fechar menu" : "Abrir menu"}
           className={cn(
-            "mb-2.5 flex h-13 w-13 items-center justify-center rounded-xl transition-colors",
+            "mb-2.5 flex h-13 w-13 items-center justify-center overflow-hidden rounded-xl bg-white p-1 shadow-sm transition-all",
             panelOpen && selectedRailId === "todo"
-              ? "bg-white shadow-sm"
-              : "hover:bg-white/15"
+              ? "ring-2 ring-white/80 ring-offset-2 ring-offset-[var(--gmax-rail-bg)]"
+              : "opacity-95 hover:opacity-100"
           )}
         >
-          <QualityMaxMark
-            variant={
-              panelOpen && selectedRailId === "todo" ? "color" : "on-blue"
-            }
-            className="h-10 w-10"
-          />
+          <QualityMaxMark variant="color" className="h-full w-full" />
         </motion.button>
 
         <div className="qa-rail-scroll flex w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto px-1.5 pb-4">
@@ -370,7 +383,7 @@ export function ErpSidebar() {
             initial={{ width: 0, opacity: 0 }}
             animate={{ width: 304, opacity: 1 }}
             exit={{ width: 0, opacity: 0 }}
-            transition={{ type: "spring", stiffness: 360, damping: 34 }}
+            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
             className="flex h-full flex-col overflow-hidden border-r bg-[var(--gmax-surface)]"
           >
             {/* Cabeçalho do painel */}
@@ -668,4 +681,4 @@ export function ErpSidebar() {
       </AnimatePresence>
     </aside>
   );
-}
+});

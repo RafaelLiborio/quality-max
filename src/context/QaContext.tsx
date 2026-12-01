@@ -210,10 +210,17 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
     [customNodes]
   );
 
+  const screensByKey = useMemo(() => {
+    const map = new Map<string, FlatErpScreen>();
+    for (const s of mergedNav.allScreens) {
+      map.set(s.screenKey, s);
+    }
+    return map;
+  }, [mergedNav.allScreens]);
+
   const findScreenByKey = useCallback(
-    (screenKey: string) =>
-      mergedNav.allScreens.find((s) => s.screenKey === screenKey),
-    [mergedNav.allScreens]
+    (screenKey: string) => screensByKey.get(screenKey),
+    [screensByKey]
   );
 
   const toastValue = useMemo<ToastContextValue>(

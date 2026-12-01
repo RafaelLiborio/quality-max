@@ -3,7 +3,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  CalendarClock,
   ChevronDown,
   History,
   ImageIcon,
@@ -15,6 +14,7 @@ import {
 } from "lucide-react";
 import { useQa } from "@/context/QaContext";
 import { AnimatedCollapse } from "@/components/ui/AnimatedCollapse";
+import { CustomDateTimePicker } from "@/components/ui/CustomDateTimePicker";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
 import {
   RichDescriptionEditor,
@@ -55,7 +55,15 @@ function toLocalDateTimeInput(iso?: string | null): string {
   return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
 }
 
-export function BoardCardDrawer({
+export function BoardCardDrawer(props: BoardCardDrawerProps) {
+  return (
+    <AnimatePresence>
+      {props.open && <BoardCardDrawerContent key={props.card?.id ?? "new"} {...props} />}
+    </AnimatePresence>
+  );
+}
+
+function BoardCardDrawerContent({
   open,
   card,
   columns,
@@ -377,23 +385,22 @@ export function BoardCardDrawer({
   };
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onClick={onClose}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 sm:p-6 backdrop-blur-xs"
-        >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.96, y: 12 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 12 }}
-            transition={{ type: "spring", stiffness: 380, damping: 30 }}
-            onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[94vh] w-full max-w-[1220px] flex-col overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-2xl"
-          >
+    <motion.div
+      initial={{ opacity: 0 }}
+      animate={{ opacity: 1 }}
+      exit={{ opacity: 0 }}
+      transition={{ duration: 0.14 }}
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 sm:p-6"
+    >
+      <motion.div
+        initial={{ opacity: 0, scale: 0.97, y: 10 }}
+        animate={{ opacity: 1, scale: 1, y: 0 }}
+        exit={{ opacity: 0, scale: 0.97, y: 10 }}
+        transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+        onClick={(e) => e.stopPropagation()}
+        className="flex max-h-[94vh] w-full max-w-[1220px] flex-col overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-2xl"
+      >
             {/* Header do Modal */}
             <div className="flex items-center justify-between border-b px-6 py-4">
               <div className="flex items-center gap-3">
@@ -586,15 +593,10 @@ export function BoardCardDrawer({
                     <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
                       Data & Hora do Registro / Alteração
                     </label>
-                    <div className="relative flex items-center">
-                      <CalendarClock className="pointer-events-none absolute left-3.5 h-4 w-4 text-[var(--gmax-text-muted)]" />
-                      <input
-                        type="datetime-local"
-                        value={occurredAt}
-                        onChange={(e) => setOccurredAt(e.target.value)}
-                        className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-bg)] py-2 pr-3 pl-10 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
-                      />
-                    </div>
+                    <CustomDateTimePicker
+                      value={occurredAt}
+                      onChange={setOccurredAt}
+                    />
                   </div>
 
                   <div>
@@ -734,8 +736,6 @@ export function BoardCardDrawer({
               />
             </div>
           )}
-        </motion.div>
-      )}
-    </AnimatePresence>
+    </motion.div>
   );
 }

@@ -218,6 +218,38 @@ function BoardsWorkspaceInner() {
     [lanes, laneFilter]
   );
 
+  // Pré-computa contagens e células em uma única passada O(N) para evitar re-cálculos no drag-and-drop
+  const { columnCounts, laneCounts, cardsByCell } = useMemo(() => {
+    const colMap = new Map<string, number>();
+    const laneMap = new Map<string, number>();
+    const cellMap = new Map<string, QaBoardCard[]>();
+
+    for (const c of filteredCards) {
+      colMap.set(c.column_id, (colMap.get(c.column_id) ?? 0) + 1);
+      const effLane = c.lane_id ?? firstLaneId;
+      laneMap.set(effLane, (laneMap.get(effLane) ?? 0) + 1);
+      const cellKey = `${effLane}:${c.column_id}`;
+      const arr = cellMap.get(cellKey);
+      if (arr) {
+        arr.push(c);
+      } else {
+        cellMap.set(cellKey, [c]);
+      }
+    }
+
+    for (const arr of cellMap.values()) {
+      if (arr.length > 1) {
+        arr.sort((a, b) => a.position - b.position);
+      }
+    }
+
+    return {
+      columnCounts: colMap,
+      laneCounts: laneMap,
+      cardsByCell: cellMap,
+    };
+  }, [filteredCards, firstLaneId]);
+
   const hasActiveFilters =
     Boolean(searchQuery) ||
     Boolean(screenFilter) ||
@@ -270,6 +302,19 @@ function BoardsWorkspaceInner() {
     setDragCardId(null);
     setDragOverCell(null);
   }, []);
+
+  const handleCloseCardModal = useCallback(() => {
+    setCardModalOpen(false);
+  }, []);
+
+  const handleCloseColumnsDrawer = useCallback(() => {
+    setColumnsDrawerOpen(false);
+  }, []);
+
+  const handleBoardReload = useCallback(
+    () => loadBoard(true),
+    [loadBoard]
+  );
 
   const handleDropOnCell = async (
     e: React.DragEvent<HTMLDivElement>,
@@ -572,9 +617,7 @@ function BoardsWorkspaceInner() {
                 className="sticky top-0 z-20 grid gap-3 border-b bg-[var(--gmax-surface)] px-4 py-3"
               >
                 {columns.map((col) => {
-                  const colCardsCount = filteredCards.filter(
-                    (c) => c.column_id === col.id
-                  ).length;
+                  const colCardsCount = columnCounts.get(col.id) ?? 0;
                   const wipExceeded =
                     Boolean(col.wip_limit) &&
                     colCardsCount > (col.wip_limit ?? 0);
@@ -628,9 +671,7 @@ function BoardsWorkspaceInner() {
               <div className="divide-y">
                 {visibleLanes.map((lane) => {
                   const isCollapsed = Boolean(collapsedLanes[lane.id]);
-                  const laneCards = filteredCards.filter(
-                    (c) => (c.lane_id ?? firstLaneId) === lane.id
-                  );
+                  const laneCardsCount = laneCounts.get(lane.id) ?? 0;
 
                   return (
                     <div key={lane.id} className="bg-[var(--gmax-bg)]/30">
@@ -658,7 +699,7 @@ function BoardsWorkspaceInner() {
                             className="rounded-full px-2.5 py-0.5 text-xs font-bold text-white"
                             style={{ backgroundColor: lane.color }}
                           >
-                            {laneCards.length}
+                            {laneCardsCount}
                           </span>
                         </button>
 
@@ -679,9 +720,8 @@ function BoardsWorkspaceInner() {
                           className="grid gap-3 px-4 pb-4"
                         >
                           {columns.map((col) => {
-                            const cellCards = laneCards
-                              .filter((c) => c.column_id === col.id)
-                              .sort((a, b) => a.position - b.position);
+                            const cellCards =
+                              cardsByCell.get(`${lane.id}:${col.id}`) ?? [];
                             const isDropTarget =
                               dragOverCell?.colId === col.id &&
                               dragOverCell?.laneId === lane.id;
@@ -714,7 +754,7 @@ function BoardsWorkspaceInner() {
                                   void handleDropOnCell(e, col.id, lane.id)
                                 }
                                 className={cn(
-                                  "group/cell flex min-h-[132px] min-w-0 flex-col gap-2.5 rounded-xl border bg-[var(--gmax-surface)]/75 p-2.5 transition-all duration-150",
+                                  "group/cell flex min-h-[132px] min-w-0 flex-col gap-2.5 rounded-xl border bg-[var(--gmax-surface)]/75 p-2.5 transition-colors duration-150",
                                   isDropTarget &&
                                     "scale-[1.01] border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)]/55 ring-2 ring-[var(--gmax-blue)]/25"
                                 )}
@@ -731,7 +771,7 @@ function BoardsWorkspaceInner() {
                                     isDragging={dragCardId === card.id}
                                     onDragStart={handleDragStart}
                                     onDragEnd={handleDragEnd}
-                                    onClick={() => openExistingCard(card)}
+                                    onSelectCard={openExistingCard}
                                   />
                                 ))}
 
@@ -786,8 +826,8 @@ function BoardsWorkspaceInner() {
         defaultColumnId={defaultColForNew}
         defaultLaneId={defaultLaneForNew}
         defaultScreenKey={screenFilter}
-        onClose={() => setCardModalOpen(false)}
-        onSaved={() => loadBoard(true)}
+        onClose={handleCloseCardModal}
+        onSaved={handleBoardReload}
       />
 
       {/* Drawer Configuração das Colunas & Linhas de Status */}
@@ -796,8 +836,8 @@ function BoardsWorkspaceInner() {
         columns={columns}
         lanes={lanes}
         cards={cards}
-        onClose={() => setColumnsDrawerOpen(false)}
-        onUpdated={() => loadBoard(true)}
+        onClose={handleCloseColumnsDrawer}
+        onUpdated={handleBoardReload}
       />
     </div>
   );

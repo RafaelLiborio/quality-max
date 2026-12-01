@@ -198,7 +198,7 @@ function ReportPanelBody() {
       initial={{ width: 0, opacity: 0, x: 24 }}
       animate={{ width: 392, opacity: 1, x: 0 }}
       exit={{ width: 0, opacity: 0, x: 24 }}
-      transition={{ type: "spring", stiffness: 380, damping: 34 }}
+      transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
       className="print-only-panel flex h-full w-[392px] shrink-0 flex-col overflow-hidden border-l bg-[var(--gmax-surface)]"
     >
       {/* Cabeçalho do Relatório */}
