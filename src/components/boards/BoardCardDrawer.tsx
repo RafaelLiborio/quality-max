@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   CalendarClock,
   ChevronDown,
-  ClipboardPaste,
   History,
   ImageIcon,
   Maximize2,
@@ -18,12 +17,15 @@ import { useQa } from "@/context/QaContext";
 import { AnimatedCollapse } from "@/components/ui/AnimatedCollapse";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
 import {
+  RichDescriptionEditor,
+  type RichDescriptionHandle,
+} from "@/components/boards/RichDescriptionEditor";
+import {
   addBoardCardHistoryNote,
   createBoardCard,
   deleteBoardCard,
   deleteBoardCardAttachment,
   updateBoardCard,
-  uploadBoardCardAttachment,
 } from "@/lib/board-api";
 import {
   BOARD_PRIORITY_META,
@@ -36,12 +38,6 @@ import {
   type QaBoardWorkItemType,
 } from "@/lib/types";
 import { cn, formatDateTimeBr, formatShortDateBr } from "@/lib/utils";
-
-interface PendingPasteImage {
-  id: string;
-  file: File;
-  previewUrl: string;
-}
 
 interface BoardCardDrawerProps {
   open: boolean;
@@ -73,6 +69,7 @@ export function BoardCardDrawer({
   onSaved,
 }: BoardCardDrawerProps) {
   const { developers, allScreens, findScreenByKey, notify } = useQa();
+  const descEditorRef = useRef<RichDescriptionHandle | null>(null);
 
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -86,9 +83,7 @@ export function BoardCardDrawer({
   const [occurredAt, setOccurredAt] = useState(toLocalDateTimeInput());
   const [tagsText, setTagsText] = useState("");
 
-  const [pendingImages, setPendingImages] = useState<PendingPasteImage[]>([]);
-  const [justPasted, setJustPasted] = useState(false);
-  const [uploadingPaste, setUploadingPaste] = useState(false);
+  const [uploadingInline, setUploadingInline] = useState(false);
   const [saving, setSaving] = useState(false);
   const [historyNote, setHistoryNote] = useState("");
   const [addingNote, setAddingNote] = useState(false);
@@ -108,7 +103,6 @@ export function BoardCardDrawer({
       setDeveloperId(card.developer_id ?? "");
       setOccurredAt(toLocalDateTimeInput(card.occurred_at));
       setTagsText((card.tags ?? []).join(", "));
-      setPendingImages([]);
     } else {
       setTitle("");
       setDescription("");
@@ -120,8 +114,8 @@ export function BoardCardDrawer({
       setDeveloperId("");
       setOccurredAt(toLocalDateTimeInput());
       setTagsText("");
-      setPendingImages([]);
     }
+    setUploadingInline(false);
     setHistoryNote("");
   }, [
     open,
@@ -133,53 +127,7 @@ export function BoardCardDrawer({
     lanes,
   ]);
 
-  useEffect(() => {
-    return () => {
-      pendingImages.forEach((p) => URL.revokeObjectURL(p.previewUrl));
-    };
-  }, [pendingImages]);
-
-  const handlePastedImages = useCallback(
-    async (files: File[]) => {
-      const images = files.filter((f) => f.type.startsWith("image/"));
-      if (images.length === 0) return;
-
-      setJustPasted(true);
-      setTimeout(() => setJustPasted(false), 1200);
-
-      if (card) {
-        setUploadingPaste(true);
-        try {
-          for (const f of images) {
-            await uploadBoardCardAttachment(card.id, f);
-          }
-          await onSaved();
-          notify(
-            images.length === 1
-              ? "Imagem colada e salva no card!"
-              : `${images.length} imagens coladas e salvas!`
-          );
-        } catch (err) {
-          notify(
-            err instanceof Error ? err.message : "Erro ao colar imagem.",
-            "error"
-          );
-        } finally {
-          setUploadingPaste(false);
-        }
-      } else {
-        const added: PendingPasteImage[] = images.map((f) => ({
-          id: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
-          file: f,
-          previewUrl: URL.createObjectURL(f),
-        }));
-        setPendingImages((prev) => [...prev, ...added]);
-        notify("Imagem colada! Será salva junto com o card.");
-      }
-    },
-    [card, onSaved, notify]
-  );
-
+  // Se colar Ctrl+V com foco fora do textarea da descrição, encaminha direto para dentro da descrição
   useEffect(() => {
     if (!open) return;
 
@@ -193,18 +141,22 @@ export function BoardCardDrawer({
           const blob = item.getAsFile();
           if (blob) {
             const ext = blob.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
-            const fileName =
-              blob.name && blob.name !== "image.png"
-                ? blob.name
-                : `bug-ctrl-v-${Date.now()}.${ext}`;
-            files.push(new File([blob], fileName, { type: blob.type }));
+            files.push(
+              new File(
+                [blob],
+                blob.name && blob.name !== "image.png"
+                  ? blob.name
+                  : `print-${Date.now()}.${ext}`,
+                { type: blob.type }
+              )
+            );
           }
         }
       }
 
       if (files.length > 0) {
         e.preventDefault();
-        void handlePastedImages(files);
+        descEditorRef.current?.insertPastedFiles(files);
       }
     };
 
@@ -220,7 +172,7 @@ export function BoardCardDrawer({
       window.removeEventListener("paste", onPaste);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [open, handlePastedImages, lightboxUrl, onClose]);
+  }, [open, lightboxUrl, onClose]);
 
   const typeOptions: SelectOption[] = useMemo(
     () =>
@@ -300,6 +252,10 @@ export function BoardCardDrawer({
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (uploadingInline) {
+      notify("Aguarde o envio do print terminar antes de salvar.", "info");
+      return;
+    }
     if (!title.trim()) {
       notify("Informe o título do bug ou alteração.", "error");
       return;
@@ -366,7 +322,6 @@ export function BoardCardDrawer({
           due_date: null,
           tags,
           position: 1,
-          pendingFiles: pendingImages.map((p) => p.file),
         });
         notify("Card criado no board!");
       }
@@ -468,7 +423,7 @@ export function BoardCardDrawer({
                   <p className="text-xs text-[var(--gmax-text-muted)]">
                     {card
                       ? `Criado em ${formatShortDateBr(card.created_at)}`
-                      : "Pressione Ctrl+V em qualquer lugar para colar imagens do bug"}
+                      : "Descreva o bug e cole prints diretamente dentro da descrição com Ctrl+V"}
                   </p>
                 </div>
               </div>
@@ -494,14 +449,14 @@ export function BoardCardDrawer({
               </div>
             </div>
 
-            {/* Corpo em 2 colunas seguindo o padrão do mockup */}
+            {/* Corpo em 2 colunas */}
             <form
               id="board-card-form"
               onSubmit={handleSubmit}
               className="qa-scroll flex-1 overflow-y-auto p-6"
             >
               <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
-                {/* COLUNA ESQUERDA: Título, Descrição e Prints Ctrl+V */}
+                {/* COLUNA ESQUERDA: Título + Descrição com Imagens Inline Ctrl+V */}
                 <div className="space-y-5 lg:col-span-7">
                   <div>
                     <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
@@ -520,87 +475,29 @@ export function BoardCardDrawer({
 
                   <div>
                     <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
-                      Descrição / Passos para Reproduzir
+                      Descrição / Passos para Reproduzir (cole prints com Ctrl+V)
                     </label>
-                    <textarea
-                      rows={6}
+                    <RichDescriptionEditor
+                      ref={descEditorRef}
                       value={description}
-                      onChange={(e) => setDescription(e.target.value)}
-                      placeholder="Descreva o comportamento observado, o esperado e detalhes da correção..."
-                      className="w-full rounded-xl border bg-[var(--gmax-bg)] px-4 py-3 text-sm text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                      onChange={setDescription}
+                      onOpenLightbox={setLightboxUrl}
+                      onUploadingChange={setUploadingInline}
+                      placeholder="Descreva o comportamento observado, o esperado e cole prints direto aqui com Ctrl+V..."
                     />
                   </div>
 
-                  {/* Zona exclusiva de Ctrl+V para Imagens */}
-                  <div className="space-y-3 rounded-2xl border bg-[var(--gmax-bg)]/50 p-4">
-                    <div className="flex items-center justify-between">
-                      <div className="flex items-center gap-2">
-                        <ImageIcon className="h-4.5 w-4.5 text-[var(--gmax-blue)]" />
-                        <span className="text-sm font-bold text-[var(--gmax-text)]">
-                          Prints do Bug (Colar com Ctrl+V)
+                  {/* Caso algum card antigo tenha anexos legados separados */}
+                  {card && (card.attachments?.length ?? 0) > 0 && (
+                    <div className="space-y-2.5 rounded-2xl border bg-[var(--gmax-bg)]/50 p-4">
+                      <div className="flex items-center gap-2 text-xs font-bold text-[var(--gmax-text-muted)]">
+                        <ImageIcon className="h-4 w-4 text-[var(--gmax-blue)]" />
+                        <span>
+                          Anexos anteriores ({card.attachments?.length ?? 0})
                         </span>
                       </div>
-                      <span className="rounded-md bg-[var(--gmax-blue-soft)] px-2 py-0.5 text-[11px] font-bold text-[var(--gmax-blue)]">
-                        Ctrl+V ativo
-                      </span>
-                    </div>
-
-                    <div
-                      className={cn(
-                        "flex items-center justify-center gap-3.5 rounded-xl border-2 border-dashed p-5 text-left transition-all",
-                        justPasted
-                          ? "scale-[1.01] border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)]"
-                          : "border-[var(--gmax-border)] bg-[var(--gmax-surface)]"
-                      )}
-                    >
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-[var(--gmax-blue)] text-white shadow-xs">
-                        <ClipboardPaste className="h-5 w-5" />
-                      </div>
-                      <div>
-                        <p className="text-sm font-bold text-[var(--gmax-text)]">
-                          {uploadingPaste
-                            ? "Enviando imagem colada..."
-                            : justPasted
-                            ? "Imagem capturada do Ctrl+V!"
-                            : "Copie qualquer print e pressione Ctrl+V aqui"}
-                        </p>
-                        <p className="text-xs text-[var(--gmax-text-muted)]">
-                          As imagens coladas são anexadas diretamente a este card no Supabase.
-                        </p>
-                      </div>
-                    </div>
-
-                    {(pendingImages.length > 0 ||
-                      (card?.attachments?.length ?? 0) > 0) && (
                       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                        {pendingImages.map((p) => (
-                          <div
-                            key={p.id}
-                            className="group relative overflow-hidden rounded-xl border bg-[var(--gmax-surface)]"
-                          >
-                            {/* eslint-disable-next-line @next/next/no-img-element */}
-                            <img
-                              src={p.previewUrl}
-                              alt={p.file.name}
-                              onClick={() => setLightboxUrl(p.previewUrl)}
-                              className="aspect-video w-full cursor-pointer object-cover"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => {
-                                URL.revokeObjectURL(p.previewUrl);
-                                setPendingImages((prev) =>
-                                  prev.filter((item) => item.id !== p.id)
-                                );
-                              }}
-                              className="absolute right-1.5 top-1.5 rounded-lg bg-black/70 p-1 text-white hover:bg-rose-600"
-                            >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        ))}
-
-                        {(card?.attachments ?? []).map((att) => (
+                        {(card.attachments ?? []).map((att) => (
                           <div
                             key={att.id}
                             className="group relative overflow-hidden rounded-xl border bg-[var(--gmax-surface)]"
@@ -629,8 +526,8 @@ export function BoardCardDrawer({
                           </div>
                         ))}
                       </div>
-                    )}
-                  </div>
+                    </div>
+                  )}
                 </div>
 
                 {/* COLUNA DIREITA: Campos de Classificação, Dev, Tela, Data e Tags */}
@@ -789,7 +686,7 @@ export function BoardCardDrawer({
                         </button>
                       </div>
 
-                      <div className="max-h-48 space-y-2 overflow-y-auto qa-scroll">
+                      <div className="qa-scroll max-h-48 space-y-2 overflow-y-auto">
                         {(card.history ?? []).map((h) => (
                           <div
                             key={h.id}
@@ -829,12 +726,14 @@ export function BoardCardDrawer({
               <button
                 type="submit"
                 form="board-card-form"
-                disabled={saving}
+                disabled={saving || uploadingInline}
                 className="inline-flex items-center gap-2 rounded-xl bg-[var(--gmax-blue)] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-transform hover:bg-[var(--gmax-blue-hover)] active:scale-97 disabled:opacity-60"
               >
                 <Save className="h-4 w-4" />
                 <span>
-                  {saving
+                  {uploadingInline
+                    ? "Enviando imagem..."
+                    : saving
                     ? "Salvando..."
                     : card
                     ? "Salvar Alterações"

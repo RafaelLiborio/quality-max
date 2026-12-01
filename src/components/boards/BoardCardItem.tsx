@@ -17,6 +17,7 @@ import {
   type QaBoardCard,
   type QaDeveloper,
 } from "@/lib/types";
+import { extractDescriptionImages } from "@/lib/board-api";
 import { cn, formatShortDateBr } from "@/lib/utils";
 
 interface BoardCardItemProps {
@@ -39,7 +40,10 @@ export const BoardCardItem = React.memo(function BoardCardItem({
   const typeMeta = BOARD_TYPE_META[card.work_item_type];
   const prioMeta = BOARD_PRIORITY_META[card.priority];
   const attachments = card.attachments ?? [];
-  const firstImage = attachments.find((a) => a.file_type === "image");
+  const inlineImages = extractDescriptionImages(card.description);
+  const firstImageUrl =
+    inlineImages[0] ?? attachments.find((a) => a.file_type === "image")?.public_url;
+  const totalImages = inlineImages.length + attachments.length;
   const historyCount = card.history?.length ?? 0;
 
   const TypeIcon =
@@ -119,18 +123,18 @@ export const BoardCardItem = React.memo(function BoardCardItem({
         )}
 
         {/* Miniatura da primeira foto colada */}
-        {firstImage && (
+        {firstImageUrl && (
           <div className="relative overflow-hidden rounded-lg border bg-black/5">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img
-              src={firstImage.public_url}
-              alt={firstImage.file_name}
+              src={firstImageUrl}
+              alt="Print do bug"
               loading="lazy"
               className="h-24 w-full object-cover transition-transform duration-200 group-hover:scale-[1.03]"
             />
-            {attachments.length > 1 && (
+            {totalImages > 1 && (
               <span className="absolute right-1.5 bottom-1.5 rounded-md bg-black/70 px-1.5 py-0.5 text-[10px] font-bold text-white">
-                +{attachments.length - 1}
+                +{totalImages - 1}
               </span>
             )}
           </div>
@@ -169,13 +173,13 @@ export const BoardCardItem = React.memo(function BoardCardItem({
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            {attachments.length > 0 && (
+            {totalImages > 0 && (
               <span
                 className="inline-flex items-center gap-0.5"
                 title="Imagens anexadas"
               >
                 <ImageIcon className="h-3 w-3" />
-                {attachments.length}
+                {totalImages}
               </span>
             )}
             {historyCount > 0 && (

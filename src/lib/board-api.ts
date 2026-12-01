@@ -589,3 +589,51 @@ export async function deleteBoardCardAttachment(
     .eq("id", att.id);
   if (error) throw error;
 }
+
+const INLINE_IMG_REGEX = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
+
+export function extractDescriptionImages(description: string): string[] {
+  if (!description) return [];
+  const urls: string[] = [];
+  let match: RegExpExecArray | null;
+  const regex = new RegExp(INLINE_IMG_REGEX.source, "g");
+  while ((match = regex.exec(description)) !== null) {
+    if (match[2]) urls.push(match[2]);
+  }
+  return urls;
+}
+
+export function stripDescriptionImages(description: string): string {
+  if (!description) return "";
+  return description.replace(INLINE_IMG_REGEX, "").trim();
+}
+
+export async function uploadBoardInlineImage(file: File): Promise<string> {
+  if (!file.type.startsWith("image/")) {
+    throw new Error("Apenas imagens (PNG/JPG/WEBP/GIF) podem ser coladas na descrição.");
+  }
+
+  const ext = file.name.includes(".")
+    ? file.name.split(".").pop()
+    : file.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
+  const safeName = sanitizeFileName(
+    file.name || `desc-ctrl-v-${Date.now()}.${ext}`
+  );
+  const storagePath = `boards/inline/${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2, 7)}-${safeName}`;
+
+  const { error: uploadErr } = await supabase.storage
+    .from(QA_ATTACHMENTS_BUCKET)
+    .upload(storagePath, file, {
+      contentType: file.type,
+      upsert: false,
+    });
+  if (uploadErr) throw uploadErr;
+
+  const { data: urlData } = supabase.storage
+    .from(QA_ATTACHMENTS_BUCKET)
+    .getPublicUrl(storagePath);
+
+  return urlData.publicUrl;
+}
