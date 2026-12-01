@@ -278,7 +278,7 @@ function ScreenWorkspaceInner() {
         onSubmit={handleSaveReview}
         className="rounded-2xl border bg-[var(--gmax-surface)] p-6 shadow-xs"
       >
-        <div className="mb-5 flex items-center justify-between">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
           <div className="flex items-center gap-3">
             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
               <CheckCircle2 className="h-5 w-5" />
@@ -293,11 +293,20 @@ function ScreenWorkspaceInner() {
             </div>
           </div>
 
-          {existingReview?.verified_at && (
-            <span className="hidden text-xs text-[var(--gmax-text-muted)] sm:inline">
-              Última verificação: {formatDateTimeBr(existingReview.verified_at)}
-            </span>
-          )}
+          <div className="flex items-center gap-3">
+            {existingReview?.verified_at && (
+              <span className="hidden text-xs text-[var(--gmax-text-muted)] sm:inline">
+                Última verificação: {formatDateTimeBr(existingReview.verified_at)}
+              </span>
+            )}
+            <Link
+              href="/desenvolvedores"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--gmax-blue)]/30 bg-[var(--gmax-blue-soft)] px-3.5 py-2 text-xs font-semibold text-[var(--gmax-blue)] transition-colors hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue)] hover:text-white"
+            >
+              <UserPlus className="h-3.5 w-3.5" />
+              <span>Cadastrar Dev</span>
+            </Link>
+          </div>
         </div>
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
@@ -318,18 +327,9 @@ function ScreenWorkspaceInner() {
           </div>
 
           <div>
-            <div className="mb-1.5 flex items-center justify-between">
-              <label className="text-[13px] font-semibold text-[var(--gmax-text)]">
-                Dev Responsável
-              </label>
-              <Link
-                href="/desenvolvedores"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-[var(--gmax-blue)] hover:underline"
-              >
-                <UserPlus className="h-3.5 w-3.5" />
-                <span>Cadastrar Dev</span>
-              </Link>
-            </div>
+            <label className="mb-1.5 block text-[13px] font-semibold text-[var(--gmax-text)]">
+              Dev Responsável
+            </label>
             <CustomSelect
               value={developerId}
               onChange={setDeveloperId}
