@@ -183,7 +183,12 @@ export async function saveChecklistTemplate(payload: {
   title: string;
   description: string;
   category: string;
-  items: { title: string; description: string; required: boolean }[];
+  items: {
+    title: string;
+    description?: string;
+    options: string[];
+    required: boolean;
+  }[];
 }): Promise<QaChecklist> {
   const now = new Date().toISOString();
   let checklistId = payload.id;
@@ -222,13 +227,19 @@ export async function saveChecklistTemplate(payload: {
   if (payload.items.length > 0) {
     const rows = payload.items
       .filter((i) => i.title.trim().length > 0)
-      .map((item, idx) => ({
-        checklist_id: checklistId!,
-        title: item.title.trim(),
-        description: item.description.trim(),
-        position: idx + 1,
-        required: item.required,
-      }));
+      .map((item, idx) => {
+        const cleanOptions = (item.options ?? [])
+          .map((o) => o.trim())
+          .filter(Boolean);
+        return {
+          checklist_id: checklistId!,
+          title: item.title.trim(),
+          description: (item.description ?? "").trim(),
+          options: cleanOptions,
+          position: idx + 1,
+          required: item.required,
+        };
+      });
     if (rows.length > 0) {
       const { error: insError } = await supabase
         .from("qa_checklist_items")
@@ -307,15 +318,25 @@ export async function launchChecklistToScreens(payload: {
 
     const run = runData as QaChecklistRun;
     if (templateItems.length > 0) {
-      const runItems = templateItems.map((it, idx) => ({
-        run_id: run.id,
-        checklist_item_id: it.id,
-        title: it.title,
-        description: it.description,
-        position: idx + 1,
-        status: "pendente" as QaRunItemStatus,
-        note: "",
-      }));
+      const runItems = templateItems.map((it, idx) => {
+        const opts =
+          Array.isArray(it.options) && it.options.length > 0
+            ? it.options
+            : it.description?.trim()
+            ? [it.description.trim()]
+            : [];
+        return {
+          run_id: run.id,
+          checklist_item_id: it.id,
+          title: it.title,
+          description: it.description,
+          options: opts,
+          checked_options: [],
+          position: idx + 1,
+          status: "pendente" as QaRunItemStatus,
+          note: "",
+        };
+      });
       const { error: riErr } = await supabase
         .from("qa_checklist_run_items")
         .insert(runItems);
@@ -330,7 +351,11 @@ export async function launchChecklistToScreens(payload: {
 
 export async function updateChecklistRunItem(
   itemId: string,
-  payload: { status?: QaRunItemStatus; note?: string }
+  payload: {
+    status?: QaRunItemStatus;
+    note?: string;
+    checked_options?: number[];
+  }
 ): Promise<QaChecklistRunItem> {
   const updateBody: Record<string, unknown> = { ...payload };
   if (payload.status !== undefined) {

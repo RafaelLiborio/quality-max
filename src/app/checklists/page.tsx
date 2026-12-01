@@ -26,21 +26,34 @@ import {
 import type { QaChecklist } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+interface DraftOption {
+  key: string;
+  text: string;
+}
+
 interface DraftItem {
   key: string;
   title: string;
-  description: string;
+  options: DraftOption[];
   required: boolean;
 }
 
+const makeDraftOption = (text = ""): DraftOption => ({
+  key: `opt-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
+  text,
+});
+
 const makeDraftItem = (
   title = "",
-  description = "",
+  options: string[] = [""],
   required = true
 ): DraftItem => ({
   key: `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`,
   title,
-  description,
+  options:
+    options.length > 0
+      ? options.map((o) => makeDraftOption(o))
+      : [makeDraftOption()],
   required,
 });
 
@@ -171,7 +184,15 @@ export default function ChecklistsPage() {
     setDescription(c.description);
     setItems(
       c.items && c.items.length > 0
-        ? c.items.map((i) => makeDraftItem(i.title, i.description, i.required))
+        ? c.items.map((i) => {
+            const opts =
+              Array.isArray(i.options) && i.options.length > 0
+                ? i.options
+                : i.description?.trim()
+                ? [i.description.trim()]
+                : [""];
+            return makeDraftItem(i.title, opts, i.required);
+          })
         : [makeDraftItem()]
     );
     window.scrollTo({ top: 0, behavior: "smooth" });
@@ -188,6 +209,13 @@ export default function ChecklistsPage() {
       notify("Adicione pelo menos 1 pergunta ao checklist.", "error");
       return;
     }
+    const hasMissingAnswer = validItems.some(
+      (i) => i.options.filter((o) => o.text.trim().length > 0).length === 0
+    );
+    if (hasMissingAnswer) {
+      notify("Adicione pelo menos 1 resposta para cada pergunta.", "error");
+      return;
+    }
 
     setSavingTemplate(true);
     try {
@@ -196,9 +224,10 @@ export default function ChecklistsPage() {
         title,
         category,
         description,
-        items: validItems.map(({ title: t, description: d, required: r }) => ({
+        items: validItems.map(({ title: t, options: opts, required: r }) => ({
           title: t,
-          description: d,
+          description: "",
+          options: opts.map((o) => o.text.trim()).filter(Boolean),
           required: r,
         })),
       });
@@ -392,15 +421,12 @@ export default function ChecklistsPage() {
                     className="space-y-2.5 rounded-xl border bg-[var(--gmax-bg)]/60 p-3.5"
                   >
                     <div className="flex items-center justify-between gap-2">
-                      <div className="flex items-center gap-2">
-                        <Square className="h-4 w-4 shrink-0 text-[var(--gmax-blue)]" />
-                        <span className="text-xs font-bold text-[var(--gmax-text)]">
-                          Pergunta {idx + 1}
+                      <span className="inline-flex items-center gap-2 text-xs font-bold text-[var(--gmax-text)]">
+                        <span className="flex h-5.5 w-5.5 items-center justify-center rounded-full bg-[var(--gmax-blue)] text-[11px] font-bold text-white">
+                          {idx + 1}
                         </span>
-                        <span className="rounded-md bg-[var(--gmax-blue-soft)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--gmax-blue)]">
-                          Checkbox
-                        </span>
-                      </div>
+                        <span>Pergunta {idx + 1}</span>
+                      </span>
                       {items.length > 1 && (
                         <button
                           type="button"
@@ -435,24 +461,109 @@ export default function ChecklistsPage() {
                       />
                     </div>
 
-                    <div>
-                      <label className="mb-1 block text-[11.5px] font-semibold text-[var(--gmax-text-muted)]">
-                        Descrição da resposta
-                      </label>
-                      <textarea
-                        rows={2}
-                        value={item.description}
-                        onChange={(e) => {
-                          const val = e.target.value;
-                          setItems((prev) =>
-                            prev.map((it, i) =>
-                              i === idx ? { ...it, description: val } : it
-                            )
-                          );
-                        }}
-                        placeholder="Descreva a resposta esperada ou o que validar ao marcar o checkbox..."
-                        className="w-full rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-xs text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:border-[var(--gmax-blue)] focus:outline-none"
-                      />
+                    <div className="space-y-2 pt-0.5">
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11.5px] font-semibold text-[var(--gmax-text-muted)]">
+                          Respostas (Checkbox) ({item.options.length})
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setItems((prev) =>
+                              prev.map((it, i) =>
+                                i === idx
+                                  ? {
+                                      ...it,
+                                      options: [
+                                        ...it.options,
+                                        makeDraftOption(),
+                                      ],
+                                    }
+                                  : it
+                              )
+                            );
+                          }}
+                          className="inline-flex items-center gap-1 rounded-lg bg-[var(--gmax-blue-soft)] px-2.5 py-1 text-[11px] font-semibold text-[var(--gmax-blue)] transition-colors hover:bg-[var(--gmax-blue)] hover:text-white"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Adicionar resposta</span>
+                        </button>
+                      </div>
+
+                      <div className="space-y-1.5">
+                        {item.options.map((opt, optIdx) => (
+                          <div
+                            key={opt.key}
+                            className="flex items-center gap-2"
+                          >
+                            <Square className="h-4 w-4 shrink-0 text-[var(--gmax-blue)]" />
+                            <input
+                              type="text"
+                              value={opt.text}
+                              onChange={(e) => {
+                                const val = e.target.value;
+                                setItems((prev) =>
+                                  prev.map((it, i) =>
+                                    i === idx
+                                      ? {
+                                          ...it,
+                                          options: it.options.map((o, oi) =>
+                                            oi === optIdx
+                                              ? { ...o, text: val }
+                                              : o
+                                          ),
+                                        }
+                                      : it
+                                  )
+                                );
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") {
+                                  e.preventDefault();
+                                  setItems((prev) =>
+                                    prev.map((it, i) =>
+                                      i === idx
+                                        ? {
+                                            ...it,
+                                            options: [
+                                              ...it.options,
+                                              makeDraftOption(),
+                                            ],
+                                          }
+                                        : it
+                                    )
+                                  );
+                                }
+                              }}
+                              placeholder={`Resposta ${optIdx + 1}...`}
+                              className="flex-1 rounded-xl border bg-[var(--gmax-surface)] px-3 py-1.5 text-xs text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                            />
+                            {item.options.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setItems((prev) =>
+                                    prev.map((it, i) =>
+                                      i === idx
+                                        ? {
+                                            ...it,
+                                            options: it.options.filter(
+                                              (_, oi) => oi !== optIdx
+                                            ),
+                                          }
+                                        : it
+                                    )
+                                  );
+                                }}
+                                title="Remover resposta"
+                                className="rounded-lg p-1 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            )}
+                          </div>
+                        ))}
+                      </div>
                     </div>
                   </motion.div>
                 ))}
@@ -639,23 +750,43 @@ export default function ChecklistsPage() {
                   )}
 
                   {previewItems.length > 0 && (
-                    <ul className="mt-3 space-y-1.5 rounded-xl border bg-[var(--gmax-surface)]/80 p-3">
-                      {previewItems.map((it) => (
-                        <li
-                          key={it.id}
-                          className="flex items-start gap-2 text-xs text-[var(--gmax-text)]"
-                        >
-                          <Square className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gmax-blue)]" />
-                          <div className="min-w-0 flex-1">
-                            <span className="font-semibold">{it.title}</span>
-                            {it.description && (
-                              <span className="block truncate text-[11px] text-[var(--gmax-text-muted)]">
-                                {it.description}
-                              </span>
+                    <ul className="mt-3 space-y-2 rounded-xl border bg-[var(--gmax-surface)]/80 p-3">
+                      {previewItems.map((it, qIdx) => {
+                        const opts =
+                          Array.isArray(it.options) && it.options.length > 0
+                            ? it.options
+                            : it.description?.trim()
+                            ? [it.description.trim()]
+                            : [];
+                        return (
+                          <li
+                            key={it.id}
+                            className="space-y-1 text-xs text-[var(--gmax-text)]"
+                          >
+                            <div className="font-bold">
+                              {qIdx + 1}. {it.title}
+                            </div>
+                            {opts.length > 0 && (
+                              <div className="space-y-1 pl-2">
+                                {opts.slice(0, 3).map((optText, oIdx) => (
+                                  <div
+                                    key={oIdx}
+                                    className="flex items-center gap-1.5 text-[11px] text-[var(--gmax-text-muted)]"
+                                  >
+                                    <Square className="h-3 w-3 shrink-0 text-[var(--gmax-blue)]" />
+                                    <span className="truncate">{optText}</span>
+                                  </div>
+                                ))}
+                                {opts.length > 3 && (
+                                  <div className="text-[10.5px] font-medium text-[var(--gmax-text-muted)]">
+                                    +{opts.length - 3} resposta(s)
+                                  </div>
+                                )}
+                              </div>
                             )}
-                          </div>
-                        </li>
-                      ))}
+                          </li>
+                        );
+                      })}
                       {templateItems.length > 3 && (
                         <li className="pt-0.5 text-[11px] font-semibold text-[var(--gmax-blue)]">
                           +{templateItems.length - 3} pergunta(s)

@@ -8,7 +8,6 @@ import {
   ChevronDown,
   ClipboardCheck,
   Layers,
-  Save,
   Trash2,
 } from "lucide-react";
 import { useQa } from "@/context/QaContext";
@@ -18,8 +17,42 @@ import {
   updateChecklistRunItem,
   updateChecklistRunMeta,
 } from "@/lib/qa-api";
-import type { QaChecklistRun, QaRunItemStatus, QaRunStatus } from "@/lib/types";
+import type {
+  QaChecklistRun,
+  QaChecklistRunItem,
+  QaRunItemStatus,
+  QaRunStatus,
+} from "@/lib/types";
 import { cn, formatShortDateBr } from "@/lib/utils";
+
+function getAnswerOptions(item: QaChecklistRunItem): string[] {
+  if (Array.isArray(item.options) && item.options.length > 0) {
+    return item.options;
+  }
+  if (item.description?.trim()) {
+    return [item.description.trim()];
+  }
+  return [item.title];
+}
+
+function getInitialChecked(
+  item: QaChecklistRunItem,
+  optionCount: number
+): number[] {
+  if (Array.isArray(item.checked_options) && item.checked_options.length > 0) {
+    return Array.from(
+      new Set(
+        item.checked_options.filter(
+          (idx) => typeof idx === "number" && idx >= 0 && idx < optionCount
+        )
+      )
+    );
+  }
+  if (item.status === "aprovado") {
+    return Array.from({ length: optionCount }, (_, idx) => idx);
+  }
+  return [];
+}
 
 export function ScreenChecklistRunCard({
   run,
@@ -31,54 +64,58 @@ export function ScreenChecklistRunCard({
   const { developers, refreshAll, notify } = useQa();
   const [expanded, setExpanded] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
-  const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
 
   const items = useMemo(() => run.items ?? [], [run.items]);
 
-  // Estado otimista local para resposta imediata ao marcar/desmarcar e digitar
-  const [localStatusById, setLocalStatusById] = useState<
-    Record<string, QaRunItemStatus>
+  const [localCheckedById, setLocalCheckedById] = useState<
+    Record<string, number[]>
   >({});
-  const [localNoteById, setLocalNoteById] = useState<Record<string, string>>(
-    {}
-  );
 
   useEffect(() => {
-    const nextStatus: Record<string, QaRunItemStatus> = {};
-    const nextNotes: Record<string, string> = {};
+    const nextChecked: Record<string, number[]> = {};
     for (const it of items) {
-      nextStatus[it.id] = it.status;
-      nextNotes[it.id] = it.note ?? "";
+      const opts = getAnswerOptions(it);
+      nextChecked[it.id] = getInitialChecked(it, opts.length);
     }
-    setLocalStatusById(nextStatus);
-    setLocalNoteById(nextNotes);
+    setLocalCheckedById(nextChecked);
   }, [items]);
 
   const stats = useMemo(() => {
-    const total = items.length;
-    const done = items.filter(
-      (i) => (localStatusById[i.id] ?? i.status) === "aprovado"
-    ).length;
+    let total = 0;
+    let done = 0;
+    for (const it of items) {
+      const opts = getAnswerOptions(it);
+      const checkedList =
+        localCheckedById[it.id] ?? getInitialChecked(it, opts.length);
+      total += opts.length;
+      done += checkedList.length;
+    }
     const pct = total > 0 ? Math.round((done / total) * 100) : 0;
     return { total, done, pct };
-  }, [items, localStatusById]);
+  }, [items, localCheckedById]);
 
   const syncAutoRunStatus = async (
     updatedItemId: string,
-    newStatus: QaRunItemStatus
+    updatedCheckedCount: number,
+    updatedOptionCount: number
   ) => {
-    const simulated = items.map((it) => ({
-      ...it,
-      status:
-        it.id === updatedItemId
-          ? newStatus
-          : localStatusById[it.id] ?? it.status,
-    }));
-    const allChecked =
-      simulated.length > 0 &&
-      simulated.every((i) => i.status === "aprovado");
+    const allCompleted =
+      items.length > 0 &&
+      items.every((it) => {
+        const opts = getAnswerOptions(it);
+        const count =
+          it.id === updatedItemId
+            ? updatedCheckedCount
+            : (localCheckedById[it.id] ?? getInitialChecked(it, opts.length))
+                .length;
+        const targetOpts =
+          it.id === updatedItemId ? updatedOptionCount : opts.length;
+        return targetOpts > 0 && count >= targetOpts;
+      });
 
-    const targetStatus: QaRunStatus = allChecked ? "concluido" : "em_andamento";
+    const targetStatus: QaRunStatus = allCompleted
+      ? "concluido"
+      : "em_andamento";
 
     if (targetStatus !== run.status) {
       await updateChecklistRunMeta(run.id, {
@@ -89,50 +126,40 @@ export function ScreenChecklistRunCard({
     }
   };
 
-  const handleToggleCheckbox = async (itemId: string) => {
-    const current =
-      localStatusById[itemId] ??
-      items.find((i) => i.id === itemId)?.status ??
-      "pendente";
-    const nextStatus: QaRunItemStatus =
-      current === "aprovado" ? "pendente" : "aprovado";
+  const handleToggleOption = async (
+    item: QaChecklistRunItem,
+    optionIdx: number
+  ) => {
+    const opts = getAnswerOptions(item);
+    const prevChecked =
+      localCheckedById[item.id] ?? getInitialChecked(item, opts.length);
+    const exists = prevChecked.includes(optionIdx);
+    const nextChecked = exists
+      ? prevChecked.filter((i) => i !== optionIdx)
+      : [...prevChecked, optionIdx].sort((a, b) => a - b);
 
-    setLocalStatusById((prev) => ({ ...prev, [itemId]: nextStatus }));
-    setSavingId(itemId);
+    const nextItemStatus: QaRunItemStatus =
+      nextChecked.length === opts.length && opts.length > 0
+        ? "aprovado"
+        : "pendente";
+
+    setLocalCheckedById((prev) => ({ ...prev, [item.id]: nextChecked }));
+    setSavingId(item.id);
     try {
-      await updateChecklistRunItem(itemId, { status: nextStatus });
-      await syncAutoRunStatus(itemId, nextStatus);
+      await updateChecklistRunItem(item.id, {
+        checked_options: nextChecked,
+        status: nextItemStatus,
+      });
+      await syncAutoRunStatus(item.id, nextChecked.length, opts.length);
       await refreshAll();
     } catch (err) {
-      setLocalStatusById((prev) => ({ ...prev, [itemId]: current }));
+      setLocalCheckedById((prev) => ({ ...prev, [item.id]: prevChecked }));
       notify(
-        err instanceof Error ? err.message : "Erro ao atualizar checkbox.",
+        err instanceof Error ? err.message : "Erro ao marcar resposta.",
         "error"
       );
     } finally {
       setSavingId(null);
-    }
-  };
-
-  const handleSaveNote = async (itemId: string) => {
-    const draftNote = localNoteById[itemId] ?? "";
-    const persistedNote = items.find((i) => i.id === itemId)?.note ?? "";
-    if (draftNote === persistedNote) return;
-
-    setSavingNoteId(itemId);
-    try {
-      await updateChecklistRunItem(itemId, { note: draftNote });
-      await refreshAll();
-      notify("Descrição da resposta salva!");
-    } catch (err) {
-      notify(
-        err instanceof Error
-          ? err.message
-          : "Erro ao salvar descrição da resposta.",
-        "error"
-      );
-    } finally {
-      setSavingNoteId(null);
     }
   };
 
@@ -214,7 +241,7 @@ export function ScreenChecklistRunCard({
               <span>Lançado em {formatShortDateBr(run.launched_at)}</span>
               <span>•</span>
               <span className="font-semibold text-[var(--gmax-text)]">
-                {stats.done}/{stats.total} marcadas ({stats.pct}%)
+                {stats.done}/{stats.total} respostas marcadas ({stats.pct}%)
               </span>
               {assignedDev && (
                 <>
@@ -269,102 +296,73 @@ export function ScreenChecklistRunCard({
       <AnimatedCollapse open={expanded}>
         <div className="divide-y">
           {items.map((item) => {
-            const currentStatus = localStatusById[item.id] ?? item.status;
-            const checked = currentStatus === "aprovado";
+            const options = getAnswerOptions(item);
+            const checkedIndices =
+              localCheckedById[item.id] ??
+              getInitialChecked(item, options.length);
+            const checkedSet = new Set(checkedIndices);
+            const allOptionsChecked =
+              options.length > 0 && checkedSet.size === options.length;
             const busy = savingId === item.id;
-            const noteVal = localNoteById[item.id] ?? item.note ?? "";
-            const isDirty = noteVal !== (item.note ?? "");
-            const savingNote = savingNoteId === item.id;
 
             return (
               <div
                 key={item.id}
                 className={cn(
                   "px-5 py-4 transition-colors",
-                  checked && "bg-emerald-500/[0.03]"
+                  allOptionsChecked && "bg-emerald-500/[0.03]"
                 )}
               >
-                <div className="flex items-start gap-3.5">
-                  <button
-                    type="button"
-                    role="checkbox"
-                    aria-checked={checked}
-                    disabled={busy}
-                    onClick={() => handleToggleCheckbox(item.id)}
-                    title={checked ? "Desmarcar pergunta" : "Marcar pergunta"}
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="text-sm font-bold text-[var(--gmax-text)]">
+                    {item.position}. {item.title}
+                  </div>
+                  <span
                     className={cn(
-                      "mt-0.5 flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-md border-2 transition-all active:scale-90",
-                      checked
-                        ? "border-emerald-500 bg-emerald-500 text-white shadow-xs"
-                        : "border-[var(--gmax-border)] bg-[var(--gmax-surface)] text-transparent hover:border-[var(--gmax-blue)]"
+                      "rounded-full px-2.5 py-0.5 text-[11px] font-bold",
+                      allOptionsChecked
+                        ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300"
+                        : "bg-[var(--gmax-bg)] text-[var(--gmax-text-muted)]"
                     )}
                   >
-                    <Check className="h-3.5 w-3.5 stroke-[3]" />
-                  </button>
+                    {checkedSet.size}/{options.length}
+                  </span>
+                </div>
 
-                  <div className="min-w-0 flex-1 space-y-2">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="mt-3 space-y-2 pl-1">
+                  {options.map((optText, optIdx) => {
+                    const isChecked = checkedSet.has(optIdx);
+                    return (
                       <button
+                        key={optIdx}
                         type="button"
-                        onClick={() => handleToggleCheckbox(item.id)}
+                        role="checkbox"
+                        aria-checked={isChecked}
+                        disabled={busy}
+                        onClick={() => handleToggleOption(item, optIdx)}
                         className={cn(
-                          "text-left text-sm font-bold transition-colors",
-                          checked
-                            ? "text-emerald-700 dark:text-emerald-300"
-                            : "text-[var(--gmax-text)] hover:text-[var(--gmax-blue)]"
+                          "flex w-full items-center gap-3 rounded-xl border px-3.5 py-2.5 text-left text-[13px] transition-colors",
+                          isChecked
+                            ? "border-emerald-300/70 bg-emerald-500/[0.06] font-semibold text-emerald-800 dark:border-emerald-800/70 dark:text-emerald-200"
+                            : "border-[var(--gmax-border)] bg-[var(--gmax-bg)]/50 text-[var(--gmax-text)] hover:border-[var(--gmax-blue)]/50 hover:bg-[var(--gmax-surface-muted)]/60"
                         )}
                       >
-                        {item.position}. {item.title}
-                      </button>
-
-                      {checked && (
-                        <span className="rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-300">
-                          Marcado
+                        <span
+                          className={cn(
+                            "flex h-5 w-5 shrink-0 items-center justify-center rounded-md border-2 transition-colors",
+                            isChecked
+                              ? "border-emerald-500 bg-emerald-500 text-white"
+                              : "border-[var(--gmax-border)] bg-[var(--gmax-surface)] text-transparent"
+                          )}
+                        >
+                          <Check className="h-3.5 w-3.5 stroke-[3]" />
                         </span>
-                      )}
-                    </div>
-
-                    {item.description && (
-                      <p className="text-xs leading-relaxed text-[var(--gmax-text-muted)]">
-                        {item.description}
-                      </p>
-                    )}
-
-                    <div className="pt-1">
-                      <div className="mb-1 flex items-center justify-between gap-2">
-                        <label className="text-[11.5px] font-semibold text-[var(--gmax-text-muted)]">
-                          Descrição da resposta
-                        </label>
-                        {isDirty && (
-                          <button
-                            type="button"
-                            disabled={savingNote}
-                            onClick={() => handleSaveNote(item.id)}
-                            className="inline-flex items-center gap-1 rounded-lg bg-[var(--gmax-blue)] px-2.5 py-0.5 text-[11px] font-semibold text-white transition-colors hover:bg-[var(--gmax-blue-hover)] disabled:opacity-60"
-                          >
-                            <Save className="h-3 w-3" />
-                            <span>
-                              {savingNote ? "Salvando..." : "Salvar resposta"}
-                            </span>
-                          </button>
-                        )}
-                      </div>
-                      <textarea
-                        rows={2}
-                        value={noteVal}
-                        onChange={(e) => {
-                          const v = e.target.value;
-                          setLocalNoteById((prev) => ({
-                            ...prev,
-                            [item.id]: v,
-                          }));
-                        }}
-                        onBlur={() => void handleSaveNote(item.id)}
-                        placeholder="Descreva a resposta ou o resultado observado na tela..."
-                        className="w-full rounded-xl border bg-[var(--gmax-bg)]/80 px-3 py-2 text-xs leading-relaxed text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)]/70 focus:border-[var(--gmax-blue)] focus:bg-[var(--gmax-surface)] focus:outline-none"
-                      />
-                    </div>
-                  </div>
+                        <span className="min-w-0 flex-1 leading-snug">
+                          {optText}
+                        </span>
+                      </button>
+                    );
+                  })}
                 </div>
               </div>
             );

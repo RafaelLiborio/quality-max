@@ -50,6 +50,7 @@ export interface QaChecklistItem {
   checklist_id: string;
   title: string;
   description: string;
+  options?: string[];
   position: number;
   required: boolean;
   created_at: string;
@@ -71,6 +72,8 @@ export interface QaChecklistRunItem {
   checklist_item_id: string | null;
   title: string;
   description: string;
+  options?: string[];
+  checked_options?: number[];
   position: number;
   status: QaRunItemStatus;
   note: string;
