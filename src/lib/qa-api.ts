@@ -332,15 +332,15 @@ export async function updateChecklistRunItem(
   itemId: string,
   payload: { status?: QaRunItemStatus; note?: string }
 ): Promise<QaChecklistRunItem> {
+  const updateBody: Record<string, unknown> = { ...payload };
+  if (payload.status !== undefined) {
+    updateBody.checked_at =
+      payload.status !== "pendente" ? new Date().toISOString() : null;
+  }
+
   const { data, error } = await supabase
     .from("qa_checklist_run_items")
-    .update({
-      ...payload,
-      checked_at:
-        payload.status && payload.status !== "pendente"
-          ? new Date().toISOString()
-          : null,
-    })
+    .update(updateBody)
     .eq("id", itemId)
     .select("*")
     .single();

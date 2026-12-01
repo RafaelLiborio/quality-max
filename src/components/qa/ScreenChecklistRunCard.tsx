@@ -1,14 +1,13 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import {
   Check,
   ChevronDown,
   ClipboardCheck,
-  Minus,
+  Save,
   Trash2,
-  X,
 } from "lucide-react";
 import { useQa } from "@/context/QaContext";
 import { AnimatedCollapse } from "@/components/ui/AnimatedCollapse";
@@ -24,32 +23,54 @@ export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
   const { developers, refreshAll, notify } = useQa();
   const [expanded, setExpanded] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
+  const [savingNoteId, setSavingNoteId] = useState<string | null>(null);
 
   const items = useMemo(() => run.items ?? [], [run.items]);
+
+  // Estado otimista local para resposta imediata ao marcar/desmarcar e digitar
+  const [localStatusById, setLocalStatusById] = useState<
+    Record<string, QaRunItemStatus>
+  >({});
+  const [localNoteById, setLocalNoteById] = useState<Record<string, string>>(
+    {}
+  );
+
+  useEffect(() => {
+    const nextStatus: Record<string, QaRunItemStatus> = {};
+    const nextNotes: Record<string, string> = {};
+    for (const it of items) {
+      nextStatus[it.id] = it.status;
+      nextNotes[it.id] = it.note ?? "";
+    }
+    setLocalStatusById(nextStatus);
+    setLocalNoteById(nextNotes);
+  }, [items]);
+
   const stats = useMemo(() => {
     const total = items.length;
-    const approved = items.filter((i) => i.status === "aprovado").length;
-    const rejected = items.filter((i) => i.status === "reprovado").length;
-    const na = items.filter((i) => i.status === "na").length;
-    const done = approved + rejected + na;
+    const done = items.filter(
+      (i) => (localStatusById[i.id] ?? i.status) === "aprovado"
+    ).length;
     const pct = total > 0 ? Math.round((done / total) * 100) : 0;
-    return { total, approved, rejected, na, done, pct };
-  }, [items]);
+    return { total, done, pct };
+  }, [items, localStatusById]);
 
   const syncAutoRunStatus = async (
     updatedItemId: string,
     newStatus: QaRunItemStatus
   ) => {
-    const simulated = items.map((it) =>
-      it.id === updatedItemId ? { ...it, status: newStatus } : it
-    );
-    const hasRejected = simulated.some((i) => i.status === "reprovado");
-    const allAnswered =
-      simulated.length > 0 && simulated.every((i) => i.status !== "pendente");
+    const simulated = items.map((it) => ({
+      ...it,
+      status:
+        it.id === updatedItemId
+          ? newStatus
+          : localStatusById[it.id] ?? it.status,
+    }));
+    const allChecked =
+      simulated.length > 0 &&
+      simulated.every((i) => i.status === "aprovado");
 
-    let targetStatus: QaRunStatus = "em_andamento";
-    if (hasRejected) targetStatus = "reprovado";
-    else if (allAnswered) targetStatus = "concluido";
+    const targetStatus: QaRunStatus = allChecked ? "concluido" : "em_andamento";
 
     if (targetStatus !== run.status) {
       await updateChecklistRunMeta(run.id, {
@@ -60,18 +81,24 @@ export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
     }
   };
 
-  const handleToggleItem = async (
-    itemId: string,
-    status: QaRunItemStatus
-  ) => {
+  const handleToggleCheckbox = async (itemId: string) => {
+    const current =
+      localStatusById[itemId] ??
+      items.find((i) => i.id === itemId)?.status ??
+      "pendente";
+    const nextStatus: QaRunItemStatus =
+      current === "aprovado" ? "pendente" : "aprovado";
+
+    setLocalStatusById((prev) => ({ ...prev, [itemId]: nextStatus }));
     setSavingId(itemId);
     try {
-      await updateChecklistRunItem(itemId, { status });
-      await syncAutoRunStatus(itemId, status);
+      await updateChecklistRunItem(itemId, { status: nextStatus });
+      await syncAutoRunStatus(itemId, nextStatus);
       await refreshAll();
     } catch (err) {
+      setLocalStatusById((prev) => ({ ...prev, [itemId]: current }));
       notify(
-        err instanceof Error ? err.message : "Erro ao atualizar item.",
+        err instanceof Error ? err.message : "Erro ao atualizar checkbox.",
         "error"
       );
     } finally {
@@ -79,15 +106,25 @@ export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
     }
   };
 
-  const handleItemNote = async (itemId: string, note: string) => {
+  const handleSaveNote = async (itemId: string) => {
+    const draftNote = localNoteById[itemId] ?? "";
+    const persistedNote = items.find((i) => i.id === itemId)?.note ?? "";
+    if (draftNote === persistedNote) return;
+
+    setSavingNoteId(itemId);
     try {
-      await updateChecklistRunItem(itemId, { note });
+      await updateChecklistRunItem(itemId, { note: draftNote });
       await refreshAll();
+      notify("Descrição da resposta salva!");
     } catch (err) {
       notify(
-        err instanceof Error ? err.message : "Erro ao salvar observação.",
+        err instanceof Error
+          ? err.message
+          : "Erro ao salvar descrição da resposta.",
         "error"
       );
+    } finally {
+      setSavingNoteId(null);
     }
   };
 
@@ -104,6 +141,9 @@ export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
     }
   };
 
+  const effectiveRunStatus: QaRunStatus =
+    stats.total > 0 && stats.done === stats.total ? "concluido" : run.status;
+
   const statusBadge = {
     em_andamento: {
       label: "Em andamento",
@@ -117,15 +157,15 @@ export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
       label: "Com reprovação",
       cls: "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800",
     },
-  }[run.status];
+  }[effectiveRunStatus];
 
   const assignedDev = developers.find((d) => d.id === run.developer_id);
 
   return (
     <motion.div
-      layout
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
+      transition={{ duration: 0.16 }}
       className="overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-xs"
     >
       <div
@@ -154,7 +194,7 @@ export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
               <span>Lançado em {formatShortDateBr(run.launched_at)}</span>
               <span>•</span>
               <span className="font-semibold text-[var(--gmax-text)]">
-                {stats.done}/{stats.total} itens ({stats.pct}%)
+                {stats.done}/{stats.total} marcadas ({stats.pct}%)
               </span>
               {assignedDev && (
                 <>
@@ -182,33 +222,26 @@ export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
           <button
             type="button"
             onClick={() => setExpanded((v) => !v)}
-            title={expanded ? "Recolher itens" : "Expandir itens"}
+            title={expanded ? "Recolher perguntas" : "Expandir perguntas"}
             className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
           >
-            <motion.span
-              animate={{ rotate: expanded ? 180 : 0 }}
-              transition={{ type: "spring", stiffness: 380, damping: 28 }}
-              className="block"
-            >
-              <ChevronDown className="h-4.5 w-4.5" />
-            </motion.span>
+            <ChevronDown
+              className={cn(
+                "h-4.5 w-4.5 transition-transform duration-150",
+                expanded && "rotate-180"
+              )}
+            />
           </button>
         </div>
       </div>
 
       {/* Barra de progresso */}
       <div className="h-2 w-full bg-[var(--gmax-surface-muted)]">
-        <motion.div
-          initial={{ width: 0 }}
-          animate={{ width: `${stats.pct}%` }}
-          transition={{ duration: 0.4, ease: "easeOut" }}
+        <div
+          style={{ width: `${stats.pct}%` }}
           className={cn(
-            "h-full transition-colors",
-            stats.rejected > 0
-              ? "bg-rose-500"
-              : stats.pct === 100
-              ? "bg-emerald-500"
-              : "bg-[var(--gmax-blue)]"
+            "h-full transition-[width,background-color] duration-300 ease-out",
+            stats.pct === 100 ? "bg-emerald-500" : "bg-[var(--gmax-blue)]"
           )}
         />
       </div>
@@ -216,106 +249,102 @@ export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
       <AnimatedCollapse open={expanded}>
         <div className="divide-y">
           {items.map((item) => {
+            const currentStatus = localStatusById[item.id] ?? item.status;
+            const checked = currentStatus === "aprovado";
             const busy = savingId === item.id;
+            const noteVal = localNoteById[item.id] ?? item.note ?? "";
+            const isDirty = noteVal !== (item.note ?? "");
+            const savingNote = savingNoteId === item.id;
+
             return (
               <div
                 key={item.id}
-                className="flex flex-col gap-3 px-5 py-4 sm:flex-row sm:items-start sm:justify-between"
+                className={cn(
+                  "px-5 py-4 transition-colors",
+                  checked && "bg-emerald-500/[0.03]"
+                )}
               >
-                <div className="min-w-0 flex-1">
-                  <div
-                    className={cn(
-                      "text-sm font-semibold",
-                      item.status === "aprovado"
-                        ? "text-emerald-700 dark:text-emerald-300"
-                        : item.status === "reprovado"
-                        ? "text-rose-700 dark:text-rose-300"
-                        : "text-[var(--gmax-text)]"
-                    )}
-                  >
-                    {item.position}. {item.title}
-                  </div>
-                  {item.description && (
-                    <p className="mt-1 text-xs leading-relaxed text-[var(--gmax-text-muted)]">
-                      {item.description}
-                    </p>
-                  )}
-                  <input
-                    type="text"
-                    defaultValue={item.note}
-                    onBlur={(e) => {
-                      if (e.target.value !== item.note) {
-                        void handleItemNote(item.id, e.target.value);
-                      }
-                    }}
-                    placeholder="Observação opcional deste item..."
-                    className="mt-2 w-full max-w-xl rounded-lg border border-transparent bg-[var(--gmax-bg)]/80 px-3 py-1.5 text-xs text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)]/70 focus:border-[var(--gmax-blue)] focus:bg-[var(--gmax-surface)] focus:outline-none"
-                  />
-                </div>
-
-                <div className="flex shrink-0 items-center gap-2">
-                  <motion.button
-                    whileTap={{ scale: 0.92 }}
+                <div className="flex items-start gap-3.5">
+                  <button
                     type="button"
+                    role="checkbox"
+                    aria-checked={checked}
                     disabled={busy}
-                    onClick={() =>
-                      handleToggleItem(
-                        item.id,
-                        item.status === "aprovado" ? "pendente" : "aprovado"
-                      )
-                    }
+                    onClick={() => handleToggleCheckbox(item.id)}
+                    title={checked ? "Desmarcar pergunta" : "Marcar pergunta"}
                     className={cn(
-                      "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all",
-                      item.status === "aprovado"
+                      "mt-0.5 flex h-5.5 w-5.5 shrink-0 items-center justify-center rounded-md border-2 transition-all active:scale-90",
+                      checked
                         ? "border-emerald-500 bg-emerald-500 text-white shadow-xs"
-                        : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)] hover:border-emerald-400 hover:text-emerald-600"
+                        : "border-[var(--gmax-border)] bg-[var(--gmax-surface)] text-transparent hover:border-[var(--gmax-blue)]"
                     )}
                   >
-                    <Check className="h-4 w-4" />
-                    <span>OK</span>
-                  </motion.button>
+                    <Check className="h-3.5 w-3.5 stroke-[3]" />
+                  </button>
 
-                  <motion.button
-                    whileTap={{ scale: 0.92 }}
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      handleToggleItem(
-                        item.id,
-                        item.status === "reprovado" ? "pendente" : "reprovado"
-                      )
-                    }
-                    className={cn(
-                      "inline-flex items-center gap-1.5 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-all",
-                      item.status === "reprovado"
-                        ? "border-rose-500 bg-rose-500 text-white shadow-xs"
-                        : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)] hover:border-rose-400 hover:text-rose-600"
-                    )}
-                  >
-                    <X className="h-4 w-4" />
-                    <span>Falha</span>
-                  </motion.button>
+                  <div className="min-w-0 flex-1 space-y-2">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <button
+                        type="button"
+                        onClick={() => handleToggleCheckbox(item.id)}
+                        className={cn(
+                          "text-left text-sm font-bold transition-colors",
+                          checked
+                            ? "text-emerald-700 dark:text-emerald-300"
+                            : "text-[var(--gmax-text)] hover:text-[var(--gmax-blue)]"
+                        )}
+                      >
+                        {item.position}. {item.title}
+                      </button>
 
-                  <motion.button
-                    whileTap={{ scale: 0.92 }}
-                    type="button"
-                    disabled={busy}
-                    onClick={() =>
-                      handleToggleItem(
-                        item.id,
-                        item.status === "na" ? "pendente" : "na"
-                      )
-                    }
-                    className={cn(
-                      "inline-flex items-center gap-1 rounded-xl border px-2.5 py-1.5 text-xs font-semibold transition-all",
-                      item.status === "na"
-                        ? "border-slate-500 bg-slate-500 text-white shadow-xs"
-                        : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)] hover:border-slate-400"
+                      {checked && (
+                        <span className="rounded-full bg-emerald-500/12 px-2.5 py-0.5 text-[11px] font-bold text-emerald-600 dark:text-emerald-300">
+                          Marcado
+                        </span>
+                      )}
+                    </div>
+
+                    {item.description && (
+                      <p className="text-xs leading-relaxed text-[var(--gmax-text-muted)]">
+                        {item.description}
+                      </p>
                     )}
-                  >
-                    <Minus className="h-3.5 w-3.5" />
-                    <span>N/A</span>
-                  </motion.button>
+
+                    <div className="pt-1">
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <label className="text-[11.5px] font-semibold text-[var(--gmax-text-muted)]">
+                          Descrição da resposta
+                        </label>
+                        {isDirty && (
+                          <button
+                            type="button"
+                            disabled={savingNote}
+                            onClick={() => handleSaveNote(item.id)}
+                            className="inline-flex items-center gap-1 rounded-lg bg-[var(--gmax-blue)] px-2.5 py-0.5 text-[11px] font-semibold text-white transition-colors hover:bg-[var(--gmax-blue-hover)] disabled:opacity-60"
+                          >
+                            <Save className="h-3 w-3" />
+                            <span>
+                              {savingNote ? "Salvando..." : "Salvar resposta"}
+                            </span>
+                          </button>
+                        )}
+                      </div>
+                      <textarea
+                        rows={2}
+                        value={noteVal}
+                        onChange={(e) => {
+                          const v = e.target.value;
+                          setLocalNoteById((prev) => ({
+                            ...prev,
+                            [item.id]: v,
+                          }));
+                        }}
+                        onBlur={() => void handleSaveNote(item.id)}
+                        placeholder="Descreva a resposta ou o resultado observado na tela..."
+                        className="w-full rounded-xl border bg-[var(--gmax-bg)]/80 px-3 py-2 text-xs leading-relaxed text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)]/70 focus:border-[var(--gmax-blue)] focus:bg-[var(--gmax-surface)] focus:outline-none"
+                      />
+                    </div>
+                  </div>
                 </div>
               </div>
             );

@@ -44,8 +44,15 @@ const makeDraftItem = (
 });
 
 export default function ChecklistsPage() {
-  const { allScreens, checklists, runs, developers, refreshAll, notify } =
-    useQa();
+  const {
+    allScreens,
+    checklists,
+    runs,
+    developers,
+    findScreenByKey,
+    refreshAll,
+    notify,
+  } = useQa();
 
   // Editor de modelo
   const [editingId, setEditingId] = useState<string | undefined>(undefined);
@@ -131,6 +138,11 @@ export default function ChecklistsPage() {
     });
   }, [allScreens, screenSearch, moduleFilter]);
 
+  const selectedScreenSet = useMemo(
+    () => new Set(selectedScreenKeys),
+    [selectedScreenKeys]
+  );
+
   const resetEditor = () => {
     setEditingId(undefined);
     setTitle("");
@@ -160,7 +172,7 @@ export default function ChecklistsPage() {
     }
     const validItems = items.filter((i) => i.title.trim().length > 0);
     if (validItems.length === 0) {
-      notify("Adicione pelo menos 1 item de verificação.", "error");
+      notify("Adicione pelo menos 1 pergunta ao checklist.", "error");
       return;
     }
 
@@ -228,7 +240,7 @@ export default function ChecklistsPage() {
     }
 
     const targets = selectedScreenKeys
-      .map((k) => allScreens.find((s) => s.screenKey === k))
+      .map((k) => findScreenByKey(k))
       .filter((s): s is NonNullable<typeof s> => Boolean(s))
       .map((s) => ({
         screen_key: s.screenKey,
@@ -342,7 +354,7 @@ export default function ChecklistsPage() {
           <div className="space-y-2.5">
             <div className="flex items-center justify-between">
               <label className="text-[13px] font-semibold text-[var(--gmax-text)]">
-                Itens de Verificação ({items.length})
+                Perguntas do Checklist ({items.length})
               </label>
               <motion.button
                 whileTap={{ scale: 0.95 }}
@@ -351,11 +363,11 @@ export default function ChecklistsPage() {
                 className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--gmax-blue-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--gmax-blue)]"
               >
                 <Plus className="h-4 w-4" />
-                <span>Adicionar Item</span>
+                <span>Adicionar Pergunta</span>
               </motion.button>
             </div>
 
-            <div className="qa-scroll max-h-80 space-y-2.5 overflow-y-auto pr-1">
+            <div className="qa-scroll max-h-96 space-y-3 overflow-y-auto pr-1">
               <AnimatePresence initial={false}>
                 {items.map((item, idx) => (
                   <motion.div
@@ -363,13 +375,37 @@ export default function ChecklistsPage() {
                     initial={{ opacity: 0, y: -8, scale: 0.98 }}
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, height: 0, overflow: "hidden" }}
-                    transition={{ duration: 0.18 }}
-                    className="space-y-2 rounded-xl border bg-[var(--gmax-bg)]/60 p-3.5"
+                    transition={{ duration: 0.16 }}
+                    className="space-y-2.5 rounded-xl border bg-[var(--gmax-bg)]/60 p-3.5"
                   >
-                    <div className="flex items-center gap-2.5">
-                      <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-full bg-[var(--gmax-blue)] text-xs font-bold text-white">
-                        {idx + 1}
-                      </span>
+                    <div className="flex items-center justify-between gap-2">
+                      <div className="flex items-center gap-2">
+                        <Square className="h-4 w-4 shrink-0 text-[var(--gmax-blue)]" />
+                        <span className="text-xs font-bold text-[var(--gmax-text)]">
+                          Pergunta {idx + 1}
+                        </span>
+                        <span className="rounded-md bg-[var(--gmax-blue-soft)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--gmax-blue)]">
+                          Checkbox
+                        </span>
+                      </div>
+                      {items.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setItems((prev) => prev.filter((_, i) => i !== idx))
+                          }
+                          title="Remover pergunta"
+                          className="rounded-lg p-1 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
+                        >
+                          <X className="h-4 w-4" />
+                        </button>
+                      )}
+                    </div>
+
+                    <div>
+                      <label className="mb-1 block text-[11.5px] font-semibold text-[var(--gmax-text-muted)]">
+                        Pergunta *
+                      </label>
                       <input
                         type="text"
                         value={item.title}
@@ -381,35 +417,30 @@ export default function ChecklistsPage() {
                             )
                           );
                         }}
-                        placeholder="Ex: Validar botão salvar e mensagem de retorno"
-                        className="flex-1 rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-sm focus:border-[var(--gmax-blue)] focus:outline-none"
+                        placeholder="Ex: O botão salvar valida todos os campos obrigatórios?"
+                        className="w-full rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
                       />
-                      {items.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setItems((prev) => prev.filter((_, i) => i !== idx))
-                          }
-                          className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:text-rose-600"
-                        >
-                          <X className="h-4 w-4" />
-                        </button>
-                      )}
                     </div>
-                    <input
-                      type="text"
-                      value={item.description}
-                      onChange={(e) => {
-                        const val = e.target.value;
-                        setItems((prev) =>
-                          prev.map((it, i) =>
-                            i === idx ? { ...it, description: val } : it
-                          )
-                        );
-                      }}
-                      placeholder="Critério de aceite / detalhes (opcional)..."
-                      className="w-full rounded-xl border bg-[var(--gmax-surface)] px-3 py-1.5 text-xs text-[var(--gmax-text-muted)] focus:border-[var(--gmax-blue)] focus:outline-none"
-                    />
+
+                    <div>
+                      <label className="mb-1 block text-[11.5px] font-semibold text-[var(--gmax-text-muted)]">
+                        Descrição da resposta
+                      </label>
+                      <textarea
+                        rows={2}
+                        value={item.description}
+                        onChange={(e) => {
+                          const val = e.target.value;
+                          setItems((prev) =>
+                            prev.map((it, i) =>
+                              i === idx ? { ...it, description: val } : it
+                            )
+                          );
+                        }}
+                        placeholder="Descreva a resposta esperada ou o que validar ao marcar o checkbox..."
+                        className="w-full rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-xs text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                      />
+                    </div>
                   </motion.div>
                 ))}
               </AnimatePresence>
@@ -491,7 +522,7 @@ export default function ChecklistsPage() {
 
           <div className="qa-scroll max-h-64 space-y-1 overflow-y-auto rounded-xl border bg-[var(--gmax-bg)]/50 p-2.5">
             {filteredScreens.map((s) => {
-              const checked = selectedScreenKeys.includes(s.screenKey);
+              const checked = selectedScreenSet.has(s.screenKey);
               return (
                 <button
                   key={s.screenKey}
@@ -551,60 +582,92 @@ export default function ChecklistsPage() {
           Modelos de Checklist Cadastrados ({checklists.length})
         </h2>
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-          {checklists.map((c) => (
-            <motion.div
-              whileHover={{ y: -2 }}
-              key={c.id}
-              className="flex flex-col justify-between rounded-2xl border bg-[var(--gmax-bg)]/50 p-5"
-            >
-              <div>
-                <div className="flex items-start justify-between gap-2">
-                  <div>
-                    <span className="rounded-md bg-[var(--gmax-blue-soft)] px-2.5 py-0.5 text-[11px] font-bold uppercase text-[var(--gmax-blue)]">
-                      {c.category}
-                    </span>
-                    <h3 className="mt-2 text-base font-bold text-[var(--gmax-text)]">
-                      {c.title}
-                    </h3>
+          {checklists.map((c) => {
+            const templateItems = c.items ?? [];
+            const previewItems = templateItems.slice(0, 3);
+            return (
+              <div
+                key={c.id}
+                className="flex flex-col justify-between rounded-2xl border bg-[var(--gmax-bg)]/50 p-5 transition-colors hover:border-[var(--gmax-blue)]/40"
+              >
+                <div>
+                  <div className="flex items-start justify-between gap-2">
+                    <div>
+                      <span className="rounded-md bg-[var(--gmax-blue-soft)] px-2.5 py-0.5 text-[11px] font-bold uppercase text-[var(--gmax-blue)]">
+                        {c.category}
+                      </span>
+                      <h3 className="mt-2 text-base font-bold text-[var(--gmax-text)]">
+                        {c.title}
+                      </h3>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <button
+                        type="button"
+                        onClick={() => loadTemplateToEdit(c)}
+                        title="Editar modelo"
+                        className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface)] hover:text-[var(--gmax-blue)]"
+                      >
+                        <Edit3 className="h-4.5 w-4.5" />
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteTemplate(c.id)}
+                        title="Excluir modelo"
+                        className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
+                      >
+                        <Trash2 className="h-4.5 w-4.5" />
+                      </button>
+                    </div>
                   </div>
-                  <div className="flex items-center gap-1">
-                    <button
-                      type="button"
-                      onClick={() => loadTemplateToEdit(c)}
-                      title="Editar modelo"
-                      className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface)] hover:text-[var(--gmax-blue)]"
-                    >
-                      <Edit3 className="h-4.5 w-4.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleDeleteTemplate(c.id)}
-                      title="Excluir modelo"
-                      className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
-                    >
-                      <Trash2 className="h-4.5 w-4.5" />
-                    </button>
-                  </div>
-                </div>
-                {c.description && (
-                  <p className="mt-1.5 text-sm text-[var(--gmax-text-muted)]">
-                    {c.description}
-                  </p>
-                )}
-              </div>
+                  {c.description && (
+                    <p className="mt-1.5 text-sm text-[var(--gmax-text-muted)]">
+                      {c.description}
+                    </p>
+                  )}
 
-              <div className="mt-4 flex items-center justify-between border-t pt-3 text-xs text-[var(--gmax-text-muted)]">
-                <span>{c.items?.length ?? 0} itens de verificação</span>
-                <button
-                  type="button"
-                  onClick={() => setLaunchChecklistId(c.id)}
-                  className="font-semibold text-[var(--gmax-blue)] hover:underline"
-                >
-                  Selecionar para lançar ↑
-                </button>
+                  {previewItems.length > 0 && (
+                    <ul className="mt-3 space-y-1.5 rounded-xl border bg-[var(--gmax-surface)]/80 p-3">
+                      {previewItems.map((it) => (
+                        <li
+                          key={it.id}
+                          className="flex items-start gap-2 text-xs text-[var(--gmax-text)]"
+                        >
+                          <Square className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--gmax-blue)]" />
+                          <div className="min-w-0 flex-1">
+                            <span className="font-semibold">{it.title}</span>
+                            {it.description && (
+                              <span className="block truncate text-[11px] text-[var(--gmax-text-muted)]">
+                                {it.description}
+                              </span>
+                            )}
+                          </div>
+                        </li>
+                      ))}
+                      {templateItems.length > 3 && (
+                        <li className="pt-0.5 text-[11px] font-semibold text-[var(--gmax-blue)]">
+                          +{templateItems.length - 3} pergunta(s)
+                        </li>
+                      )}
+                    </ul>
+                  )}
+                </div>
+
+                <div className="mt-4 flex items-center justify-between border-t pt-3 text-xs text-[var(--gmax-text-muted)]">
+                  <span>
+                    {templateItems.length}{" "}
+                    {templateItems.length === 1 ? "pergunta" : "perguntas"}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setLaunchChecklistId(c.id)}
+                    className="font-semibold text-[var(--gmax-blue)] hover:underline"
+                  >
+                    Selecionar para lançar ↑
+                  </button>
+                </div>
               </div>
-            </motion.div>
-          ))}
+            );
+          })}
         </div>
       </section>
 
@@ -619,32 +682,57 @@ export default function ChecklistsPage() {
           </p>
         ) : (
           <div className="space-y-2.5">
-            {runs.map((r) => (
-              <Link
-                key={r.id}
-                href={`/tela?key=${encodeURIComponent(r.screen_key)}`}
-                className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-[var(--gmax-bg)]/50 px-4 py-3 text-sm transition-colors hover:border-[var(--gmax-blue)]"
-              >
-                <div>
-                  <span className="font-bold text-[var(--gmax-text)]">
-                    {r.title}
-                  </span>
-                  <span className="mx-2 text-[var(--gmax-text-muted)]">→</span>
-                  <span className="font-semibold text-[var(--gmax-blue)]">
-                    {r.screen_name}
-                  </span>
-                  <span className="ml-2 text-xs text-[var(--gmax-text-muted)]">
-                    ({r.module_name})
-                  </span>
-                </div>
-                <div className="flex items-center gap-3 text-xs text-[var(--gmax-text-muted)]">
-                  <span>{formatShortDateBr(r.launched_at)}</span>
-                  <span className="rounded-full border px-2.5 py-0.5 font-semibold">
-                    {r.status}
-                  </span>
-                </div>
-              </Link>
-            ))}
+            {runs.map((r) => {
+              const statusInfo =
+                r.status === "concluido"
+                  ? {
+                      label: "Concluído",
+                      cls: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300",
+                    }
+                  : r.status === "reprovado"
+                  ? {
+                      label: "Com reprovação",
+                      cls: "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300",
+                    }
+                  : {
+                      label: "Em andamento",
+                      cls: "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300",
+                    };
+
+              return (
+                <Link
+                  key={r.id}
+                  href={`/tela?key=${encodeURIComponent(r.screen_key)}`}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-[var(--gmax-bg)]/50 px-4 py-3 text-sm transition-colors hover:border-[var(--gmax-blue)]"
+                >
+                  <div>
+                    <span className="font-bold text-[var(--gmax-text)]">
+                      {r.title}
+                    </span>
+                    <span className="mx-2 text-[var(--gmax-text-muted)]">
+                      →
+                    </span>
+                    <span className="font-semibold text-[var(--gmax-blue)]">
+                      {r.screen_name}
+                    </span>
+                    <span className="ml-2 text-xs text-[var(--gmax-text-muted)]">
+                      ({r.module_name})
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-3 text-xs text-[var(--gmax-text-muted)]">
+                    <span>{formatShortDateBr(r.launched_at)}</span>
+                    <span
+                      className={cn(
+                        "rounded-full border px-2.5 py-0.5 font-semibold",
+                        statusInfo.cls
+                      )}
+                    >
+                      {statusInfo.label}
+                    </span>
+                  </div>
+                </Link>
+              );
+            })}
           </div>
         )}
       </section>
