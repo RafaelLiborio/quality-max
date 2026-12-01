@@ -28,13 +28,11 @@ import {
   updateBoardCard,
 } from "@/lib/board-api";
 import {
-  BOARD_PRIORITY_META,
   BOARD_TYPE_META,
   type QaBoardCard,
   type QaBoardCardAttachment,
   type QaBoardColumn,
   type QaBoardLane,
-  type QaBoardPriority,
   type QaBoardWorkItemType,
 } from "@/lib/types";
 import { cn, formatDateTimeBr, formatShortDateBr } from "@/lib/utils";
@@ -75,7 +73,6 @@ export function BoardCardDrawer({
   const [description, setDescription] = useState("");
   const [workItemType, setWorkItemType] =
     useState<QaBoardWorkItemType>("bug");
-  const [priority, setPriority] = useState<QaBoardPriority>("alta");
   const [columnId, setColumnId] = useState("");
   const [laneId, setLaneId] = useState("");
   const [screenKey, setScreenKey] = useState("");
@@ -96,7 +93,6 @@ export function BoardCardDrawer({
       setTitle(card.title);
       setDescription(card.description);
       setWorkItemType(card.work_item_type);
-      setPriority(card.priority);
       setColumnId(card.column_id);
       setLaneId(card.lane_id ?? lanes[0]?.id ?? "");
       setScreenKey(card.screen_key ?? "");
@@ -107,7 +103,6 @@ export function BoardCardDrawer({
       setTitle("");
       setDescription("");
       setWorkItemType("bug");
-      setPriority("alta");
       setColumnId(defaultColumnId || columns[0]?.id || "");
       setLaneId(defaultLaneId || lanes[0]?.id || "");
       setScreenKey(defaultScreenKey);
@@ -184,16 +179,6 @@ export function BoardCardDrawer({
         value: k,
         label: BOARD_TYPE_META[k].label,
         dotColor: BOARD_TYPE_META[k].dotClass,
-      })),
-    []
-  );
-
-  const priorityOptions: SelectOption[] = useMemo(
-    () =>
-      (Object.keys(BOARD_PRIORITY_META) as QaBoardPriority[]).map((k) => ({
-        value: k,
-        label: BOARD_PRIORITY_META[k].label,
-        dotColor: BOARD_PRIORITY_META[k].dotClass,
       })),
     []
   );
@@ -296,7 +281,7 @@ export function BoardCardDrawer({
           title,
           description,
           work_item_type: workItemType,
-          priority,
+          priority: card.priority,
           screen_key: screenKey || null,
           screen_name: screenMeta?.label ?? "",
           module_name: screenMeta?.moduleName ?? "",
@@ -316,7 +301,7 @@ export function BoardCardDrawer({
           title,
           description,
           work_item_type: workItemType,
-          priority,
+          priority: "media",
           screen_key: screenKey || null,
           screen_name: screenMeta?.label ?? "",
           module_name: screenMeta?.moduleName ?? "",
@@ -407,7 +392,7 @@ export function BoardCardDrawer({
             exit={{ opacity: 0, scale: 0.96, y: 12 }}
             transition={{ type: "spring", stiffness: 380, damping: 30 }}
             onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[92vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-2xl"
+            className="flex max-h-[94vh] w-full max-w-[1220px] flex-col overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-2xl"
           >
             {/* Header do Modal */}
             <div className="flex items-center justify-between border-b px-6 py-4">
@@ -459,9 +444,9 @@ export function BoardCardDrawer({
               onSubmit={handleSubmit}
               className="qa-scroll flex-1 overflow-y-auto p-6"
             >
-              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12">
+              <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
                 {/* COLUNA ESQUERDA: Título + Descrição com Imagens Inline Ctrl+V */}
-                <div className="space-y-5 lg:col-span-7">
+                <div className="flex flex-col gap-5 lg:col-span-8">
                   <div>
                     <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
                       Título do Bug / Alteração{" "}
@@ -477,7 +462,7 @@ export function BoardCardDrawer({
                     />
                   </div>
 
-                  <div>
+                  <div className="flex min-h-0 flex-1 flex-col">
                     <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
                       Descrição / Passos para Reproduzir (cole prints com Ctrl+V)
                     </label>
@@ -488,6 +473,7 @@ export function BoardCardDrawer({
                       onOpenLightbox={setLightboxUrl}
                       onUploadingChange={setUploadingInline}
                       placeholder="Descreva o comportamento observado, o esperado e cole prints direto aqui com Ctrl+V..."
+                      className="flex-1"
                     />
                   </div>
 
@@ -535,7 +521,7 @@ export function BoardCardDrawer({
                 </div>
 
                 {/* COLUNA DIREITA: Campos de Classificação, Dev, Tela, Data e Tags */}
-                <div className="space-y-4 lg:col-span-5">
+                <div className="space-y-4 lg:col-span-4">
                   <div>
                     <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
                       Coluna (Etapa)
@@ -558,32 +544,17 @@ export function BoardCardDrawer({
                     />
                   </div>
 
-                  <div className="grid grid-cols-2 gap-3">
-                    <div>
-                      <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
-                        Tipo
-                      </label>
-                      <CustomSelect
-                        value={workItemType}
-                        onChange={(v) =>
-                          setWorkItemType(v as QaBoardWorkItemType)
-                        }
-                        options={typeOptions}
-                        menuMinWidth={160}
-                      />
-                    </div>
-
-                    <div>
-                      <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
-                        Prioridade
-                      </label>
-                      <CustomSelect
-                        value={priority}
-                        onChange={(v) => setPriority(v as QaBoardPriority)}
-                        options={priorityOptions}
-                        menuMinWidth={160}
-                      />
-                    </div>
+                  <div>
+                    <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
+                      Tipo
+                    </label>
+                    <CustomSelect
+                      value={workItemType}
+                      onChange={(v) =>
+                        setWorkItemType(v as QaBoardWorkItemType)
+                      }
+                      options={typeOptions}
+                    />
                   </div>
 
                   <div>

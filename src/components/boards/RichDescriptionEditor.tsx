@@ -23,6 +23,7 @@ interface RichDescriptionEditorProps {
   onOpenLightbox: (url: string) => void;
   onUploadingChange?: (uploading: boolean) => void;
   placeholder?: string;
+  className?: string;
 }
 
 type DescBlock =
@@ -155,7 +156,7 @@ function AutoTextarea({
           onPasteImage(files);
         }
       }}
-      className="w-full resize-none overflow-hidden bg-transparent text-[13px] leading-relaxed text-[var(--qa-text)] placeholder:text-[var(--qa-text-muted)] focus:outline-none"
+      className="w-full resize-none overflow-hidden bg-transparent text-[13.5px] leading-relaxed text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:outline-none"
     />
   );
 }
@@ -170,6 +171,7 @@ export const RichDescriptionEditor = forwardRef<
     onOpenLightbox,
     onUploadingChange,
     placeholder = "Descreva o bug, passos para reproduzir ou cole um print com Ctrl+V...",
+    className = "",
   },
   ref
 ) {
@@ -398,13 +400,16 @@ export const RichDescriptionEditor = forwardRef<
           focusLastTextBlock();
         }
       }}
-      className="qa-scroll relative min-h-[240px] max-h-[360px] w-full cursor-text overflow-y-auto rounded-lg border border-[var(--qa-border)] bg-[var(--qa-surface)] px-3.5 py-3 transition-colors focus-within:border-[var(--qa-brand)] focus-within:ring-2 focus-within:ring-[var(--qa-brand)]/15 focus:outline-none"
+      className={`qa-scroll relative flex flex-1 flex-col min-h-[380px] max-h-[560px] w-full cursor-text overflow-y-auto rounded-xl border border-[var(--gmax-border)] bg-[var(--gmax-bg)] px-4 py-3.5 transition-colors focus-within:border-[var(--gmax-blue)] focus-within:ring-2 focus-within:ring-[var(--gmax-blue)]/15 focus:outline-none ${className}`}
     >
-      <div className="space-y-2" onClick={(e) => {
-        if (e.target === e.currentTarget) {
-          focusLastTextBlock();
-        }
-      }}>
+      <div
+        className="flex-1 space-y-2"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) {
+            focusLastTextBlock();
+          }
+        }}
+      >
         {blocks.map((block, index) => {
           if (block.kind === "text") {
             const showPlaceholder = isCompletelyEmpty && index === 0;
@@ -450,10 +455,10 @@ export const RichDescriptionEditor = forwardRef<
               }}
             >
               <div
-                className={`relative overflow-hidden rounded-lg border bg-[var(--qa-surface-2)] shadow-xs transition-all ${
+                className={`relative overflow-hidden rounded-lg border bg-[var(--gmax-surface-muted)] shadow-xs transition-all ${
                   isSelected
-                    ? "border-[var(--qa-brand)] ring-2 ring-[var(--qa-brand)]/35"
-                    : "border-[var(--qa-border)] hover:border-[var(--qa-brand)]/60"
+                    ? "border-[var(--gmax-blue)] ring-2 ring-[var(--gmax-blue)]/35"
+                    : "border-[var(--gmax-border)] hover:border-[var(--gmax-blue)]/60"
                 }`}
               >
                 {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -488,7 +493,7 @@ export const RichDescriptionEditor = forwardRef<
                       removeImageBlock(index);
                     }}
                     title="Remover imagem da descrição (ou Delete)"
-                    className="flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white shadow hover:bg-[var(--qa-danger)]"
+                    className="flex h-6 w-6 items-center justify-center rounded-full bg-black/70 text-white shadow hover:bg-rose-600"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -500,7 +505,7 @@ export const RichDescriptionEditor = forwardRef<
       </div>
 
       {uploadingCount > 0 && (
-        <div className="mt-2 inline-flex items-center gap-2 rounded-md border border-[var(--qa-brand)]/30 bg-[var(--qa-brand-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--qa-brand)]">
+        <div className="mt-2 inline-flex items-center gap-2 rounded-md border border-[var(--gmax-blue)]/30 bg-[var(--gmax-blue-soft)] px-2.5 py-1 text-[11px] font-medium text-[var(--gmax-blue)]">
           <Loader2 className="h-3 w-3 animate-spin" />
           Enviando {uploadingCount} {uploadingCount === 1 ? "print" : "prints"}...
         </div>

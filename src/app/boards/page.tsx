@@ -23,12 +23,10 @@ import { BoardColumnsConfigDrawer } from "@/components/boards/BoardColumnsConfig
 import { BoardHistoryView } from "@/components/boards/BoardHistoryView";
 import { fetchBoardData, moveBoardCard } from "@/lib/board-api";
 import {
-  BOARD_PRIORITY_META,
   BOARD_TYPE_META,
   type QaBoardCard,
   type QaBoardColumn,
   type QaBoardLane,
-  type QaBoardPriority,
   type QaBoardWorkItemType,
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
@@ -68,7 +66,6 @@ function BoardsWorkspaceInner() {
   const [laneFilter, setLaneFilter] = useState("all");
   const [devFilter, setDevFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
-  const [priorityFilter, setPriorityFilter] = useState("all");
 
   // Drag & Drop 2D state (coluna + linha)
   const [dragCardId, setDragCardId] = useState<string | null>(null);
@@ -180,18 +177,6 @@ function BoardsWorkspaceInner() {
     []
   );
 
-  const priorityOptions: SelectOption[] = useMemo(
-    () => [
-      { value: "all", label: "Todas Prioridades" },
-      ...(Object.keys(BOARD_PRIORITY_META) as QaBoardPriority[]).map((k) => ({
-        value: k,
-        label: BOARD_PRIORITY_META[k].label,
-        dotColor: BOARD_PRIORITY_META[k].dotClass,
-      })),
-    ],
-    []
-  );
-
   const filteredCards = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return cards.filter((c) => {
@@ -202,7 +187,6 @@ function BoardsWorkspaceInner() {
       if (devFilter !== "all" && devFilter !== "none" && c.developer_id !== devFilter)
         return false;
       if (typeFilter !== "all" && c.work_item_type !== typeFilter) return false;
-      if (priorityFilter !== "all" && c.priority !== priorityFilter) return false;
       if (q) {
         const devName = c.developer_id
           ? devMap.get(c.developer_id)?.name.toLowerCase() ?? ""
@@ -224,7 +208,6 @@ function BoardsWorkspaceInner() {
     laneFilter,
     devFilter,
     typeFilter,
-    priorityFilter,
     searchQuery,
     devMap,
   ]);
@@ -240,8 +223,7 @@ function BoardsWorkspaceInner() {
     Boolean(screenFilter) ||
     laneFilter !== "all" ||
     devFilter !== "all" ||
-    typeFilter !== "all" ||
-    priorityFilter !== "all";
+    typeFilter !== "all";
 
   const clearFilters = () => {
     setSearchQuery("");
@@ -249,7 +231,6 @@ function BoardsWorkspaceInner() {
     setLaneFilter("all");
     setDevFilter("all");
     setTypeFilter("all");
-    setPriorityFilter("all");
   };
 
   const openNewCard = useCallback(
@@ -537,14 +518,6 @@ function BoardsWorkspaceInner() {
             onChange={setTypeFilter}
             options={typeOptions}
             placeholder="Tipo"
-            className="flex-1"
-          />
-          <CustomSelect
-            size="sm"
-            value={priorityFilter}
-            onChange={setPriorityFilter}
-            options={priorityOptions}
-            placeholder="Prio."
             className="flex-1"
           />
           {hasActiveFilters && (

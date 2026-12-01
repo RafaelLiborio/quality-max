@@ -12,7 +12,6 @@ import {
   Wrench,
 } from "lucide-react";
 import {
-  BOARD_PRIORITY_META,
   BOARD_TYPE_META,
   type QaBoardCard,
   type QaDeveloper,
@@ -38,7 +37,6 @@ export const BoardCardItem = React.memo(function BoardCardItem({
   onClick,
 }: BoardCardItemProps) {
   const typeMeta = BOARD_TYPE_META[card.work_item_type];
-  const prioMeta = BOARD_PRIORITY_META[card.priority];
   const attachments = card.attachments ?? [];
   const inlineImages = extractDescriptionImages(card.description);
   const firstImageUrl =
@@ -82,7 +80,7 @@ export const BoardCardItem = React.memo(function BoardCardItem({
       />
 
       <div className="space-y-2 py-2.5 pr-3 pl-3.5">
-        {/* Topo: Tipo + Código #ID + Prioridade */}
+        {/* Topo: Tipo + Código #ID */}
         <div className="flex items-center justify-between gap-1.5">
           <div className="flex items-center gap-1.5">
             <span
@@ -98,15 +96,6 @@ export const BoardCardItem = React.memo(function BoardCardItem({
               #{card.code}
             </span>
           </div>
-
-          <span
-            className={cn(
-              "rounded-full border px-2 py-0.5 text-[10px] font-bold",
-              prioMeta.badgeClass
-            )}
-          >
-            {prioMeta.label}
-          </span>
         </div>
 
         {/* Título */}
