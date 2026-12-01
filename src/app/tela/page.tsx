@@ -7,10 +7,8 @@ import { motion } from "framer-motion";
 import {
   CheckCircle2,
   ChevronDown,
-  ClipboardPlus,
   GitCommitHorizontal,
   History,
-  Plus,
   Save,
   SquareKanban,
   Star,
@@ -24,7 +22,6 @@ import { ScreenChecklistRunCard } from "@/components/qa/ScreenChecklistRunCard";
 import { useQa } from "@/context/QaContext";
 import {
   fetchScreenReviewHistory,
-  launchChecklistToScreens,
   upsertScreenReview,
 } from "@/lib/qa-api";
 import {
@@ -41,7 +38,6 @@ function ScreenWorkspaceInner() {
   const {
     developers,
     reviewsByKey,
-    checklists,
     runs,
     findScreenByKey,
     pinnedKeys,
@@ -76,9 +72,6 @@ function ScreenWorkspaceInner() {
   const [history, setHistory] = useState<QaScreenReviewHistory[]>([]);
   const [historyOpen, setHistoryOpen] = useState(true);
 
-  const [selectedChecklistId, setSelectedChecklistId] = useState("");
-  const [launchingChecklist, setLaunchingChecklist] = useState(false);
-
   useEffect(() => {
     if (existingReview) {
       setStatus(existingReview.status);
@@ -96,12 +89,6 @@ function ScreenWorkspaceInner() {
       setHistory([]);
     }
   }, [existingReview, screenKey]);
-
-  useEffect(() => {
-    if (!selectedChecklistId && checklists.length > 0) {
-      setSelectedChecklistId(checklists[0].id);
-    }
-  }, [checklists, selectedChecklistId]);
 
   const statusSelectOptions: SelectOption[] = useMemo(
     () => [
@@ -134,17 +121,6 @@ function ScreenWorkspaceInner() {
     [developers, developerId]
   );
 
-  const checklistSelectOptions: SelectOption[] = useMemo(
-    () =>
-      checklists.map((c) => ({
-        value: c.id,
-        label: c.title,
-        description: c.category,
-        badge: `${c.items?.length ?? 0} itens`,
-      })),
-    [checklists]
-  );
-
   const handleSaveReview = async (e: React.FormEvent) => {
     e.preventDefault();
     setSavingReview(true);
@@ -169,37 +145,6 @@ function ScreenWorkspaceInner() {
       );
     } finally {
       setSavingReview(false);
-    }
-  };
-
-  const handleLaunchChecklist = async () => {
-    const template = checklists.find((c) => c.id === selectedChecklistId);
-    if (!template) {
-      notify("Selecione um checklist para vincular.", "error");
-      return;
-    }
-    setLaunchingChecklist(true);
-    try {
-      await launchChecklistToScreens({
-        checklist: template,
-        screens: [
-          {
-            screen_key: screenKey,
-            screen_name: screenMeta.label,
-            module_name: screenMeta.moduleName,
-          },
-        ],
-        developer_id: developerId || null,
-      });
-      await refreshAll();
-      notify(`Checklist "${template.title}" vinculado à tela!`);
-    } catch (err) {
-      notify(
-        err instanceof Error ? err.message : "Erro ao vincular checklist.",
-        "error"
-      );
-    } finally {
-      setLaunchingChecklist(false);
     }
   };
 
@@ -407,70 +352,14 @@ function ScreenWorkspaceInner() {
         </div>
       </form>
 
-      {/* Checklists Vinculados à Tela */}
-      <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
-              <ClipboardPlus className="h-5 w-5" />
-            </div>
-            <div>
-              <h3 className="text-base font-bold text-[var(--gmax-text)]">
-                Checklists Vinculados ({screenRuns.length})
-              </h3>
-              <p className="text-xs text-[var(--gmax-text-muted)]">
-                Vincule e execute checklists de QA diretamente nesta tela.
-              </p>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2.5">
-            <CustomSelect
-              value={selectedChecklistId}
-              onChange={setSelectedChecklistId}
-              options={checklistSelectOptions}
-              placeholder={
-                checklists.length === 0
-                  ? "Nenhum modelo cadastrado"
-                  : "Selecionar modelo..."
-              }
-              disabled={checklists.length === 0}
-              className="w-72"
-            />
-            <motion.button
-              whileTap={{ scale: 0.96 }}
-              type="button"
-              disabled={launchingChecklist || !selectedChecklistId}
-              onClick={handleLaunchChecklist}
-              className="inline-flex min-h-[42px] items-center gap-2 rounded-xl bg-[var(--gmax-blue)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--gmax-blue-hover)] disabled:opacity-50"
-            >
-              <Plus className="h-4 w-4" />
-              <span>
-                {launchingChecklist ? "Vinculando..." : "Vincular Checklist"}
-              </span>
-            </motion.button>
-            <Link
-              href="/checklists"
-              className="inline-flex min-h-[42px] items-center rounded-xl border px-4 py-2 text-sm font-semibold text-[var(--gmax-text)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
-            >
-              Novo Modelo
-            </Link>
-          </div>
-        </div>
-
-        {screenRuns.length === 0 ? (
-          <div className="rounded-2xl border border-dashed bg-[var(--gmax-surface)]/60 p-10 text-center text-sm text-[var(--gmax-text-muted)]">
-            Nenhum checklist vinculado a esta tela ainda. Selecione um modelo acima e clique em{" "}
-            <strong>Vincular Checklist</strong>.
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {screenRuns.map((run) => (
-              <ScreenChecklistRunCard key={run.id} run={run} />
-            ))}
-          </div>
-        )}
-      </section>
+      {/* Checklists executados na Tela */}
+      {screenRuns.length > 0 && (
+        <section className="space-y-4">
+          {screenRuns.map((run) => (
+            <ScreenChecklistRunCard key={run.id} run={run} />
+          ))}
+        </section>
+      )}
 
       {/* Anexos com Ctrl+V */}
       <MediaAttachmentsPanel screenKey={screenKey} runs={screenRuns} />

@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useMemo, useState } from "react";
-import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   CheckSquare,
+  ClipboardCheck,
   ClipboardList,
   Edit3,
   Plus,
@@ -17,13 +17,14 @@ import {
 } from "lucide-react";
 import { useQa } from "@/context/QaContext";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
+import { ScreenChecklistRunCard } from "@/components/qa/ScreenChecklistRunCard";
 import {
   deleteChecklistTemplate,
   launchChecklistToScreens,
   saveChecklistTemplate,
 } from "@/lib/qa-api";
 import type { QaChecklist } from "@/lib/types";
-import { cn, formatShortDateBr } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 
 interface DraftItem {
   key: string;
@@ -70,6 +71,18 @@ export default function ChecklistsPage() {
   const [moduleFilter, setModuleFilter] = useState("all");
   const [selectedScreenKeys, setSelectedScreenKeys] = useState<string[]>([]);
   const [launching, setLaunching] = useState(false);
+  const [linkedSearch, setLinkedSearch] = useState("");
+
+  const filteredRuns = useMemo(() => {
+    const q = linkedSearch.trim().toLowerCase();
+    if (!q) return runs;
+    return runs.filter(
+      (r) =>
+        r.title.toLowerCase().includes(q) ||
+        r.screen_name.toLowerCase().includes(q) ||
+        r.module_name.toLowerCase().includes(q)
+    );
+  }, [runs, linkedSearch]);
 
   const moduleOptions = useMemo(() => {
     const set = new Set<string>();
@@ -671,68 +684,50 @@ export default function ChecklistsPage() {
         </div>
       </section>
 
-      {/* Checklists lançados */}
-      <section className="rounded-2xl border bg-[var(--gmax-surface)] p-6 shadow-xs">
-        <h2 className="mb-4 text-base font-bold text-[var(--gmax-text)]">
-          Checklists Lançados nas Telas ({runs.length})
-        </h2>
-        {runs.length === 0 ? (
-          <p className="text-sm text-[var(--gmax-text-muted)]">
-            Nenhum checklist foi lançado nas telas ainda.
-          </p>
-        ) : (
-          <div className="space-y-2.5">
-            {runs.map((r) => {
-              const statusInfo =
-                r.status === "concluido"
-                  ? {
-                      label: "Concluído",
-                      cls: "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300",
-                    }
-                  : r.status === "reprovado"
-                  ? {
-                      label: "Com reprovação",
-                      cls: "border-rose-200 bg-rose-50 text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300",
-                    }
-                  : {
-                      label: "Em andamento",
-                      cls: "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300",
-                    };
+      {/* Checklists vinculados */}
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
+              <ClipboardCheck className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-[var(--gmax-text)]">
+                Checklists Vinculados ({runs.length})
+              </h2>
+              <p className="text-xs text-[var(--gmax-text-muted)]">
+                Acompanhe e execute os checklists vinculados às telas do ERP.
+              </p>
+            </div>
+          </div>
 
-              return (
-                <Link
-                  key={r.id}
-                  href={`/tela?key=${encodeURIComponent(r.screen_key)}`}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-[var(--gmax-bg)]/50 px-4 py-3 text-sm transition-colors hover:border-[var(--gmax-blue)]"
-                >
-                  <div>
-                    <span className="font-bold text-[var(--gmax-text)]">
-                      {r.title}
-                    </span>
-                    <span className="mx-2 text-[var(--gmax-text-muted)]">
-                      →
-                    </span>
-                    <span className="font-semibold text-[var(--gmax-blue)]">
-                      {r.screen_name}
-                    </span>
-                    <span className="ml-2 text-xs text-[var(--gmax-text-muted)]">
-                      ({r.module_name})
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-3 text-xs text-[var(--gmax-text-muted)]">
-                    <span>{formatShortDateBr(r.launched_at)}</span>
-                    <span
-                      className={cn(
-                        "rounded-full border px-2.5 py-0.5 font-semibold",
-                        statusInfo.cls
-                      )}
-                    >
-                      {statusInfo.label}
-                    </span>
-                  </div>
-                </Link>
-              );
-            })}
+          {runs.length > 0 && (
+            <div className="relative w-full sm:w-72">
+              <Search className="pointer-events-none absolute left-3 top-3 h-4 w-4 text-[var(--gmax-text-muted)]" />
+              <input
+                type="text"
+                value={linkedSearch}
+                onChange={(e) => setLinkedSearch(e.target.value)}
+                placeholder="Filtrar por título, tela ou módulo..."
+                className="min-h-[40px] w-full rounded-xl border bg-[var(--gmax-bg)] py-2 pr-3 pl-9 text-sm text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:border-[var(--gmax-blue)] focus:outline-none"
+              />
+            </div>
+          )}
+        </div>
+
+        {runs.length === 0 ? (
+          <div className="rounded-2xl border border-dashed bg-[var(--gmax-surface)]/60 p-8 text-center text-sm text-[var(--gmax-text-muted)]">
+            Nenhum checklist foi vinculado às telas ainda. Use o lançador acima para vincular um modelo.
+          </div>
+        ) : filteredRuns.length === 0 ? (
+          <div className="rounded-2xl border border-dashed bg-[var(--gmax-surface)]/60 p-8 text-center text-sm text-[var(--gmax-text-muted)]">
+            Nenhum checklist vinculado corresponde ao filtro informado.
+          </div>
+        ) : (
+          <div className="space-y-4">
+            {filteredRuns.map((run) => (
+              <ScreenChecklistRunCard key={run.id} run={run} showScreenBadge />
+            ))}
           </div>
         )}
       </section>

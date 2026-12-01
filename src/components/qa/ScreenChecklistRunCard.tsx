@@ -1,11 +1,13 @@
 "use client";
 
 import React, { useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { motion } from "framer-motion";
 import {
   Check,
   ChevronDown,
   ClipboardCheck,
+  Layers,
   Save,
   Trash2,
 } from "lucide-react";
@@ -19,7 +21,13 @@ import {
 import type { QaChecklistRun, QaRunItemStatus, QaRunStatus } from "@/lib/types";
 import { cn, formatShortDateBr } from "@/lib/utils";
 
-export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
+export function ScreenChecklistRunCard({
+  run,
+  showScreenBadge = false,
+}: {
+  run: QaChecklistRun;
+  showScreenBadge?: boolean;
+}) {
   const { developers, refreshAll, notify } = useQa();
   const [expanded, setExpanded] = useState(true);
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -189,6 +197,18 @@ export function ScreenChecklistRunCard({ run }: { run: QaChecklistRun }) {
               >
                 {statusBadge.label}
               </span>
+              {showScreenBadge && (
+                <Link
+                  href={`/tela?key=${encodeURIComponent(run.screen_key)}`}
+                  onClick={(e) => e.stopPropagation()}
+                  className="inline-flex items-center gap-1 rounded-full border border-[var(--gmax-blue)]/30 bg-[var(--gmax-blue-soft)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gmax-blue)] transition-colors hover:bg-[var(--gmax-blue)] hover:text-white"
+                >
+                  <Layers className="h-3 w-3" />
+                  <span>
+                    {run.screen_name} ({run.module_name})
+                  </span>
+                </Link>
+              )}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-2 text-xs text-[var(--gmax-text-muted)]">
               <span>Lançado em {formatShortDateBr(run.launched_at)}</span>
