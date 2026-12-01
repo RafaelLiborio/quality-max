@@ -24,7 +24,7 @@ import { ErpSidebar } from "./ErpSidebar";
 import { ReportCornerPanel } from "./ReportCornerPanel";
 import { QualityMaxWordmark } from "@/components/brand/QualityMaxLogo";
 import { ErpIcon } from "@/components/ui/ErpIcon";
-import { useQa } from "@/context/QaContext";
+import { useQa, useToasts } from "@/context/QaContext";
 import { cn } from "@/lib/utils";
 
 const TOP_NAV_LINKS = [
@@ -34,6 +34,45 @@ const TOP_NAV_LINKS = [
   { href: "/desenvolvedores", label: "Desenvolvedores", icon: Users },
   { href: "/modulos", label: "Telas & Módulos", icon: Layers },
 ];
+
+function ToastViewport() {
+  const { toasts, dismissToast } = useToasts();
+  return (
+    <div className="no-print fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 flex-col gap-2">
+      <AnimatePresence>
+        {toasts.map((t) => (
+          <motion.div
+            key={t.id}
+            initial={{ opacity: 0, y: 14, scale: 0.95 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.95 }}
+            transition={{ type: "spring", stiffness: 420, damping: 28 }}
+            className={cn(
+              "flex items-center gap-3 rounded-xl border px-4.5 py-3 text-sm font-semibold shadow-xl",
+              t.type === "error"
+                ? "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200"
+                : "border-emerald-200 bg-[var(--gmax-surface)] text-[var(--gmax-text)] dark:border-emerald-800"
+            )}
+          >
+            {t.type === "error" ? (
+              <AlertCircle className="h-4.5 w-4.5 text-rose-500" />
+            ) : (
+              <CheckCircle2 className="h-4.5 w-4.5 text-emerald-500" />
+            )}
+            <span>{t.title}</span>
+            <button
+              type="button"
+              onClick={() => dismissToast(t.id)}
+              className="ml-1 text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </motion.div>
+        ))}
+      </AnimatePresence>
+    </div>
+  );
+}
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -47,8 +86,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     refreshAll,
     loading,
     error,
-    toasts,
-    dismissToast,
   } = useQa();
 
   const [cmdOpen, setCmdOpen] = useState(false);
@@ -68,6 +105,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   const cmdResults = useMemo(() => {
+    if (!cmdOpen) return [];
     const q = cmdQuery.trim().toLowerCase();
     if (!q) return allScreens.slice(0, 12);
     return allScreens
@@ -78,7 +116,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           s.moduleName.toLowerCase().includes(q)
       )
       .slice(0, 18);
-  }, [cmdQuery, allScreens]);
+  }, [cmdOpen, cmdQuery, allScreens]);
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -141,61 +179,56 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
 
           <div className="flex shrink-0 items-center gap-1.5">
-            <motion.button
-              whileTap={{ scale: 0.97 }}
+            <button
               type="button"
               onClick={() => setCmdOpen(true)}
               title="Buscar tela (Ctrl+K)"
-              className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border bg-[var(--gmax-bg)] px-3 text-[13px] text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-text)]"
+              className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border bg-[var(--gmax-bg)] px-3 text-[13px] text-[var(--gmax-text-muted)] transition-all hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-text)] active:scale-97"
             >
               <Search className="h-4 w-4 shrink-0" />
               <span className="hidden xl:inline">Buscar tela...</span>
               <kbd className="hidden rounded border bg-[var(--gmax-surface)] px-1.5 py-0.5 text-[11px] font-semibold 2xl:inline">
                 Ctrl+K
               </kbd>
-            </motion.button>
+            </button>
 
-            <motion.button
-              whileTap={{ scale: 0.92 }}
+            <button
               type="button"
               onClick={refreshAll}
               title="Sincronizar com Supabase"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] transition-transform hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] active:scale-90"
             >
               <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
-            </motion.button>
+            </button>
 
-            <motion.button
-              whileTap={{ scale: 0.92 }}
+            <button
               type="button"
               onClick={toggleFullscreen}
               title="Alternar tela cheia"
-              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] sm:flex"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] transition-transform hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] active:scale-90 sm:flex"
             >
               <Maximize2 className="h-4 w-4" />
-            </motion.button>
+            </button>
 
-            <motion.button
-              whileTap={{ scale: 0.92 }}
+            <button
               type="button"
               onClick={toggleDarkMode}
               title={darkMode ? "Ativar tema claro" : "Ativar tema escuro"}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] transition-transform hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] active:scale-90"
             >
               {darkMode ? (
                 <Sun className="h-4 w-4 text-amber-400" />
               ) : (
                 <Moon className="h-4 w-4" />
               )}
-            </motion.button>
+            </button>
 
-            <motion.button
-              whileTap={{ scale: 0.96 }}
+            <button
               type="button"
               onClick={() => setReportOpen(!reportOpen)}
               title="Alternar painel de relatório"
               className={cn(
-                "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-[13px] font-semibold transition-colors",
+                "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-[13px] font-semibold transition-all active:scale-96",
                 reportOpen
                   ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
                   : "text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
@@ -203,7 +236,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             >
               <FileText className="h-4 w-4 shrink-0" />
               <span className="hidden sm:inline">Relatório</span>
-            </motion.button>
+            </button>
 
             <div className="ml-1 hidden shrink-0 items-center gap-2.5 border-l pl-3 2xl:flex">
               <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--gmax-blue-soft)] text-xs font-bold text-[var(--gmax-blue)]">
@@ -238,12 +271,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <main className="qa-scroll min-w-0 flex-1 overflow-y-auto p-5 sm:p-7">
+          <main className="qa-scroll min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
             <motion.div
               key={pathname}
-              initial={{ opacity: 0, y: 8 }}
+              initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.22, ease: [0.22, 1, 0.36, 1] }}
+              transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
+              className="h-full"
             >
               {children}
             </motion.div>
@@ -325,40 +359,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
       </AnimatePresence>
 
-      {/* Toasts */}
-      <div className="no-print fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 flex-col gap-2">
-        <AnimatePresence>
-          {toasts.map((t) => (
-            <motion.div
-              key={t.id}
-              initial={{ opacity: 0, y: 14, scale: 0.95 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: 8, scale: 0.95 }}
-              transition={{ type: "spring", stiffness: 420, damping: 28 }}
-              className={cn(
-                "flex items-center gap-3 rounded-xl border px-4.5 py-3 text-sm font-semibold shadow-xl",
-                t.type === "error"
-                  ? "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200"
-                  : "border-emerald-200 bg-[var(--gmax-surface)] text-[var(--gmax-text)] dark:border-emerald-800"
-              )}
-            >
-              {t.type === "error" ? (
-                <AlertCircle className="h-4.5 w-4.5 text-rose-500" />
-              ) : (
-                <CheckCircle2 className="h-4.5 w-4.5 text-emerald-500" />
-              )}
-              <span>{t.title}</span>
-              <button
-                type="button"
-                onClick={() => dismissToast(t.id)}
-                className="ml-1 text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </motion.div>
-          ))}
-        </AnimatePresence>
-      </div>
+      <ToastViewport />
     </div>
   );
 }

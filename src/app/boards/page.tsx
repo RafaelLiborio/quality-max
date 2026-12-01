@@ -33,16 +33,29 @@ import {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
+// Cache em memória (stale-while-revalidate) para abertura instantânea ao navegar para /boards
+let boardMemoryCache: {
+  columns: QaBoardColumn[];
+  lanes: QaBoardLane[];
+  cards: QaBoardCard[];
+} | null = null;
+
 function BoardsWorkspaceInner() {
   const searchParams = useSearchParams();
   const initialScreenParam = searchParams.get("screen") ?? "";
 
   const { developers, allScreens, notify } = useQa();
 
-  const [loading, setLoading] = useState(true);
-  const [columns, setColumns] = useState<QaBoardColumn[]>([]);
-  const [lanes, setLanes] = useState<QaBoardLane[]>([]);
-  const [cards, setCards] = useState<QaBoardCard[]>([]);
+  const [loading, setLoading] = useState(!boardMemoryCache);
+  const [columns, setColumns] = useState<QaBoardColumn[]>(
+    boardMemoryCache?.columns ?? []
+  );
+  const [lanes, setLanes] = useState<QaBoardLane[]>(
+    boardMemoryCache?.lanes ?? []
+  );
+  const [cards, setCards] = useState<QaBoardCard[]>(
+    boardMemoryCache?.cards ?? []
+  );
 
   const [viewMode, setViewMode] = useState<"kanban" | "history">("kanban");
   const [collapsedLanes, setCollapsedLanes] = useState<Record<string, boolean>>(
@@ -64,8 +77,8 @@ function BoardsWorkspaceInner() {
     laneId: string;
   } | null>(null);
 
-  // Drawers
-  const [cardDrawerOpen, setCardDrawerOpen] = useState(false);
+  // Modais / Drawers
+  const [cardModalOpen, setCardModalOpen] = useState(false);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [defaultColForNew, setDefaultColForNew] = useState("");
   const [defaultLaneForNew, setDefaultLaneForNew] = useState("");
@@ -77,25 +90,29 @@ function BoardsWorkspaceInner() {
     }
   }, [initialScreenParam]);
 
-  const loadBoard = useCallback(async () => {
-    try {
-      setLoading(true);
-      const data = await fetchBoardData();
-      setColumns(data.columns);
-      setLanes(data.lanes);
-      setCards(data.cards);
-    } catch (err) {
-      notify(
-        err instanceof Error ? err.message : "Erro ao carregar boards.",
-        "error"
-      );
-    } finally {
-      setLoading(false);
-    }
-  }, [notify]);
+  const loadBoard = useCallback(
+    async (silent = false) => {
+      try {
+        if (!silent) setLoading(true);
+        const data = await fetchBoardData();
+        boardMemoryCache = data;
+        setColumns(data.columns);
+        setLanes(data.lanes);
+        setCards(data.cards);
+      } catch (err) {
+        notify(
+          err instanceof Error ? err.message : "Erro ao carregar boards.",
+          "error"
+        );
+      } finally {
+        setLoading(false);
+      }
+    },
+    [notify]
+  );
 
   useEffect(() => {
-    void loadBoard();
+    void loadBoard(Boolean(boardMemoryCache));
   }, [loadBoard]);
 
   const devMap = useMemo(() => {
@@ -235,38 +252,43 @@ function BoardsWorkspaceInner() {
     setPriorityFilter("all");
   };
 
-  const openNewCard = (colId?: string, laneId?: string) => {
-    setEditingCardId(null);
-    setDefaultColForNew(colId || columns[0]?.id || "");
-    setDefaultLaneForNew(laneId || firstLaneId);
-    setCardDrawerOpen(true);
-  };
+  const openNewCard = useCallback(
+    (colId?: string, laneId?: string) => {
+      setEditingCardId(null);
+      setDefaultColForNew(colId || columns[0]?.id || "");
+      setDefaultLaneForNew(laneId || firstLaneId);
+      setCardModalOpen(true);
+    },
+    [columns, firstLaneId]
+  );
 
-  const openExistingCard = (card: QaBoardCard) => {
-    setEditingCardId(card.id);
-    setDefaultColForNew(card.column_id);
-    setDefaultLaneForNew(card.lane_id ?? firstLaneId);
-    setCardDrawerOpen(true);
-  };
+  const openExistingCard = useCallback(
+    (card: QaBoardCard) => {
+      setEditingCardId(card.id);
+      setDefaultColForNew(card.column_id);
+      setDefaultLaneForNew(card.lane_id ?? firstLaneId);
+      setCardModalOpen(true);
+    },
+    [firstLaneId]
+  );
 
   const toggleLaneCollapse = (laneId: string) => {
     setCollapsedLanes((prev) => ({ ...prev, [laneId]: !prev[laneId] }));
   };
 
-  // Drag & Drop 2D handlers
-  const handleDragStart = (
-    e: React.DragEvent<HTMLDivElement>,
-    cardId: string
-  ) => {
-    setDragCardId(cardId);
-    e.dataTransfer.setData("text/plain", cardId);
-    e.dataTransfer.effectAllowed = "move";
-  };
+  const handleDragStart = useCallback(
+    (e: React.DragEvent<HTMLDivElement>, cardId: string) => {
+      setDragCardId(cardId);
+      e.dataTransfer.setData("text/plain", cardId);
+      e.dataTransfer.effectAllowed = "move";
+    },
+    []
+  );
 
-  const handleDragEnd = () => {
+  const handleDragEnd = useCallback(() => {
     setDragCardId(null);
     setDragOverCell(null);
-  };
+  }, []);
 
   const handleDropOnCell = async (
     e: React.DragEvent<HTMLDivElement>,
@@ -306,19 +328,45 @@ function BoardsWorkspaceInner() {
       .sort((a, b) => a.position - b.position);
     const nextCellIds = [movingCard.id, ...targetCellCards.map((c) => c.id)];
 
-    // Atualização otimista imediata 2D
-    setCards((prev) =>
-      prev.map((c) =>
-        c.id === movingCard.id
-          ? {
-              ...c,
-              column_id: targetColumnId,
-              lane_id: targetLaneId,
-              position: 1,
-            }
-          : c
-      )
+    const colChanged = movingCard.column_id !== targetColumnId;
+    const laneChanged = currentLaneId !== targetLaneId;
+    const summaryParts: string[] = [];
+    if (colChanged) {
+      summaryParts.push(`Coluna: "${fromCol?.title ?? ""}" → "${toCol.title}"`);
+    }
+    if (laneChanged) {
+      summaryParts.push(`Status: "${fromLane?.title ?? ""}" → "${toLane.title}"`);
+    }
+
+    const optimisticHistoryEntry = {
+      id: `opt-${Date.now()}`,
+      card_id: movingCard.id,
+      action: "movido",
+      summary: summaryParts.join(" • "),
+      from_column_title: colChanged ? fromCol?.title ?? null : null,
+      to_column_title: colChanged ? toCol.title : null,
+      from_lane_title: laneChanged ? fromLane?.title ?? null : null,
+      to_lane_title: laneChanged ? toLane.title : null,
+      developer_id: movingCard.developer_id,
+      changed_by: "QA",
+      created_at: new Date().toISOString(),
+    };
+
+    const nextCards = cards.map((c) =>
+      c.id === movingCard.id
+        ? {
+            ...c,
+            column_id: targetColumnId,
+            lane_id: targetLaneId,
+            position: 1,
+            history: [optimisticHistoryEntry, ...(c.history ?? [])],
+          }
+        : c
     );
+    setCards(nextCards);
+    if (boardMemoryCache) {
+      boardMemoryCache = { ...boardMemoryCache, cards: nextCards };
+    }
 
     try {
       await moveBoardCard({
@@ -331,10 +379,9 @@ function BoardsWorkspaceInner() {
         toLaneTitle: toLane.title,
         targetCellCardIds: nextCellIds,
       });
-      await loadBoard();
       notify(`#${movingCard.code} → ${toCol.title} (${toLane.title})`);
     } catch (err) {
-      await loadBoard();
+      await loadBoard(true);
       notify(
         err instanceof Error ? err.message : "Erro ao mover card.",
         "error"
@@ -342,10 +389,18 @@ function BoardsWorkspaceInner() {
     }
   };
 
+  // Grid fluido: adapta as colunas ao espaço disponível sem cortar na direita (scroll só em telas muito estreitas)
+  const gridTemplateStyle = useMemo(
+    () => ({
+      gridTemplateColumns: `repeat(${Math.max(columns.length, 1)}, minmax(205px, 1fr))`,
+    }),
+    [columns.length]
+  );
+
   return (
-    <div className="flex h-full flex-col gap-5">
+    <div className="flex h-full flex-col gap-4 pb-14">
       {/* Cabeçalho estilo Azure DevOps */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-[var(--gmax-surface)] p-4 shadow-xs sm:p-5">
         <div className="flex items-center gap-3.5">
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
             <Kanban className="h-5.5 w-5.5" />
@@ -411,25 +466,23 @@ function BoardsWorkspaceInner() {
             </button>
           </div>
 
-          <motion.button
-            whileTap={{ scale: 0.96 }}
+          <button
             type="button"
             onClick={() => setColumnsDrawerOpen(true)}
-            className="inline-flex h-10 items-center gap-2 rounded-xl border bg-[var(--gmax-surface)] px-3.5 text-sm font-semibold text-[var(--gmax-text)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+            className="inline-flex h-10 items-center gap-2 rounded-xl border bg-[var(--gmax-surface)] px-3.5 text-sm font-semibold text-[var(--gmax-text)] transition-transform hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)] active:scale-97"
           >
             <Columns3 className="h-4 w-4" />
             <span>Configurar Board</span>
-          </motion.button>
+          </button>
 
-          <motion.button
-            whileTap={{ scale: 0.96 }}
+          <button
             type="button"
             onClick={() => openNewCard()}
-            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--gmax-blue)] px-4 text-sm font-semibold text-white shadow-sm hover:bg-[var(--gmax-blue-hover)]"
+            className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--gmax-blue)] px-4 text-sm font-semibold text-white shadow-sm transition-transform hover:bg-[var(--gmax-blue-hover)] active:scale-97"
           >
             <Plus className="h-4.5 w-4.5" />
             <span>Novo Bug / Card</span>
-          </motion.button>
+          </button>
         </div>
       </div>
 
@@ -506,7 +559,7 @@ function BoardsWorkspaceInner() {
           )}
           <button
             type="button"
-            onClick={() => void loadBoard()}
+            onClick={() => void loadBoard(false)}
             title="Atualizar board"
             className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
           >
@@ -515,15 +568,15 @@ function BoardsWorkspaceInner() {
         </div>
       </div>
 
-      {/* Área Principal: Matriz Kanban 2D (Colunas × Linhas de Status) ou Histórico */}
+      {/* Área Principal: Matriz Kanban 2D fluida ou Histórico */}
       <AnimatePresence mode="wait">
         {viewMode === "history" ? (
           <motion.div
             key="history-view"
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.18 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.16 }}
           >
             <BoardHistoryView
               cards={filteredCards}
@@ -533,15 +586,18 @@ function BoardsWorkspaceInner() {
         ) : (
           <motion.div
             key="kanban-matrix"
-            initial={{ opacity: 0, y: 8 }}
+            initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -8 }}
-            transition={{ duration: 0.18 }}
+            exit={{ opacity: 0, y: -6 }}
+            transition={{ duration: 0.16 }}
             className="qa-scroll flex-1 overflow-auto rounded-2xl border bg-[var(--gmax-surface-muted)]/40"
           >
-            <div className="min-w-max">
-              {/* Cabeçalho fixo das Colunas */}
-              <div className="sticky top-0 z-20 flex gap-3 border-b bg-[var(--gmax-surface)]/95 px-4 py-3 backdrop-blur-xs">
+            <div className="min-w-full w-fit">
+              {/* Cabeçalho fixo das Colunas em Grid fluido */}
+              <div
+                style={gridTemplateStyle}
+                className="sticky top-0 z-20 grid gap-3 border-b bg-[var(--gmax-surface)] px-4 py-3"
+              >
                 {columns.map((col) => {
                   const colCardsCount = filteredCards.filter(
                     (c) => c.column_id === col.id
@@ -553,20 +609,20 @@ function BoardsWorkspaceInner() {
                   return (
                     <div
                       key={col.id}
-                      className="w-[295px] shrink-0 rounded-xl border bg-[var(--gmax-bg)]/70 px-3.5 py-2.5"
+                      className="min-w-0 rounded-xl border bg-[var(--gmax-bg)]/70 px-3 py-2.5"
                     >
                       <div
                         className="mb-2 h-1 w-full rounded-full"
                         style={{ backgroundColor: col.color }}
                       />
                       <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-2">
-                          <h3 className="truncate text-sm font-bold text-[var(--gmax-text)]">
+                        <div className="flex min-w-0 items-center gap-1.5">
+                          <h3 className="truncate text-[13.5px] font-bold text-[var(--gmax-text)]">
                             {col.title}
                           </h3>
                           <span
                             className={cn(
-                              "rounded-full px-2 py-0.5 text-xs font-bold",
+                              "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold",
                               wipExceeded
                                 ? "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
                                 : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)]"
@@ -577,7 +633,7 @@ function BoardsWorkspaceInner() {
                           </span>
                           {wipExceeded && (
                             <span title="Limite WIP excedido">
-                              <AlertTriangle className="h-4 w-4 text-rose-500" />
+                              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-500" />
                             </span>
                           )}
                         </div>
@@ -585,7 +641,7 @@ function BoardsWorkspaceInner() {
                           type="button"
                           onClick={() => openNewCard(col.id, firstLaneId)}
                           title={`Adicionar card em ${col.title}`}
-                          className="rounded-lg p-1 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface)] hover:text-[var(--gmax-blue)]"
+                          className="shrink-0 rounded-lg p-1 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface)] hover:text-[var(--gmax-blue)]"
                         >
                           <Plus className="h-4 w-4" />
                         </button>
@@ -605,24 +661,19 @@ function BoardsWorkspaceInner() {
 
                   return (
                     <div key={lane.id} className="bg-[var(--gmax-bg)]/30">
-                      {/* Barra da Linha de Status */}
-                      <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+                      {/* Barra da Linha de Status com ação à esquerda para nunca cortar */}
+                      <div className="flex items-center gap-3 px-4 py-2.5">
                         <button
                           type="button"
                           onClick={() => toggleLaneCollapse(lane.id)}
                           className="flex items-center gap-2.5 text-left"
                         >
-                          <motion.span
-                            animate={{ rotate: isCollapsed ? -90 : 0 }}
-                            transition={{
-                              type: "spring",
-                              stiffness: 380,
-                              damping: 28,
-                            }}
-                            className="text-[var(--gmax-text-muted)]"
-                          >
-                            <ChevronDown className="h-4.5 w-4.5" />
-                          </motion.span>
+                          <ChevronDown
+                            className={cn(
+                              "h-4.5 w-4.5 text-[var(--gmax-text-muted)] transition-transform duration-200",
+                              isCollapsed && "-rotate-90"
+                            )}
+                          />
                           <span
                             className="h-3.5 w-3.5 rounded-full ring-2 ring-white dark:ring-[#1b1e27]"
                             style={{ backgroundColor: lane.color }}
@@ -641,16 +692,19 @@ function BoardsWorkspaceInner() {
                         <button
                           type="button"
                           onClick={() => openNewCard(columns[0]?.id, lane.id)}
-                          className="inline-flex items-center gap-1 rounded-lg border bg-[var(--gmax-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+                          className="inline-flex items-center gap-1 rounded-lg border bg-[var(--gmax-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
                         >
                           <Plus className="h-3.5 w-3.5" />
-                          <span>Novo em {lane.title}</span>
+                          <span>Novo</span>
                         </button>
                       </div>
 
-                      {/* Grade de Células (Colunas × esta Linha) */}
+                      {/* Grade de Células (Colunas × esta Linha) em Grid fluido */}
                       <AnimatedCollapse open={!isCollapsed}>
-                        <div className="flex gap-3 px-4 pb-4">
+                        <div
+                          style={gridTemplateStyle}
+                          className="grid gap-3 px-4 pb-4"
+                        >
                           {columns.map((col) => {
                             const cellCards = laneCards
                               .filter((c) => c.column_id === col.id)
@@ -660,7 +714,7 @@ function BoardsWorkspaceInner() {
                               dragOverCell?.laneId === lane.id;
 
                             return (
-                              <motion.div
+                              <div
                                 key={`${lane.id}-${col.id}`}
                                 onDragOver={(e) => {
                                   e.preventDefault();
@@ -686,44 +740,34 @@ function BoardsWorkspaceInner() {
                                 onDrop={(e) =>
                                   void handleDropOnCell(e, col.id, lane.id)
                                 }
-                                animate={{
-                                  scale: isDropTarget ? 1.01 : 1,
-                                }}
-                                transition={{
-                                  type: "spring",
-                                  stiffness: 400,
-                                  damping: 30,
-                                }}
                                 className={cn(
-                                  "group/cell flex min-h-[150px] w-[295px] shrink-0 flex-col gap-2.5 rounded-xl border bg-[var(--gmax-surface)]/75 p-2.5 transition-colors",
+                                  "group/cell flex min-h-[132px] min-w-0 flex-col gap-2.5 rounded-xl border bg-[var(--gmax-surface)]/75 p-2.5 transition-all duration-150",
                                   isDropTarget &&
-                                    "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)]/55 ring-2 ring-[var(--gmax-blue)]/25"
+                                    "scale-[1.01] border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)]/55 ring-2 ring-[var(--gmax-blue)]/25"
                                 )}
                               >
-                                <AnimatePresence initial={false}>
-                                  {cellCards.map((card) => (
-                                    <BoardCardItem
-                                      key={card.id}
-                                      card={card}
-                                      developer={
-                                        card.developer_id
-                                          ? devMap.get(card.developer_id)
-                                          : null
-                                      }
-                                      isDragging={dragCardId === card.id}
-                                      onDragStart={handleDragStart}
-                                      onDragEnd={handleDragEnd}
-                                      onClick={() => openExistingCard(card)}
-                                    />
-                                  ))}
-                                </AnimatePresence>
+                                {cellCards.map((card) => (
+                                  <BoardCardItem
+                                    key={card.id}
+                                    card={card}
+                                    developer={
+                                      card.developer_id
+                                        ? devMap.get(card.developer_id)
+                                        : null
+                                    }
+                                    isDragging={dragCardId === card.id}
+                                    onDragStart={handleDragStart}
+                                    onDragEnd={handleDragEnd}
+                                    onClick={() => openExistingCard(card)}
+                                  />
+                                ))}
 
                                 {cellCards.length === 0 ? (
                                   <button
                                     type="button"
                                     onClick={() => openNewCard(col.id, lane.id)}
                                     className={cn(
-                                      "flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed py-5 text-center text-xs transition-all",
+                                      "flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed py-4 text-center text-xs transition-all",
                                       isDropTarget
                                         ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
                                         : "border-transparent text-[var(--gmax-text-muted)]/60 opacity-0 group-hover/cell:border-[var(--gmax-border)] group-hover/cell:opacity-100 hover:text-[var(--gmax-blue)]"
@@ -746,7 +790,7 @@ function BoardsWorkspaceInner() {
                                     <span>Adicionar</span>
                                   </button>
                                 )}
-                              </motion.div>
+                              </div>
                             );
                           })}
                         </div>
@@ -760,17 +804,17 @@ function BoardsWorkspaceInner() {
         )}
       </AnimatePresence>
 
-      {/* Drawer Criar / Editar Card + Ctrl+V + Histórico */}
+      {/* Modal Criar / Editar Card (2 colunas) + Ctrl+V + Histórico */}
       <BoardCardDrawer
-        open={cardDrawerOpen}
+        open={cardModalOpen}
         card={editingCard}
         columns={columns}
         lanes={lanes}
         defaultColumnId={defaultColForNew}
         defaultLaneId={defaultLaneForNew}
         defaultScreenKey={screenFilter}
-        onClose={() => setCardDrawerOpen(false)}
-        onSaved={loadBoard}
+        onClose={() => setCardModalOpen(false)}
+        onSaved={() => loadBoard(true)}
       />
 
       {/* Drawer Configuração das Colunas & Linhas de Status */}
@@ -780,7 +824,7 @@ function BoardsWorkspaceInner() {
         lanes={lanes}
         cards={cards}
         onClose={() => setColumnsDrawerOpen(false)}
-        onUpdated={loadBoard}
+        onUpdated={() => loadBoard(true)}
       />
     </div>
   );

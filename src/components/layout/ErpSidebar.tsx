@@ -149,6 +149,14 @@ export function ErpSidebar() {
     (m) => m.id !== "inicio" && m.id !== "atalhos" && m.id !== "dashboards" && m.id !== "cadastros"
   );
 
+  const moduleKeysMap = useMemo(() => {
+    const map = new Map<string, string[]>();
+    for (const m of railModules) {
+      map.set(m.id, collectScreenKeysInModule(m));
+    }
+    return map;
+  }, [railModules]);
+
   const getStatusDot = (screenKey: string) => {
     const rev = reviewsByKey.get(screenKey);
     if (!rev) return null;
@@ -186,12 +194,10 @@ export function ErpSidebar() {
     const rev = reviewsByKey.get(screenKey);
 
     return (
-      <motion.div
-        whileHover={{ x: 2 }}
-        transition={{ duration: 0.12 }}
+      <div
         key={`${screenKey}-${label}`}
         className={cn(
-          "group relative flex items-center gap-2 rounded-xl px-3 py-2.5 text-[14px] font-medium transition-colors",
+          "group relative flex items-center gap-2 rounded-xl px-3 py-2.5 text-[14px] font-medium transition-all duration-150 hover:translate-x-0.5",
           isActive
             ? "bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
             : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
@@ -256,7 +262,7 @@ export function ErpSidebar() {
             />
           </button>
         </div>
-      </motion.div>
+      </div>
     );
   };
 
@@ -491,15 +497,14 @@ export function ErpSidebar() {
                       {railModules.filter(
                         (m) => m.id === "dashboards" || m.id === "cadastros"
                       ).map((mod) => {
-                        const keys = collectScreenKeysInModule(mod);
+                        const keys = moduleKeysMap.get(mod.id) ?? [];
                         const done = getReviewedCount(keys);
                         return (
-                          <motion.button
-                            whileHover={{ x: 2 }}
+                          <button
                             key={mod.id}
                             type="button"
                             onClick={() => handleSelectRail(mod)}
-                            className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[14px] font-medium text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                            className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[14px] font-medium text-[var(--gmax-text)] transition-transform duration-150 hover:translate-x-0.5 hover:bg-[var(--gmax-surface-muted)]"
                           >
                             <span className="flex items-center gap-2.5">
                               <ErpIcon
@@ -514,7 +519,7 @@ export function ErpSidebar() {
                               </span>
                               <ChevronRight className="h-4 w-4" />
                             </span>
-                          </motion.button>
+                          </button>
                         );
                       })}
 
@@ -523,15 +528,14 @@ export function ErpSidebar() {
                       </div>
 
                       {moduleRailItems.map((mod) => {
-                        const keys = collectScreenKeysInModule(mod);
+                        const keys = moduleKeysMap.get(mod.id) ?? [];
                         const done = getReviewedCount(keys);
                         return (
-                          <motion.button
-                            whileHover={{ x: 2 }}
+                          <button
                             key={mod.id}
                             type="button"
                             onClick={() => handleSelectRail(mod)}
-                            className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[14px] font-medium text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                            className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[14px] font-medium text-[var(--gmax-text)] transition-transform duration-150 hover:translate-x-0.5 hover:bg-[var(--gmax-surface-muted)]"
                           >
                             <span className="flex items-center gap-2.5">
                               <ErpIcon
@@ -548,7 +552,7 @@ export function ErpSidebar() {
                               )}
                               <ChevronRight className="h-4 w-4" />
                             </span>
-                          </motion.button>
+                          </button>
                         );
                       })}
                     </div>
@@ -621,11 +625,10 @@ export function ErpSidebar() {
                                 const groupKeys = collectScreenKeysInNode(node);
                                 const done = getReviewedCount(groupKeys);
                                 return (
-                                  <motion.button
-                                    whileHover={{ x: 2 }}
+                                  <button
                                     type="button"
                                     onClick={() => openGroup(node)}
-                                    className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[14px] font-medium text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                                    className="flex w-full items-center justify-between rounded-xl px-3 py-2.5 text-[14px] font-medium text-[var(--gmax-text)] transition-transform duration-150 hover:translate-x-0.5 hover:bg-[var(--gmax-surface-muted)]"
                                   >
                                     <span className="flex min-w-0 items-center gap-2.5">
                                       <ErpIcon
@@ -642,7 +645,7 @@ export function ErpSidebar() {
                                       </span>
                                       <ChevronRight className="h-4 w-4" />
                                     </span>
-                                  </motion.button>
+                                  </button>
                                 );
                               })()
                             ) : (

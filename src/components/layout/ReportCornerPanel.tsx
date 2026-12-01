@@ -22,14 +22,13 @@ import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
 import { QA_STATUS_META, type QaScreenStatus } from "@/lib/types";
 import { cn, formatShortDateBr } from "@/lib/utils";
 
-export function ReportCornerPanel() {
+function ReportPanelBody() {
   const {
     allScreens,
     screenReviews,
     developers,
     runs,
     attachments,
-    reportOpen,
     setReportOpen,
     notify,
   } = useQa();
@@ -194,315 +193,319 @@ export function ReportCornerPanel() {
   };
 
   return (
+    <motion.aside
+      key="report-panel"
+      initial={{ width: 0, opacity: 0, x: 24 }}
+      animate={{ width: 392, opacity: 1, x: 0 }}
+      exit={{ width: 0, opacity: 0, x: 24 }}
+      transition={{ type: "spring", stiffness: 380, damping: 34 }}
+      className="print-only-panel flex h-full w-[392px] shrink-0 flex-col overflow-hidden border-l bg-[var(--gmax-surface)]"
+    >
+      {/* Cabeçalho do Relatório */}
+      <div className="flex items-center justify-between border-b px-4 py-3.5">
+        <div className="flex items-center gap-2.5">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
+            <FileText className="h-4.5 w-4.5" />
+          </div>
+          <div>
+            <h2 className="text-[15px] font-bold leading-tight text-[var(--gmax-text)]">
+              Relatório de Verificação
+            </h2>
+            <p className="text-xs text-[var(--gmax-text-muted)]">
+              Telas verificadas, alterações e Devs
+            </p>
+          </div>
+        </div>
+        <button
+          type="button"
+          onClick={() => setReportOpen(false)}
+          title="Fechar aba de relatório"
+          className="no-print rounded-lg p-1.5 text-[var(--gmax-text-muted)] transition-transform hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] active:scale-90"
+        >
+          <X className="h-4.5 w-4.5" />
+        </button>
+      </div>
+
+      {/* Mini Resumo + Barra de Progresso */}
+      <div className="border-b bg-[var(--gmax-bg)]/60 px-4 py-3.5">
+        <div className="mb-2 flex items-center justify-between text-[13px]">
+          <span className="font-medium text-[var(--gmax-text-muted)]">
+            Cobertura do ERP
+          </span>
+          <span className="font-bold text-[var(--gmax-text)]">
+            {stats.verifiedCount} / {totalErpScreens} ({stats.coveragePct}%)
+          </span>
+        </div>
+        <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--gmax-border)]">
+          <div
+            className="h-full rounded-full bg-[var(--gmax-blue)] transition-all duration-300"
+            style={{ width: `${stats.coveragePct}%` }}
+          />
+        </div>
+
+        <div className="mt-3 grid grid-cols-3 gap-2">
+          <div className="rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-center">
+            <div className="text-[11px] font-medium text-[var(--gmax-text-muted)]">
+              Aprovadas
+            </div>
+            <div className="text-base font-extrabold text-emerald-600 dark:text-emerald-400">
+              {stats.approvedCount}
+            </div>
+          </div>
+          <div className="rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-center">
+            <div className="text-[11px] font-medium text-[var(--gmax-text-muted)]">
+              Alterações
+            </div>
+            <div className="text-base font-extrabold text-amber-600 dark:text-amber-400">
+              {stats.changedCount}
+            </div>
+          </div>
+          <div className="rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-center">
+            <div className="text-[11px] font-medium text-[var(--gmax-text-muted)]">
+              Reprovadas
+            </div>
+            <div className="text-base font-extrabold text-rose-600 dark:text-rose-400">
+              {stats.rejectedCount}
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Filtros */}
+      <div className="no-print space-y-2.5 border-b px-4 py-3">
+        <div className="relative flex items-center">
+          <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--gmax-text-muted)]" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Filtrar tela, módulo ou dev..."
+            className="w-full rounded-xl border bg-[var(--gmax-bg)] py-2 pl-9 pr-3 text-[13px] text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:border-[var(--gmax-blue)] focus:outline-none"
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2">
+          <CustomSelect
+            size="sm"
+            value={devFilter}
+            onChange={setDevFilter}
+            options={devSelectOptions}
+            placeholder="Dev"
+            menuMinWidth={210}
+          />
+          <CustomSelect
+            size="sm"
+            value={statusFilter}
+            onChange={setStatusFilter}
+            options={statusSelectOptions}
+            placeholder="Status"
+            menuMinWidth={190}
+          />
+        </div>
+
+        <div className="flex items-center justify-between pt-0.5">
+          <button
+            type="button"
+            onClick={() => setOnlyChanged((v) => !v)}
+            className={cn(
+              "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors",
+              onlyChanged
+                ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+            )}
+          >
+            <Filter className="h-3.5 w-3.5" />
+            <span>Só com alterações</span>
+          </button>
+
+          <Link
+            href="/desenvolvedores"
+            className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--gmax-blue)] hover:underline"
+          >
+            <UserCog className="h-4 w-4" />
+            <span>Cadastrar Dev</span>
+          </Link>
+        </div>
+      </div>
+
+      {/* Lista de Telas Verificadas */}
+      <div className="qa-scroll flex-1 space-y-2.5 overflow-y-auto p-3.5">
+        {filteredReviews.length === 0 ? (
+          <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed px-4 py-12 text-center">
+            <CheckCircle2 className="mb-2.5 h-8 w-8 text-[var(--gmax-text-muted)]/60" />
+            <p className="text-sm font-semibold text-[var(--gmax-text)]">
+              Nenhuma tela verificada neste filtro
+            </p>
+            <p className="mt-1 text-xs leading-relaxed text-[var(--gmax-text-muted)]">
+              Selecione uma tela na sidebar esquerda para registrar status, alterações e o Dev responsável.
+            </p>
+          </div>
+        ) : (
+          filteredReviews.map((rev) => {
+            const dev = rev.developer_id
+              ? devMap.get(rev.developer_id)
+              : null;
+            const statusMeta = QA_STATUS_META[rev.status];
+            const runCount = runsByScreen.get(rev.screen_key) ?? 0;
+            const attCount = attachmentsByScreen.get(rev.screen_key) ?? 0;
+
+            return (
+              <Link
+                key={rev.id}
+                href={`/tela?key=${encodeURIComponent(rev.screen_key)}`}
+                className="block rounded-2xl border bg-[var(--gmax-surface)] p-3.5 transition-all duration-150 hover:-translate-y-0.5 hover:border-[var(--gmax-blue)] hover:shadow-md"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-bold text-[var(--gmax-text)]">
+                      {rev.screen_name}
+                    </div>
+                    <div className="truncate text-xs text-[var(--gmax-text-muted)]">
+                      {rev.module_name} • {rev.screen_key}
+                    </div>
+                  </div>
+                  <span
+                    className={cn(
+                      "shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
+                      statusMeta.badgeClass
+                    )}
+                  >
+                    {statusMeta.label}
+                  </span>
+                </div>
+
+                <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    {dev ? (
+                      <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--gmax-surface-muted)] px-2.5 py-0.5 text-xs font-semibold text-[var(--gmax-text)]">
+                        <span
+                          className="flex h-4.5 w-4.5 items-center justify-center rounded-full text-[9.5px] font-bold text-white"
+                          style={{ backgroundColor: dev.avatar_color }}
+                        >
+                          {dev.name.slice(0, 1).toUpperCase()}
+                        </span>
+                        <span>{dev.name}</span>
+                      </span>
+                    ) : (
+                      <span className="text-xs text-[var(--gmax-text-muted)]">
+                        Sem dev
+                      </span>
+                    )}
+
+                    {rev.has_changes && (
+                      <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
+                        <GitCommitHorizontal className="h-3.5 w-3.5" />
+                        <span>Teve alteração</span>
+                      </span>
+                    )}
+                  </div>
+
+                  <div className="flex items-center gap-2.5 text-xs text-[var(--gmax-text-muted)]">
+                    {runCount > 0 && (
+                      <span
+                        className="inline-flex items-center gap-1"
+                        title="Checklists"
+                      >
+                        <ClipboardCheck className="h-3.5 w-3.5" />
+                        {runCount}
+                      </span>
+                    )}
+                    {attCount > 0 && (
+                      <span
+                        className="inline-flex items-center gap-1"
+                        title="Anexos"
+                      >
+                        <Paperclip className="h-3.5 w-3.5" />
+                        {attCount}
+                      </span>
+                    )}
+                  </div>
+                </div>
+
+                {rev.notes && (
+                  <p className="mt-2.5 line-clamp-2 rounded-lg bg-[var(--gmax-bg)] px-2.5 py-1.5 text-xs text-[var(--gmax-text-muted)]">
+                    {rev.notes}
+                  </p>
+                )}
+              </Link>
+            );
+          })
+        )}
+      </div>
+
+      {/* Rodapé de Exportação */}
+      <div className="no-print grid grid-cols-3 gap-2 border-t bg-[var(--gmax-bg)]/50 p-3">
+        <button
+          type="button"
+          onClick={handleExportCsv}
+          className="flex items-center justify-center gap-1.5 rounded-xl border bg-[var(--gmax-surface)] px-2.5 py-2 text-xs font-semibold text-[var(--gmax-text)] transition-transform hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)] active:scale-95"
+        >
+          <Download className="h-3.5 w-3.5" />
+          <span>CSV</span>
+        </button>
+        <button
+          type="button"
+          onClick={handleCopyMarkdown}
+          className="flex items-center justify-center gap-1.5 rounded-xl border bg-[var(--gmax-surface)] px-2.5 py-2 text-xs font-semibold text-[var(--gmax-text)] transition-transform hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)] active:scale-95"
+        >
+          <Copy className="h-3.5 w-3.5" />
+          <span>Copiar</span>
+        </button>
+        <button
+          type="button"
+          onClick={() => window.print()}
+          className="flex items-center justify-center gap-1.5 rounded-xl border bg-[var(--gmax-surface)] px-2.5 py-2 text-xs font-semibold text-[var(--gmax-text)] transition-transform hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)] active:scale-95"
+        >
+          <Printer className="h-3.5 w-3.5" />
+          <span>Imprimir</span>
+        </button>
+      </div>
+    </motion.aside>
+  );
+}
+
+export function ReportCornerPanel() {
+  const { allScreens, screenReviews, reportOpen, setReportOpen } = useQa();
+
+  const verifiedCount = useMemo(
+    () => screenReviews.filter((r) => r.status !== "pendente").length,
+    [screenReviews]
+  );
+  const changedCount = useMemo(
+    () => screenReviews.filter((r) => r.has_changes).length,
+    [screenReviews]
+  );
+
+  return (
     <AnimatePresence mode="wait" initial={false}>
       {!reportOpen ? (
         <motion.button
           key="report-pill"
-          initial={{ opacity: 0, scale: 0.85, y: 16 }}
+          initial={{ opacity: 0, scale: 0.9, y: 12 }}
           animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.85, y: 16 }}
+          exit={{ opacity: 0, scale: 0.9, y: 12 }}
           whileHover={{ scale: 1.03, y: -2 }}
           whileTap={{ scale: 0.96 }}
-          transition={{ type: "spring", stiffness: 400, damping: 26 }}
+          transition={{ type: "spring", stiffness: 400, damping: 28 }}
           type="button"
           onClick={() => setReportOpen(true)}
-          className="no-print fixed right-6 bottom-6 z-30 flex items-center gap-3 rounded-full border bg-[var(--gmax-surface)] px-5 py-3 text-sm font-semibold text-[var(--gmax-text)] shadow-xl hover:border-[var(--gmax-blue)]"
+          className="no-print fixed right-5 bottom-5 z-30 flex items-center gap-2.5 rounded-full border bg-[var(--gmax-surface)] px-4 py-2.5 text-sm font-semibold text-[var(--gmax-text)] shadow-xl hover:border-[var(--gmax-blue)]"
         >
           <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--gmax-blue)] text-white">
             <FileText className="h-4 w-4" />
           </span>
           <span>Relatório QA</span>
           <span className="rounded-full bg-[var(--gmax-blue-soft)] px-2.5 py-0.5 text-xs font-bold text-[var(--gmax-blue)]">
-            {stats.verifiedCount}/{totalErpScreens}
+            {verifiedCount}/{allScreens.length}
           </span>
-          {stats.changedCount > 0 && (
+          {changedCount > 0 && (
             <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-              {stats.changedCount} alt.
+              {changedCount} alt.
             </span>
           )}
         </motion.button>
       ) : (
-        <motion.aside
-          key="report-panel"
-          initial={{ width: 0, opacity: 0, x: 24 }}
-          animate={{ width: 392, opacity: 1, x: 0 }}
-          exit={{ width: 0, opacity: 0, x: 24 }}
-          transition={{ type: "spring", stiffness: 360, damping: 34 }}
-          className="print-only-panel flex h-full w-[392px] shrink-0 flex-col overflow-hidden border-l bg-[var(--gmax-surface)]"
-        >
-          {/* Cabeçalho do Relatório */}
-          <div className="flex items-center justify-between border-b px-4 py-3.5">
-            <div className="flex items-center gap-2.5">
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
-                <FileText className="h-4.5 w-4.5" />
-              </div>
-              <div>
-                <h2 className="text-[15px] font-bold leading-tight text-[var(--gmax-text)]">
-                  Relatório de Verificação
-                </h2>
-                <p className="text-xs text-[var(--gmax-text-muted)]">
-                  Telas verificadas, alterações e Devs
-                </p>
-              </div>
-            </div>
-            <motion.button
-              whileHover={{ scale: 1.08 }}
-              whileTap={{ scale: 0.9 }}
-              type="button"
-              onClick={() => setReportOpen(false)}
-              title="Fechar aba de relatório"
-              className="no-print rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
-            >
-              <X className="h-4.5 w-4.5" />
-            </motion.button>
-          </div>
-
-          {/* Mini Resumo + Barra de Progresso */}
-          <div className="border-b bg-[var(--gmax-bg)]/60 px-4 py-3.5">
-            <div className="mb-2 flex items-center justify-between text-[13px]">
-              <span className="font-medium text-[var(--gmax-text-muted)]">
-                Cobertura do ERP
-              </span>
-              <span className="font-bold text-[var(--gmax-text)]">
-                {stats.verifiedCount} / {totalErpScreens} ({stats.coveragePct}%)
-              </span>
-            </div>
-            <div className="h-2.5 w-full overflow-hidden rounded-full bg-[var(--gmax-border)]">
-              <motion.div
-                initial={{ width: 0 }}
-                animate={{ width: `${stats.coveragePct}%` }}
-                transition={{ duration: 0.5, ease: "easeOut" }}
-                className="h-full rounded-full bg-[var(--gmax-blue)]"
-              />
-            </div>
-
-            <div className="mt-3 grid grid-cols-3 gap-2">
-              <div className="rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-center">
-                <div className="text-[11px] font-medium text-[var(--gmax-text-muted)]">
-                  Aprovadas
-                </div>
-                <div className="text-base font-extrabold text-emerald-600 dark:text-emerald-400">
-                  {stats.approvedCount}
-                </div>
-              </div>
-              <div className="rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-center">
-                <div className="text-[11px] font-medium text-[var(--gmax-text-muted)]">
-                  Alterações
-                </div>
-                <div className="text-base font-extrabold text-amber-600 dark:text-amber-400">
-                  {stats.changedCount}
-                </div>
-              </div>
-              <div className="rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-center">
-                <div className="text-[11px] font-medium text-[var(--gmax-text-muted)]">
-                  Reprovadas
-                </div>
-                <div className="text-base font-extrabold text-rose-600 dark:text-rose-400">
-                  {stats.rejectedCount}
-                </div>
-              </div>
-            </div>
-          </div>
-
-          {/* Filtros */}
-          <div className="no-print space-y-2.5 border-b px-4 py-3">
-            <div className="relative flex items-center">
-              <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--gmax-text-muted)]" />
-              <input
-                type="text"
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                placeholder="Filtrar tela, módulo ou dev..."
-                className="w-full rounded-xl border bg-[var(--gmax-bg)] py-2 pl-9 pr-3 text-[13px] text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:border-[var(--gmax-blue)] focus:outline-none"
-              />
-            </div>
-
-            <div className="grid grid-cols-2 gap-2">
-              <CustomSelect
-                size="sm"
-                value={devFilter}
-                onChange={setDevFilter}
-                options={devSelectOptions}
-                placeholder="Dev"
-                menuMinWidth={210}
-              />
-              <CustomSelect
-                size="sm"
-                value={statusFilter}
-                onChange={setStatusFilter}
-                options={statusSelectOptions}
-                placeholder="Status"
-                menuMinWidth={190}
-              />
-            </div>
-
-            <div className="flex items-center justify-between pt-0.5">
-              <button
-                type="button"
-                onClick={() => setOnlyChanged((v) => !v)}
-                className={cn(
-                  "inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs font-semibold transition-colors",
-                  onlyChanged
-                    ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                    : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
-                )}
-              >
-                <Filter className="h-3.5 w-3.5" />
-                <span>Só com alterações</span>
-              </button>
-
-              <Link
-                href="/desenvolvedores"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--gmax-blue)] hover:underline"
-              >
-                <UserCog className="h-4 w-4" />
-                <span>Cadastrar Dev</span>
-              </Link>
-            </div>
-          </div>
-
-          {/* Lista de Telas Verificadas */}
-          <div className="qa-scroll flex-1 space-y-2.5 overflow-y-auto p-3.5">
-            {filteredReviews.length === 0 ? (
-              <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed px-4 py-12 text-center">
-                <CheckCircle2 className="mb-2.5 h-8 w-8 text-[var(--gmax-text-muted)]/60" />
-                <p className="text-sm font-semibold text-[var(--gmax-text)]">
-                  Nenhuma tela verificada neste filtro
-                </p>
-                <p className="mt-1 text-xs leading-relaxed text-[var(--gmax-text-muted)]">
-                  Selecione uma tela na sidebar esquerda para registrar status, alterações e o Dev responsável.
-                </p>
-              </div>
-            ) : (
-              filteredReviews.map((rev) => {
-                const dev = rev.developer_id
-                  ? devMap.get(rev.developer_id)
-                  : null;
-                const statusMeta = QA_STATUS_META[rev.status];
-                const runCount = runsByScreen.get(rev.screen_key) ?? 0;
-                const attCount = attachmentsByScreen.get(rev.screen_key) ?? 0;
-
-                return (
-                  <motion.div
-                    layout
-                    key={rev.id}
-                    whileHover={{ y: -2 }}
-                    transition={{ duration: 0.14 }}
-                  >
-                    <Link
-                      href={`/tela?key=${encodeURIComponent(rev.screen_key)}`}
-                      className="block rounded-2xl border bg-[var(--gmax-surface)] p-3.5 transition-all hover:border-[var(--gmax-blue)] hover:shadow-md"
-                    >
-                      <div className="flex items-start justify-between gap-2">
-                        <div className="min-w-0">
-                          <div className="truncate text-sm font-bold text-[var(--gmax-text)]">
-                            {rev.screen_name}
-                          </div>
-                          <div className="truncate text-xs text-[var(--gmax-text-muted)]">
-                            {rev.module_name} • {rev.screen_key}
-                          </div>
-                        </div>
-                        <span
-                          className={cn(
-                            "shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold",
-                            statusMeta.badgeClass
-                          )}
-                        >
-                          {statusMeta.label}
-                        </span>
-                      </div>
-
-                      <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
-                        <div className="flex items-center gap-2">
-                          {dev ? (
-                            <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--gmax-surface-muted)] px-2.5 py-0.5 text-xs font-semibold text-[var(--gmax-text)]">
-                              <span
-                                className="flex h-4.5 w-4.5 items-center justify-center rounded-full text-[9.5px] font-bold text-white"
-                                style={{ backgroundColor: dev.avatar_color }}
-                              >
-                                {dev.name.slice(0, 1).toUpperCase()}
-                              </span>
-                              <span>{dev.name}</span>
-                            </span>
-                          ) : (
-                            <span className="text-xs text-[var(--gmax-text-muted)]">
-                              Sem dev
-                            </span>
-                          )}
-
-                          {rev.has_changes && (
-                            <span className="inline-flex items-center gap-1 rounded-full bg-amber-100 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 dark:bg-amber-950/70 dark:text-amber-300">
-                              <GitCommitHorizontal className="h-3.5 w-3.5" />
-                              <span>Teve alteração</span>
-                            </span>
-                          )}
-                        </div>
-
-                        <div className="flex items-center gap-2.5 text-xs text-[var(--gmax-text-muted)]">
-                          {runCount > 0 && (
-                            <span
-                              className="inline-flex items-center gap-1"
-                              title="Checklists"
-                            >
-                              <ClipboardCheck className="h-3.5 w-3.5" />
-                              {runCount}
-                            </span>
-                          )}
-                          {attCount > 0 && (
-                            <span
-                              className="inline-flex items-center gap-1"
-                              title="Anexos"
-                            >
-                              <Paperclip className="h-3.5 w-3.5" />
-                              {attCount}
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      {rev.notes && (
-                        <p className="mt-2.5 line-clamp-2 rounded-lg bg-[var(--gmax-bg)] px-2.5 py-1.5 text-xs text-[var(--gmax-text-muted)]">
-                          {rev.notes}
-                        </p>
-                      )}
-                    </Link>
-                  </motion.div>
-                );
-              })
-            )}
-          </div>
-
-          {/* Rodapé de Exportação */}
-          <div className="no-print grid grid-cols-3 gap-2 border-t bg-[var(--gmax-bg)]/50 p-3">
-            <motion.button
-              whileTap={{ scale: 0.96 }}
-              type="button"
-              onClick={handleExportCsv}
-              className="flex items-center justify-center gap-1.5 rounded-xl border bg-[var(--gmax-surface)] px-2.5 py-2 text-xs font-semibold text-[var(--gmax-text)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
-            >
-              <Download className="h-3.5 w-3.5" />
-              <span>CSV</span>
-            </motion.button>
-            <motion.button
-              whileTap={{ scale: 0.96 }}
-              type="button"
-              onClick={handleCopyMarkdown}
-              className="flex items-center justify-center gap-1.5 rounded-xl border bg-[var(--gmax-surface)] px-2.5 py-2 text-xs font-semibold text-[var(--gmax-text)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
-            >
-              <Copy className="h-3.5 w-3.5" />
-              <span>Copiar</span>
-            </motion.button>
-            <motion.button
-              whileTap={{ scale: 0.96 }}
-              type="button"
-              onClick={() => window.print()}
-              className="flex items-center justify-center gap-1.5 rounded-xl border bg-[var(--gmax-surface)] px-2.5 py-2 text-xs font-semibold text-[var(--gmax-text)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
-            >
-              <Printer className="h-3.5 w-3.5" />
-              <span>Imprimir</span>
-            </motion.button>
-          </div>
-        </motion.aside>
+        <ReportPanelBody />
       )}
     </AnimatePresence>
   );

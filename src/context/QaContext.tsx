@@ -38,6 +38,11 @@ export interface ToastMessage {
   type: "success" | "error" | "info";
 }
 
+interface ToastContextValue {
+  toasts: ToastMessage[];
+  dismissToast: (id: string) => void;
+}
+
 interface QaContextValue {
   loading: boolean;
   error: string | null;
@@ -60,11 +65,10 @@ interface QaContextValue {
   setReportOpen: (open: boolean) => void;
   refreshAll: () => Promise<void>;
   notify: (title: string, type?: ToastMessage["type"]) => void;
-  toasts: ToastMessage[];
-  dismissToast: (id: string) => void;
 }
 
 const QaContext = createContext<QaContextValue | null>(null);
+const ToastContext = createContext<ToastContextValue | null>(null);
 
 const PINNED_STORAGE_KEY = "qualitymax_pinned_screens_v1";
 const THEME_STORAGE_KEY = "qualitymax_theme_v1";
@@ -82,7 +86,8 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
     DEFAULT_PINNED_SCREEN_KEYS
   );
   const [darkMode, setDarkMode] = useState(false);
-  const [reportOpen, setReportOpen] = useState(true);
+  // Relatório vem fechado por padrão
+  const [reportOpen, setReportOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
 
   const dismissToast = useCallback((id: string) => {
@@ -95,7 +100,7 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       setToasts((prev) => [...prev.slice(-3), { id, title, type }]);
       setTimeout(() => {
         dismissToast(id);
-      }, 4000);
+      }, 3600);
     },
     [dismissToast]
   );
@@ -127,7 +132,7 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    refreshAll();
+    void refreshAll();
   }, [refreshAll]);
 
   useEffect(() => {
@@ -198,6 +203,11 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
     [mergedNav.allScreens]
   );
 
+  const toastValue = useMemo<ToastContextValue>(
+    () => ({ toasts, dismissToast }),
+    [toasts, dismissToast]
+  );
+
   const value = useMemo<QaContextValue>(
     () => ({
       loading,
@@ -221,8 +231,6 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       setReportOpen,
       refreshAll,
       notify,
-      toasts,
-      dismissToast,
     }),
     [
       loading,
@@ -243,18 +251,30 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       reportOpen,
       refreshAll,
       notify,
-      toasts,
-      dismissToast,
     ]
   );
 
-  return <QaContext.Provider value={value}>{children}</QaContext.Provider>;
+  return (
+    <QaContext.Provider value={value}>
+      <ToastContext.Provider value={toastValue}>
+        {children}
+      </ToastContext.Provider>
+    </QaContext.Provider>
+  );
 }
 
 export function useQa() {
   const ctx = useContext(QaContext);
   if (!ctx) {
     throw new Error("useQa deve ser utilizado dentro de QaProvider.");
+  }
+  return ctx;
+}
+
+export function useToasts() {
+  const ctx = useContext(ToastContext);
+  if (!ctx) {
+    throw new Error("useToasts deve ser utilizado dentro de QaProvider.");
   }
   return ctx;
 }
