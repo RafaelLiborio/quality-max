@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
+  ChevronDown,
   Columns3,
   History,
   Kanban,
@@ -14,6 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { useQa } from "@/context/QaContext";
+import { AnimatedCollapse } from "@/components/ui/AnimatedCollapse";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
 import { BoardCardItem } from "@/components/boards/BoardCardItem";
 import { BoardCardDrawer } from "@/components/boards/BoardCardDrawer";
@@ -25,6 +27,7 @@ import {
   BOARD_TYPE_META,
   type QaBoardCard,
   type QaBoardColumn,
+  type QaBoardLane,
   type QaBoardPriority,
   type QaBoardWorkItemType,
 } from "@/lib/types";
@@ -38,25 +41,34 @@ function BoardsWorkspaceInner() {
 
   const [loading, setLoading] = useState(true);
   const [columns, setColumns] = useState<QaBoardColumn[]>([]);
+  const [lanes, setLanes] = useState<QaBoardLane[]>([]);
   const [cards, setCards] = useState<QaBoardCard[]>([]);
 
   const [viewMode, setViewMode] = useState<"kanban" | "history">("kanban");
+  const [collapsedLanes, setCollapsedLanes] = useState<Record<string, boolean>>(
+    {}
+  );
 
   // Filtros
   const [searchQuery, setSearchQuery] = useState("");
   const [screenFilter, setScreenFilter] = useState(initialScreenParam);
+  const [laneFilter, setLaneFilter] = useState("all");
   const [devFilter, setDevFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
   const [priorityFilter, setPriorityFilter] = useState("all");
 
-  // Drag & Drop state
+  // Drag & Drop 2D state (coluna + linha)
   const [dragCardId, setDragCardId] = useState<string | null>(null);
-  const [dragOverColId, setDragOverColId] = useState<string | null>(null);
+  const [dragOverCell, setDragOverCell] = useState<{
+    colId: string;
+    laneId: string;
+  } | null>(null);
 
   // Drawers
   const [cardDrawerOpen, setCardDrawerOpen] = useState(false);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [defaultColForNew, setDefaultColForNew] = useState("");
+  const [defaultLaneForNew, setDefaultLaneForNew] = useState("");
   const [columnsDrawerOpen, setColumnsDrawerOpen] = useState(false);
 
   useEffect(() => {
@@ -70,6 +82,7 @@ function BoardsWorkspaceInner() {
       setLoading(true);
       const data = await fetchBoardData();
       setColumns(data.columns);
+      setLanes(data.lanes);
       setCards(data.cards);
     } catch (err) {
       notify(
@@ -97,6 +110,8 @@ function BoardsWorkspaceInner() {
     [cards, editingCardId]
   );
 
+  const firstLaneId = lanes[0]?.id ?? "";
+
   const screenOptions: SelectOption[] = useMemo(
     () => [
       { value: "", label: "Todas as telas" },
@@ -107,6 +122,19 @@ function BoardsWorkspaceInner() {
       })),
     ],
     [allScreens]
+  );
+
+  const laneFilterOptions: SelectOption[] = useMemo(
+    () => [
+      { value: "all", label: "Todos Status (Linhas)" },
+      ...lanes.map((l) => ({
+        value: l.id,
+        label: l.title,
+        avatarText: l.title.slice(0, 1).toUpperCase(),
+        avatarColor: l.color,
+      })),
+    ],
+    [lanes]
   );
 
   const devOptions: SelectOption[] = useMemo(
@@ -150,7 +178,9 @@ function BoardsWorkspaceInner() {
   const filteredCards = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     return cards.filter((c) => {
+      const effectiveLaneId = c.lane_id ?? firstLaneId;
       if (screenFilter && c.screen_key !== screenFilter) return false;
+      if (laneFilter !== "all" && effectiveLaneId !== laneFilter) return false;
       if (devFilter === "none" && c.developer_id !== null) return false;
       if (devFilter !== "all" && devFilter !== "none" && c.developer_id !== devFilter)
         return false;
@@ -172,7 +202,9 @@ function BoardsWorkspaceInner() {
     });
   }, [
     cards,
+    firstLaneId,
     screenFilter,
+    laneFilter,
     devFilter,
     typeFilter,
     priorityFilter,
@@ -180,9 +212,16 @@ function BoardsWorkspaceInner() {
     devMap,
   ]);
 
+  const visibleLanes = useMemo(
+    () =>
+      laneFilter === "all" ? lanes : lanes.filter((l) => l.id === laneFilter),
+    [lanes, laneFilter]
+  );
+
   const hasActiveFilters =
     Boolean(searchQuery) ||
     Boolean(screenFilter) ||
+    laneFilter !== "all" ||
     devFilter !== "all" ||
     typeFilter !== "all" ||
     priorityFilter !== "all";
@@ -190,24 +229,31 @@ function BoardsWorkspaceInner() {
   const clearFilters = () => {
     setSearchQuery("");
     setScreenFilter("");
+    setLaneFilter("all");
     setDevFilter("all");
     setTypeFilter("all");
     setPriorityFilter("all");
   };
 
-  const openNewCard = (colId?: string) => {
+  const openNewCard = (colId?: string, laneId?: string) => {
     setEditingCardId(null);
     setDefaultColForNew(colId || columns[0]?.id || "");
+    setDefaultLaneForNew(laneId || firstLaneId);
     setCardDrawerOpen(true);
   };
 
   const openExistingCard = (card: QaBoardCard) => {
     setEditingCardId(card.id);
     setDefaultColForNew(card.column_id);
+    setDefaultLaneForNew(card.lane_id ?? firstLaneId);
     setCardDrawerOpen(true);
   };
 
-  // Drag & Drop handlers
+  const toggleLaneCollapse = (laneId: string) => {
+    setCollapsedLanes((prev) => ({ ...prev, [laneId]: !prev[laneId] }));
+  };
+
+  // Drag & Drop 2D handlers
   const handleDragStart = (
     e: React.DragEvent<HTMLDivElement>,
     cardId: string
@@ -219,38 +265,57 @@ function BoardsWorkspaceInner() {
 
   const handleDragEnd = () => {
     setDragCardId(null);
-    setDragOverColId(null);
+    setDragOverCell(null);
   };
 
-  const handleDropOnColumn = async (
+  const handleDropOnCell = async (
     e: React.DragEvent<HTMLDivElement>,
-    targetColumnId: string
+    targetColumnId: string,
+    targetLaneId: string
   ) => {
     e.preventDefault();
     const cardId = dragCardId || e.dataTransfer.getData("text/plain");
     setDragCardId(null);
-    setDragOverColId(null);
+    setDragOverCell(null);
     if (!cardId) return;
 
     const movingCard = cards.find((c) => c.id === cardId);
     if (!movingCard) return;
 
+    const currentLaneId = movingCard.lane_id ?? firstLaneId;
+    if (
+      movingCard.column_id === targetColumnId &&
+      currentLaneId === targetLaneId
+    ) {
+      return;
+    }
+
     const fromCol = columns.find((c) => c.id === movingCard.column_id);
     const toCol = columns.find((c) => c.id === targetColumnId);
-    if (!toCol) return;
+    const fromLane = lanes.find((l) => l.id === currentLaneId);
+    const toLane = lanes.find((l) => l.id === targetLaneId);
+    if (!toCol || !toLane) return;
 
-    if (movingCard.column_id === targetColumnId) return;
-
-    const targetCards = cards
-      .filter((c) => c.column_id === targetColumnId && c.id !== movingCard.id)
+    const targetCellCards = cards
+      .filter(
+        (c) =>
+          c.column_id === targetColumnId &&
+          (c.lane_id ?? firstLaneId) === targetLaneId &&
+          c.id !== movingCard.id
+      )
       .sort((a, b) => a.position - b.position);
-    const nextTargetIds = [movingCard.id, ...targetCards.map((c) => c.id)];
+    const nextCellIds = [movingCard.id, ...targetCellCards.map((c) => c.id)];
 
-    // Atualização otimista imediata
+    // Atualização otimista imediata 2D
     setCards((prev) =>
       prev.map((c) =>
         c.id === movingCard.id
-          ? { ...c, column_id: targetColumnId, position: 1 }
+          ? {
+              ...c,
+              column_id: targetColumnId,
+              lane_id: targetLaneId,
+              position: 1,
+            }
           : c
       )
     );
@@ -259,12 +324,15 @@ function BoardsWorkspaceInner() {
       await moveBoardCard({
         card: movingCard,
         targetColumnId,
+        targetLaneId,
         fromColumnTitle: fromCol?.title ?? "",
         toColumnTitle: toCol.title,
-        targetColumnCardIds: nextTargetIds,
+        fromLaneTitle: fromLane?.title ?? "",
+        toLaneTitle: toLane.title,
+        targetCellCardIds: nextCellIds,
       });
       await loadBoard();
-      notify(`#${movingCard.code} movido para "${toCol.title}"`);
+      notify(`#${movingCard.code} → ${toCol.title} (${toLane.title})`);
     } catch (err) {
       await loadBoard();
       notify(
@@ -292,7 +360,7 @@ function BoardsWorkspaceInner() {
               </span>
             </div>
             <p className="text-xs text-[var(--gmax-text-muted)] sm:text-sm">
-              Arraste cards entre colunas, cole prints com Ctrl+V e acompanhe o histórico de bugs por tela e Dev.
+              Arraste cards entre colunas e linhas de status (A Desenvolver, Em Teste, Reprovado, Aprovado) com prints via Ctrl+V.
             </p>
           </div>
         </div>
@@ -350,7 +418,7 @@ function BoardsWorkspaceInner() {
             className="inline-flex h-10 items-center gap-2 rounded-xl border bg-[var(--gmax-surface)] px-3.5 text-sm font-semibold text-[var(--gmax-text)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
           >
             <Columns3 className="h-4 w-4" />
-            <span>Configurar Colunas</span>
+            <span>Configurar Board</span>
           </motion.button>
 
           <motion.button
@@ -378,7 +446,7 @@ function BoardsWorkspaceInner() {
           />
         </div>
 
-        <div className="lg:col-span-3">
+        <div className="lg:col-span-2">
           <CustomSelect
             searchable
             size="sm"
@@ -392,6 +460,16 @@ function BoardsWorkspaceInner() {
         <div className="lg:col-span-2">
           <CustomSelect
             size="sm"
+            value={laneFilter}
+            onChange={setLaneFilter}
+            options={laneFilterOptions}
+            placeholder="Status (Linha)"
+          />
+        </div>
+
+        <div className="lg:col-span-2">
+          <CustomSelect
+            size="sm"
             value={devFilter}
             onChange={setDevFilter}
             options={devOptions}
@@ -399,23 +477,21 @@ function BoardsWorkspaceInner() {
           />
         </div>
 
-        <div className="lg:col-span-2">
+        <div className="flex items-center gap-2 lg:col-span-3">
           <CustomSelect
             size="sm"
             value={typeFilter}
             onChange={setTypeFilter}
             options={typeOptions}
             placeholder="Tipo"
+            className="flex-1"
           />
-        </div>
-
-        <div className="flex items-center gap-2 lg:col-span-2">
           <CustomSelect
             size="sm"
             value={priorityFilter}
             onChange={setPriorityFilter}
             options={priorityOptions}
-            placeholder="Prioridade"
+            placeholder="Prio."
             className="flex-1"
           />
           {hasActiveFilters && (
@@ -439,7 +515,7 @@ function BoardsWorkspaceInner() {
         </div>
       </div>
 
-      {/* Área Principal: Quadro Kanban ou Histórico Geral */}
+      {/* Área Principal: Matriz Kanban 2D (Colunas × Linhas de Status) ou Histórico */}
       <AnimatePresence mode="wait">
         {viewMode === "history" ? (
           <motion.div
@@ -456,128 +532,230 @@ function BoardsWorkspaceInner() {
           </motion.div>
         ) : (
           <motion.div
-            key="kanban-view"
+            key="kanban-matrix"
             initial={{ opacity: 0, y: 8 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -8 }}
             transition={{ duration: 0.18 }}
-            className="qa-scroll flex min-h-[520px] flex-1 gap-4 overflow-x-auto pb-4"
+            className="qa-scroll flex-1 overflow-auto rounded-2xl border bg-[var(--gmax-surface-muted)]/40"
           >
-            {columns.map((col) => {
-              const colCards = filteredCards
-                .filter((c) => c.column_id === col.id)
-                .sort((a, b) => a.position - b.position);
-              const wipExceeded =
-                Boolean(col.wip_limit) && colCards.length > (col.wip_limit ?? 0);
-              const isDropTarget = dragOverColId === col.id;
+            <div className="min-w-max">
+              {/* Cabeçalho fixo das Colunas */}
+              <div className="sticky top-0 z-20 flex gap-3 border-b bg-[var(--gmax-surface)]/95 px-4 py-3 backdrop-blur-xs">
+                {columns.map((col) => {
+                  const colCardsCount = filteredCards.filter(
+                    (c) => c.column_id === col.id
+                  ).length;
+                  const wipExceeded =
+                    Boolean(col.wip_limit) &&
+                    colCardsCount > (col.wip_limit ?? 0);
 
-              return (
-                <motion.div
-                  layout
-                  key={col.id}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    if (dragOverColId !== col.id) setDragOverColId(col.id);
-                  }}
-                  onDragLeave={(e) => {
-                    if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                      setDragOverColId(null);
-                    }
-                  }}
-                  onDrop={(e) => void handleDropOnColumn(e, col.id)}
-                  animate={{
-                    scale: isDropTarget ? 1.01 : 1,
-                  }}
-                  transition={{ type: "spring", stiffness: 400, damping: 30 }}
-                  className={cn(
-                    "flex w-[320px] shrink-0 flex-col rounded-2xl border bg-[var(--gmax-surface-muted)]/60 transition-colors",
-                    isDropTarget &&
-                      "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)]/50 ring-2 ring-[var(--gmax-blue)]/25"
-                  )}
-                >
-                  {/* Cabeçalho da Coluna */}
-                  <div className="rounded-t-2xl border-b bg-[var(--gmax-surface)] px-4 py-3">
+                  return (
                     <div
-                      className="mb-2 h-1 w-full rounded-full"
-                      style={{ backgroundColor: col.color }}
-                    />
-                    <div className="flex items-center justify-between gap-2">
-                      <div className="flex min-w-0 items-center gap-2">
-                        <h3 className="truncate text-sm font-bold text-[var(--gmax-text)]">
-                          {col.title}
-                        </h3>
-                        <span
-                          className={cn(
-                            "rounded-full px-2 py-0.5 text-xs font-bold",
-                            wipExceeded
-                              ? "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
-                              : "bg-[var(--gmax-bg)] text-[var(--gmax-text-muted)]"
-                          )}
-                        >
-                          {colCards.length}
-                          {col.wip_limit ? `/${col.wip_limit}` : ""}
-                        </span>
-                        {wipExceeded && (
-                          <span title="Limite WIP excedido">
-                            <AlertTriangle className="h-4 w-4 text-rose-500" />
+                      key={col.id}
+                      className="w-[295px] shrink-0 rounded-xl border bg-[var(--gmax-bg)]/70 px-3.5 py-2.5"
+                    >
+                      <div
+                        className="mb-2 h-1 w-full rounded-full"
+                        style={{ backgroundColor: col.color }}
+                      />
+                      <div className="flex items-center justify-between gap-2">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <h3 className="truncate text-sm font-bold text-[var(--gmax-text)]">
+                            {col.title}
+                          </h3>
+                          <span
+                            className={cn(
+                              "rounded-full px-2 py-0.5 text-xs font-bold",
+                              wipExceeded
+                                ? "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
+                                : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)]"
+                            )}
+                          >
+                            {colCardsCount}
+                            {col.wip_limit ? `/${col.wip_limit}` : ""}
                           </span>
-                        )}
+                          {wipExceeded && (
+                            <span title="Limite WIP excedido">
+                              <AlertTriangle className="h-4 w-4 text-rose-500" />
+                            </span>
+                          )}
+                        </div>
+                        <button
+                          type="button"
+                          onClick={() => openNewCard(col.id, firstLaneId)}
+                          title={`Adicionar card em ${col.title}`}
+                          className="rounded-lg p-1 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface)] hover:text-[var(--gmax-blue)]"
+                        >
+                          <Plus className="h-4 w-4" />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              {/* Linhas Horizontais de Status (Swimlanes) */}
+              <div className="divide-y">
+                {visibleLanes.map((lane) => {
+                  const isCollapsed = Boolean(collapsedLanes[lane.id]);
+                  const laneCards = filteredCards.filter(
+                    (c) => (c.lane_id ?? firstLaneId) === lane.id
+                  );
+
+                  return (
+                    <div key={lane.id} className="bg-[var(--gmax-bg)]/30">
+                      {/* Barra da Linha de Status */}
+                      <div className="flex items-center justify-between gap-3 px-4 py-2.5">
+                        <button
+                          type="button"
+                          onClick={() => toggleLaneCollapse(lane.id)}
+                          className="flex items-center gap-2.5 text-left"
+                        >
+                          <motion.span
+                            animate={{ rotate: isCollapsed ? -90 : 0 }}
+                            transition={{
+                              type: "spring",
+                              stiffness: 380,
+                              damping: 28,
+                            }}
+                            className="text-[var(--gmax-text-muted)]"
+                          >
+                            <ChevronDown className="h-4.5 w-4.5" />
+                          </motion.span>
+                          <span
+                            className="h-3.5 w-3.5 rounded-full ring-2 ring-white dark:ring-[#1b1e27]"
+                            style={{ backgroundColor: lane.color }}
+                          />
+                          <span className="text-sm font-extrabold text-[var(--gmax-text)]">
+                            {lane.title}
+                          </span>
+                          <span
+                            className="rounded-full px-2.5 py-0.5 text-xs font-bold text-white"
+                            style={{ backgroundColor: lane.color }}
+                          >
+                            {laneCards.length}
+                          </span>
+                        </button>
+
+                        <button
+                          type="button"
+                          onClick={() => openNewCard(columns[0]?.id, lane.id)}
+                          className="inline-flex items-center gap-1 rounded-lg border bg-[var(--gmax-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+                        >
+                          <Plus className="h-3.5 w-3.5" />
+                          <span>Novo em {lane.title}</span>
+                        </button>
                       </div>
 
-                      <button
-                        type="button"
-                        onClick={() => openNewCard(col.id)}
-                        title={`Adicionar card em ${col.title}`}
-                        className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-blue)]"
-                      >
-                        <Plus className="h-4 w-4" />
-                      </button>
+                      {/* Grade de Células (Colunas × esta Linha) */}
+                      <AnimatedCollapse open={!isCollapsed}>
+                        <div className="flex gap-3 px-4 pb-4">
+                          {columns.map((col) => {
+                            const cellCards = laneCards
+                              .filter((c) => c.column_id === col.id)
+                              .sort((a, b) => a.position - b.position);
+                            const isDropTarget =
+                              dragOverCell?.colId === col.id &&
+                              dragOverCell?.laneId === lane.id;
+
+                            return (
+                              <motion.div
+                                key={`${lane.id}-${col.id}`}
+                                onDragOver={(e) => {
+                                  e.preventDefault();
+                                  if (
+                                    dragOverCell?.colId !== col.id ||
+                                    dragOverCell?.laneId !== lane.id
+                                  ) {
+                                    setDragOverCell({
+                                      colId: col.id,
+                                      laneId: lane.id,
+                                    });
+                                  }
+                                }}
+                                onDragLeave={(e) => {
+                                  if (
+                                    !e.currentTarget.contains(
+                                      e.relatedTarget as Node
+                                    )
+                                  ) {
+                                    setDragOverCell(null);
+                                  }
+                                }}
+                                onDrop={(e) =>
+                                  void handleDropOnCell(e, col.id, lane.id)
+                                }
+                                animate={{
+                                  scale: isDropTarget ? 1.01 : 1,
+                                }}
+                                transition={{
+                                  type: "spring",
+                                  stiffness: 400,
+                                  damping: 30,
+                                }}
+                                className={cn(
+                                  "group/cell flex min-h-[150px] w-[295px] shrink-0 flex-col gap-2.5 rounded-xl border bg-[var(--gmax-surface)]/75 p-2.5 transition-colors",
+                                  isDropTarget &&
+                                    "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)]/55 ring-2 ring-[var(--gmax-blue)]/25"
+                                )}
+                              >
+                                <AnimatePresence initial={false}>
+                                  {cellCards.map((card) => (
+                                    <BoardCardItem
+                                      key={card.id}
+                                      card={card}
+                                      developer={
+                                        card.developer_id
+                                          ? devMap.get(card.developer_id)
+                                          : null
+                                      }
+                                      isDragging={dragCardId === card.id}
+                                      onDragStart={handleDragStart}
+                                      onDragEnd={handleDragEnd}
+                                      onClick={() => openExistingCard(card)}
+                                    />
+                                  ))}
+                                </AnimatePresence>
+
+                                {cellCards.length === 0 ? (
+                                  <button
+                                    type="button"
+                                    onClick={() => openNewCard(col.id, lane.id)}
+                                    className={cn(
+                                      "flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed py-5 text-center text-xs transition-all",
+                                      isDropTarget
+                                        ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
+                                        : "border-transparent text-[var(--gmax-text-muted)]/60 opacity-0 group-hover/cell:border-[var(--gmax-border)] group-hover/cell:opacity-100 hover:text-[var(--gmax-blue)]"
+                                    )}
+                                  >
+                                    <Plus className="mb-1 h-4 w-4" />
+                                    <span>
+                                      {isDropTarget
+                                        ? "Soltar aqui"
+                                        : "Adicionar aqui"}
+                                    </span>
+                                  </button>
+                                ) : (
+                                  <button
+                                    type="button"
+                                    onClick={() => openNewCard(col.id, lane.id)}
+                                    className="flex items-center justify-center gap-1 rounded-lg py-1 text-[11px] font-semibold text-[var(--gmax-text-muted)] opacity-0 transition-opacity group-hover/cell:opacity-100 hover:bg-[var(--gmax-bg)] hover:text-[var(--gmax-blue)]"
+                                  >
+                                    <Plus className="h-3.5 w-3.5" />
+                                    <span>Adicionar</span>
+                                  </button>
+                                )}
+                              </motion.div>
+                            );
+                          })}
+                        </div>
+                      </AnimatedCollapse>
                     </div>
-                  </div>
-
-                  {/* Lista de Cards */}
-                  <div className="qa-scroll flex-1 space-y-3 overflow-y-auto p-3">
-                    <AnimatePresence initial={false}>
-                      {colCards.map((card) => (
-                        <BoardCardItem
-                          key={card.id}
-                          card={card}
-                          developer={
-                            card.developer_id
-                              ? devMap.get(card.developer_id)
-                              : null
-                          }
-                          isDragging={dragCardId === card.id}
-                          onDragStart={handleDragStart}
-                          onDragEnd={handleDragEnd}
-                          onClick={() => openExistingCard(card)}
-                        />
-                      ))}
-                    </AnimatePresence>
-
-                    {colCards.length === 0 && (
-                      <button
-                        type="button"
-                        onClick={() => openNewCard(col.id)}
-                        className={cn(
-                          "flex w-full flex-col items-center justify-center rounded-xl border border-dashed py-8 text-center text-xs transition-colors",
-                          isDropTarget
-                            ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
-                            : "border-[var(--gmax-border)] text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
-                        )}
-                      >
-                        <Plus className="mb-1 h-4 w-4" />
-                        <span>
-                          {isDropTarget
-                            ? "Solte o card aqui"
-                            : "Arraste um card ou clique para criar"}
-                        </span>
-                      </button>
-                    )}
-                  </div>
-                </motion.div>
-              );
-            })}
+                  );
+                })}
+              </div>
+            </div>
           </motion.div>
         )}
       </AnimatePresence>
@@ -587,16 +765,19 @@ function BoardsWorkspaceInner() {
         open={cardDrawerOpen}
         card={editingCard}
         columns={columns}
+        lanes={lanes}
         defaultColumnId={defaultColForNew}
+        defaultLaneId={defaultLaneForNew}
         defaultScreenKey={screenFilter}
         onClose={() => setCardDrawerOpen(false)}
         onSaved={loadBoard}
       />
 
-      {/* Drawer Configuração das Colunas */}
+      {/* Drawer Configuração das Colunas & Linhas de Status */}
       <BoardColumnsConfigDrawer
         open={columnsDrawerOpen}
         columns={columns}
+        lanes={lanes}
         cards={cards}
         onClose={() => setColumnsDrawerOpen(false)}
         onUpdated={loadBoard}

@@ -29,6 +29,7 @@ import {
   type QaBoardCard,
   type QaBoardCardAttachment,
   type QaBoardColumn,
+  type QaBoardLane,
   type QaBoardPriority,
   type QaBoardWorkItemType,
 } from "@/lib/types";
@@ -44,7 +45,9 @@ interface BoardCardDrawerProps {
   open: boolean;
   card: QaBoardCard | null;
   columns: QaBoardColumn[];
+  lanes: QaBoardLane[];
   defaultColumnId: string;
+  defaultLaneId: string;
   defaultScreenKey?: string;
   onClose: () => void;
   onSaved: () => Promise<void>;
@@ -60,7 +63,9 @@ export function BoardCardDrawer({
   open,
   card,
   columns,
+  lanes,
   defaultColumnId,
+  defaultLaneId,
   defaultScreenKey = "",
   onClose,
   onSaved,
@@ -73,6 +78,7 @@ export function BoardCardDrawer({
     useState<QaBoardWorkItemType>("bug");
   const [priority, setPriority] = useState<QaBoardPriority>("alta");
   const [columnId, setColumnId] = useState("");
+  const [laneId, setLaneId] = useState("");
   const [screenKey, setScreenKey] = useState("");
   const [developerId, setDeveloperId] = useState("");
   const [occurredAt, setOccurredAt] = useState(toLocalDateTimeInput());
@@ -94,6 +100,7 @@ export function BoardCardDrawer({
       setWorkItemType(card.work_item_type);
       setPriority(card.priority);
       setColumnId(card.column_id);
+      setLaneId(card.lane_id ?? lanes[0]?.id ?? "");
       setScreenKey(card.screen_key ?? "");
       setDeveloperId(card.developer_id ?? "");
       setOccurredAt(toLocalDateTimeInput(card.occurred_at));
@@ -105,6 +112,7 @@ export function BoardCardDrawer({
       setWorkItemType("bug");
       setPriority("alta");
       setColumnId(defaultColumnId || columns[0]?.id || "");
+      setLaneId(defaultLaneId || lanes[0]?.id || "");
       setScreenKey(defaultScreenKey);
       setDeveloperId("");
       setOccurredAt(toLocalDateTimeInput());
@@ -112,9 +120,8 @@ export function BoardCardDrawer({
       setPendingImages([]);
     }
     setHistoryNote("");
-  }, [open, card, defaultColumnId, defaultScreenKey, columns]);
+  }, [open, card, defaultColumnId, defaultLaneId, defaultScreenKey, columns, lanes]);
 
-  // Revoke object URLs on unmount/clear
   useEffect(() => {
     return () => {
       pendingImages.forEach((p) => URL.revokeObjectURL(p.previewUrl));
@@ -162,7 +169,6 @@ export function BoardCardDrawer({
     [card, onSaved, notify]
   );
 
-  // Listener global para Ctrl+V exclusivo enquanto o Drawer está aberto
   useEffect(() => {
     if (!open) return;
 
@@ -236,6 +242,17 @@ export function BoardCardDrawer({
     [columns]
   );
 
+  const laneOptions: SelectOption[] = useMemo(
+    () =>
+      lanes.map((l) => ({
+        value: l.id,
+        label: l.title,
+        avatarText: l.title.slice(0, 1).toUpperCase(),
+        avatarColor: l.color,
+      })),
+    [lanes]
+  );
+
   const screenOptions: SelectOption[] = useMemo(
     () => [
       { value: "", label: "Geral (sem tela específica)" },
@@ -281,6 +298,7 @@ export function BoardCardDrawer({
       notify("Nenhuma coluna disponível no board.", "error");
       return;
     }
+    const targetLane = lanes.find((l) => l.id === laneId) ?? lanes[0];
 
     const screenMeta = screenKey ? findScreenByKey(screenKey) : undefined;
     const tags = tagsText
@@ -296,10 +314,14 @@ export function BoardCardDrawer({
     try {
       if (card) {
         const oldCol = columns.find((c) => c.id === card.column_id);
+        const oldLane = lanes.find((l) => l.id === card.lane_id);
         await updateBoardCard(card, {
           column_id: targetCol.id,
           column_title: targetCol.title,
           old_column_title: oldCol?.title ?? "",
+          lane_id: targetLane?.id ?? null,
+          lane_title: targetLane?.title ?? "Sem status",
+          old_lane_title: oldLane?.title ?? "Sem status",
           title,
           description,
           work_item_type: workItemType,
@@ -318,6 +340,8 @@ export function BoardCardDrawer({
         await createBoardCard({
           column_id: targetCol.id,
           column_title: targetCol.title,
+          lane_id: targetLane?.id ?? null,
+          lane_title: targetLane?.title ?? "Sem status",
           title,
           description,
           work_item_type: workItemType,
@@ -479,7 +503,33 @@ export function BoardCardDrawer({
                 />
               </div>
 
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label className="mb-1.5 block text-[13px] font-semibold text-[var(--gmax-text)]">
+                    Coluna (Etapa)
+                  </label>
+                  <CustomSelect
+                    value={columnId}
+                    onChange={setColumnId}
+                    options={columnOptions}
+                    menuMinWidth={200}
+                  />
+                </div>
+
+                <div>
+                  <label className="mb-1.5 block text-[13px] font-semibold text-[var(--gmax-text)]">
+                    Linha de Status (Swimlane)
+                  </label>
+                  <CustomSelect
+                    value={laneId}
+                    onChange={setLaneId}
+                    options={laneOptions}
+                    menuMinWidth={200}
+                  />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
                   <label className="mb-1.5 block text-[13px] font-semibold text-[var(--gmax-text)]">
                     Tipo
@@ -489,18 +539,6 @@ export function BoardCardDrawer({
                     onChange={(v) => setWorkItemType(v as QaBoardWorkItemType)}
                     options={typeOptions}
                     menuMinWidth={180}
-                  />
-                </div>
-
-                <div>
-                  <label className="mb-1.5 block text-[13px] font-semibold text-[var(--gmax-text)]">
-                    Coluna (Status)
-                  </label>
-                  <CustomSelect
-                    value={columnId}
-                    onChange={setColumnId}
-                    options={columnOptions}
-                    menuMinWidth={200}
                   />
                 </div>
 
@@ -627,7 +665,6 @@ export function BoardCardDrawer({
                   </div>
                 </motion.div>
 
-                {/* Preview de imagens pendentes (criação) ou salvas (edição) */}
                 {(pendingImages.length > 0 ||
                   (card?.attachments?.length ?? 0) > 0) && (
                   <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
@@ -690,7 +727,7 @@ export function BoardCardDrawer({
                 )}
               </div>
 
-              {/* Histórico do Card (em modo edição) */}
+              {/* Histórico do Card */}
               {card && (
                 <div className="space-y-3 rounded-2xl border bg-[var(--gmax-bg)]/40 p-4">
                   <div className="flex items-center gap-2">
@@ -779,7 +816,6 @@ export function BoardCardDrawer({
             </div>
           </motion.div>
 
-          {/* Lightbox da imagem */}
           {lightboxUrl && (
             <div
               onClick={(e) => {

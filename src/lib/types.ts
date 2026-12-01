@@ -136,6 +136,16 @@ export interface QaBoardColumn {
   updated_at: string;
 }
 
+export interface QaBoardLane {
+  id: string;
+  title: string;
+  slug: string;
+  color: string;
+  position: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface QaBoardCardAttachment {
   id: string;
   card_id: string;
@@ -155,6 +165,8 @@ export interface QaBoardCardHistory {
   summary: string;
   from_column_title: string | null;
   to_column_title: string | null;
+  from_lane_title: string | null;
+  to_lane_title: string | null;
   developer_id: string | null;
   changed_by: string;
   created_at: string;
@@ -164,6 +176,7 @@ export interface QaBoardCard {
   id: string;
   code: number;
   column_id: string;
+  lane_id: string | null;
   title: string;
   description: string;
   work_item_type: QaBoardWorkItemType;

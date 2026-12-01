@@ -6,18 +6,19 @@ import {
   type QaBoardCardAttachment,
   type QaBoardCardHistory,
   type QaBoardColumn,
+  type QaBoardLane,
   type QaBoardPriority,
   type QaBoardWorkItemType,
 } from "./types";
 
-function slugifyColumn(title: string): string {
+function slugifyItem(title: string, fallback = "item"): string {
   const base = title
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-+|-+$/g, "");
-  return `${base || "coluna"}-${Date.now().toString(36).slice(-4)}`;
+  return `${base || fallback}-${Date.now().toString(36).slice(-4)}`;
 }
 
 function sanitizeFileName(name: string): string {
@@ -30,11 +31,16 @@ function sanitizeFileName(name: string): string {
 
 export async function fetchBoardData(): Promise<{
   columns: QaBoardColumn[];
+  lanes: QaBoardLane[];
   cards: QaBoardCard[];
 }> {
-  const [colsRes, cardsRes, attsRes, histRes] = await Promise.all([
+  const [colsRes, lanesRes, cardsRes, attsRes, histRes] = await Promise.all([
     supabase
       .from("qa_board_columns")
+      .select("*")
+      .order("position", { ascending: true }),
+    supabase
+      .from("qa_board_lanes")
       .select("*")
       .order("position", { ascending: true }),
     supabase
@@ -53,6 +59,7 @@ export async function fetchBoardData(): Promise<{
   ]);
 
   if (colsRes.error) throw colsRes.error;
+  if (lanesRes.error) throw lanesRes.error;
   if (cardsRes.error) throw cardsRes.error;
   if (attsRes.error) throw attsRes.error;
   if (histRes.error) throw histRes.error;
@@ -79,6 +86,7 @@ export async function fetchBoardData(): Promise<{
 
   return {
     columns: (colsRes.data ?? []) as QaBoardColumn[],
+    lanes: (lanesRes.data ?? []) as QaBoardLane[],
     cards,
   };
 }
@@ -98,7 +106,7 @@ export async function createBoardColumn(payload: {
     .from("qa_board_columns")
     .insert({
       title: payload.title.trim(),
-      slug: slugifyColumn(payload.title),
+      slug: slugifyItem(payload.title, "coluna"),
       color: payload.color || "#0052A5",
       wip_limit: payload.wip_limit,
       position: payload.position,
@@ -170,12 +178,92 @@ export async function deleteBoardColumn(
 }
 
 // ============================================================================
-// CARDS CRUD & DRAG-AND-DROP
+// STATUS LANES (SWIMLANES) CRUD
+// ============================================================================
+
+export async function createBoardLane(payload: {
+  title: string;
+  color: string;
+  position: number;
+}): Promise<QaBoardLane> {
+  const { data, error } = await supabase
+    .from("qa_board_lanes")
+    .insert({
+      title: payload.title.trim(),
+      slug: slugifyItem(payload.title, "status"),
+      color: payload.color || "#0052A5",
+      position: payload.position,
+    })
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaBoardLane;
+}
+
+export async function updateBoardLane(
+  id: string,
+  payload: Partial<{
+    title: string;
+    color: string;
+    position: number;
+  }>
+): Promise<QaBoardLane> {
+  const { data, error } = await supabase
+    .from("qa_board_lanes")
+    .update({
+      ...payload,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id)
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaBoardLane;
+}
+
+export async function reorderBoardLanes(orderedIds: string[]): Promise<void> {
+  const now = new Date().toISOString();
+  await Promise.all(
+    orderedIds.map((id, idx) =>
+      supabase
+        .from("qa_board_lanes")
+        .update({ position: idx + 1, updated_at: now })
+        .eq("id", id)
+    )
+  );
+}
+
+export async function deleteBoardLane(
+  laneId: string,
+  fallbackLaneId?: string
+): Promise<void> {
+  if (fallbackLaneId && fallbackLaneId !== laneId) {
+    const { error: moveErr } = await supabase
+      .from("qa_board_cards")
+      .update({
+        lane_id: fallbackLaneId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("lane_id", laneId);
+    if (moveErr) throw moveErr;
+  }
+
+  const { error } = await supabase
+    .from("qa_board_lanes")
+    .delete()
+    .eq("id", laneId);
+  if (error) throw error;
+}
+
+// ============================================================================
+// CARDS CRUD & 2D DRAG-AND-DROP
 // ============================================================================
 
 export async function createBoardCard(payload: {
   column_id: string;
   column_title: string;
+  lane_id: string | null;
+  lane_title: string;
   title: string;
   description: string;
   work_item_type: QaBoardWorkItemType;
@@ -195,6 +283,7 @@ export async function createBoardCard(payload: {
     .from("qa_board_cards")
     .insert({
       column_id: payload.column_id,
+      lane_id: payload.lane_id,
       title: payload.title.trim(),
       description: payload.description.trim(),
       work_item_type: payload.work_item_type,
@@ -215,7 +304,9 @@ export async function createBoardCard(payload: {
   const card = data as QaBoardCard;
 
   const typeLabel = BOARD_TYPE_META[payload.work_item_type].label;
-  const parts = [`${typeLabel} criado na coluna "${payload.column_title}"`];
+  const parts = [
+    `${typeLabel} criado em "${payload.column_title}" (${payload.lane_title})`,
+  ];
   if (payload.screen_name) parts.push(`Tela: ${payload.screen_name}`);
   if (payload.developer_name) parts.push(`Responsável: ${payload.developer_name}`);
 
@@ -224,6 +315,7 @@ export async function createBoardCard(payload: {
     action: "criado",
     summary: parts.join(" • "),
     to_column_title: payload.column_title,
+    to_lane_title: payload.lane_title,
     developer_id: payload.developer_id || null,
   });
 
@@ -242,6 +334,9 @@ export async function updateBoardCard(
     column_id: string;
     column_title: string;
     old_column_title: string;
+    lane_id: string | null;
+    lane_title: string;
+    old_lane_title: string;
     title: string;
     description: string;
     work_item_type: QaBoardWorkItemType;
@@ -261,6 +356,7 @@ export async function updateBoardCard(
     .from("qa_board_cards")
     .update({
       column_id: payload.column_id,
+      lane_id: payload.lane_id,
       title: payload.title.trim(),
       description: payload.description.trim(),
       work_item_type: payload.work_item_type,
@@ -280,9 +376,17 @@ export async function updateBoardCard(
   if (error) throw error;
 
   const changes: string[] = [];
-  if (existing.column_id !== payload.column_id) {
+  const colChanged = existing.column_id !== payload.column_id;
+  const laneChanged = (existing.lane_id ?? null) !== (payload.lane_id ?? null);
+
+  if (colChanged) {
     changes.push(
       `Coluna: "${payload.old_column_title}" → "${payload.column_title}"`
+    );
+  }
+  if (laneChanged) {
+    changes.push(
+      `Status: "${payload.old_lane_title}" → "${payload.lane_title}"`
     );
   }
   if ((existing.developer_id ?? null) !== (payload.developer_id ?? null)) {
@@ -306,14 +410,12 @@ export async function updateBoardCard(
   if (changes.length > 0) {
     await supabase.from("qa_board_card_history").insert({
       card_id: existing.id,
-      action: existing.column_id !== payload.column_id ? "movido" : "editado",
+      action: colChanged || laneChanged ? "movido" : "editado",
       summary: changes.join(" • "),
-      from_column_title:
-        existing.column_id !== payload.column_id
-          ? payload.old_column_title
-          : null,
-      to_column_title:
-        existing.column_id !== payload.column_id ? payload.column_title : null,
+      from_column_title: colChanged ? payload.old_column_title : null,
+      to_column_title: colChanged ? payload.column_title : null,
+      from_lane_title: laneChanged ? payload.old_lane_title : null,
+      to_lane_title: laneChanged ? payload.lane_title : null,
       developer_id: payload.developer_id || null,
     });
   }
@@ -324,18 +426,22 @@ export async function updateBoardCard(
 export async function moveBoardCard(payload: {
   card: QaBoardCard;
   targetColumnId: string;
+  targetLaneId: string;
   fromColumnTitle: string;
   toColumnTitle: string;
-  targetColumnCardIds: string[];
+  fromLaneTitle: string;
+  toLaneTitle: string;
+  targetCellCardIds: string[];
 }): Promise<void> {
   const now = new Date().toISOString();
 
   await Promise.all(
-    payload.targetColumnCardIds.map((id, idx) =>
+    payload.targetCellCardIds.map((id, idx) =>
       supabase
         .from("qa_board_cards")
         .update({
           column_id: payload.targetColumnId,
+          lane_id: payload.targetLaneId,
           position: idx + 1,
           updated_at: now,
         })
@@ -343,13 +449,28 @@ export async function moveBoardCard(payload: {
     )
   );
 
-  if (payload.card.column_id !== payload.targetColumnId) {
+  const colChanged = payload.card.column_id !== payload.targetColumnId;
+  const laneChanged = payload.card.lane_id !== payload.targetLaneId;
+
+  if (colChanged || laneChanged) {
+    const parts: string[] = [];
+    if (colChanged) {
+      parts.push(
+        `Coluna: "${payload.fromColumnTitle}" → "${payload.toColumnTitle}"`
+      );
+    }
+    if (laneChanged) {
+      parts.push(`Status: "${payload.fromLaneTitle}" → "${payload.toLaneTitle}"`);
+    }
+
     await supabase.from("qa_board_card_history").insert({
       card_id: payload.card.id,
       action: "movido",
-      summary: `Movido de "${payload.fromColumnTitle}" para "${payload.toColumnTitle}"`,
-      from_column_title: payload.fromColumnTitle,
-      to_column_title: payload.toColumnTitle,
+      summary: parts.join(" • "),
+      from_column_title: colChanged ? payload.fromColumnTitle : null,
+      to_column_title: colChanged ? payload.toColumnTitle : null,
+      from_lane_title: laneChanged ? payload.fromLaneTitle : null,
+      to_lane_title: laneChanged ? payload.toLaneTitle : null,
       developer_id: payload.card.developer_id,
     });
   }
