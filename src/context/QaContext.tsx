@@ -6,6 +6,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import {
@@ -36,6 +37,7 @@ export interface ToastMessage {
   id: string;
   title: string;
   type: "success" | "error" | "info";
+  durationMs: number;
 }
 
 interface ToastContextValue {
@@ -89,18 +91,29 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
   // Relatório vem fechado por padrão
   const [reportOpen, setReportOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
+  const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
+    new Map()
+  );
 
   const dismissToast = useCallback((id: string) => {
+    const timer = toastTimersRef.current.get(id);
+    if (timer) {
+      clearTimeout(timer);
+      toastTimersRef.current.delete(id);
+    }
     setToasts((prev) => prev.filter((t) => t.id !== id));
   }, []);
 
   const notify = useCallback(
     (title: string, type: ToastMessage["type"] = "success") => {
       const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
-      setToasts((prev) => [...prev.slice(-3), { id, title, type }]);
-      setTimeout(() => {
+      const durationMs = type === "error" ? 3400 : 2400;
+      setToasts((prev) => [{ id, title, type, durationMs }, ...prev.slice(0, 3)]);
+      const timer = setTimeout(() => {
+        toastTimersRef.current.delete(id);
         dismissToast(id);
-      }, 3600);
+      }, durationMs);
+      toastTimersRef.current.set(id, timer);
     },
     [dismissToast]
   );

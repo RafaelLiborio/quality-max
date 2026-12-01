@@ -10,6 +10,7 @@ import {
   ClipboardList,
   FileText,
   Home,
+  Info,
   Layers,
   Maximize2,
   Moon,
@@ -38,35 +39,88 @@ const TOP_NAV_LINKS = [
 function ToastViewport() {
   const { toasts, dismissToast } = useToasts();
   return (
-    <div className="no-print fixed bottom-6 left-1/2 z-50 flex -translate-x-1/2 flex-col gap-2">
-      <AnimatePresence>
+    <div className="no-print pointer-events-none fixed top-4 right-4 z-[80] flex w-[calc(100vw-2rem)] max-w-[360px] flex-col items-end gap-2">
+      <AnimatePresence mode="popLayout" initial={false}>
         {toasts.map((t) => (
           <motion.div
             key={t.id}
-            initial={{ opacity: 0, y: 14, scale: 0.95 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.95 }}
-            transition={{ type: "spring", stiffness: 420, damping: 28 }}
+            layout="position"
+            initial={{ opacity: 0, x: 72, scale: 0.94 }}
+            animate={{ opacity: 1, x: 0, scale: 1 }}
+            exit={{
+              opacity: 0,
+              x: 84,
+              scale: 0.92,
+              transition: { duration: 0.16, ease: [0.4, 0, 1, 1] },
+            }}
+            transition={{
+              type: "spring",
+              stiffness: 520,
+              damping: 32,
+              mass: 0.72,
+            }}
+            drag="x"
+            dragConstraints={{ left: 0, right: 160 }}
+            dragElastic={0.18}
+            onDragEnd={(_, info) => {
+              if (info.offset.x > 60 || info.velocity.x > 300) {
+                dismissToast(t.id);
+              }
+            }}
             className={cn(
-              "flex items-center gap-3 rounded-xl border px-4.5 py-3 text-sm font-semibold shadow-xl",
+              "pointer-events-auto relative w-full cursor-grab overflow-hidden rounded-xl border bg-[var(--gmax-surface)]/95 px-3.5 py-2.5 text-[13px] font-semibold text-[var(--gmax-text)] shadow-lg backdrop-blur-md active:cursor-grabbing",
               t.type === "error"
-                ? "border-rose-200 bg-rose-50 text-rose-800 dark:border-rose-800 dark:bg-rose-950 dark:text-rose-200"
-                : "border-emerald-200 bg-[var(--gmax-surface)] text-[var(--gmax-text)] dark:border-emerald-800"
+                ? "border-rose-300/80 dark:border-rose-800/80"
+                : t.type === "info"
+                ? "border-[var(--gmax-blue)]/40"
+                : "border-emerald-300/80 dark:border-emerald-800/80"
             )}
           >
-            {t.type === "error" ? (
-              <AlertCircle className="h-4.5 w-4.5 text-rose-500" />
-            ) : (
-              <CheckCircle2 className="h-4.5 w-4.5 text-emerald-500" />
-            )}
-            <span>{t.title}</span>
-            <button
-              type="button"
-              onClick={() => dismissToast(t.id)}
-              className="ml-1 text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            <div className="flex items-center gap-2.5">
+              <span
+                className={cn(
+                  "flex h-6 w-6 shrink-0 items-center justify-center rounded-lg",
+                  t.type === "error"
+                    ? "bg-rose-500/15 text-rose-500"
+                    : t.type === "info"
+                    ? "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
+                    : "bg-emerald-500/15 text-emerald-500"
+                )}
+              >
+                {t.type === "error" ? (
+                  <AlertCircle className="h-4 w-4" />
+                ) : t.type === "info" ? (
+                  <Info className="h-4 w-4" />
+                ) : (
+                  <CheckCircle2 className="h-4 w-4" />
+                )}
+              </span>
+
+              <span className="min-w-0 flex-1 leading-snug">{t.title}</span>
+
+              <button
+                type="button"
+                onClick={() => dismissToast(t.id)}
+                className="flex h-6 w-6 shrink-0 items-center justify-center rounded-lg text-[var(--gmax-text-muted)] transition-colors hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
+                aria-label="Fechar aviso"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            </div>
+
+            <motion.div
+              initial={{ scaleX: 1 }}
+              animate={{ scaleX: 0 }}
+              transition={{ duration: t.durationMs / 1000, ease: "linear" }}
+              className={cn(
+                "absolute right-0 bottom-0 left-0 h-[2.5px] origin-left",
+                t.type === "error"
+                  ? "bg-rose-500"
+                  : t.type === "info"
+                  ? "bg-[var(--gmax-blue)]"
+                  : "bg-emerald-500"
+              )}
+            />
           </motion.div>
         ))}
       </AnimatePresence>
