@@ -132,6 +132,10 @@ export function BoardCardDrawer({
     if (!open) return;
 
     const onPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented) return;
+      const targetEl = e.target as HTMLElement | null;
+      if (targetEl?.closest?.("[data-rich-desc-editor='true']")) return;
+
       const items = e.clipboardData?.items;
       if (!items || items.length === 0) return;
 
