@@ -1,0 +1,470 @@
+import { QA_ATTACHMENTS_BUCKET, supabase } from "./supabase";
+import {
+  BOARD_PRIORITY_META,
+  BOARD_TYPE_META,
+  type QaBoardCard,
+  type QaBoardCardAttachment,
+  type QaBoardCardHistory,
+  type QaBoardColumn,
+  type QaBoardPriority,
+  type QaBoardWorkItemType,
+} from "./types";
+
+function slugifyColumn(title: string): string {
+  const base = title
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `${base || "coluna"}-${Date.now().toString(36).slice(-4)}`;
+}
+
+function sanitizeFileName(name: string): string {
+  return name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^a-zA-Z0-9._-]/g, "_")
+    .slice(-80);
+}
+
+export async function fetchBoardData(): Promise<{
+  columns: QaBoardColumn[];
+  cards: QaBoardCard[];
+}> {
+  const [colsRes, cardsRes, attsRes, histRes] = await Promise.all([
+    supabase
+      .from("qa_board_columns")
+      .select("*")
+      .order("position", { ascending: true }),
+    supabase
+      .from("qa_board_cards")
+      .select("*")
+      .order("position", { ascending: true })
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("qa_board_card_attachments")
+      .select("*")
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("qa_board_card_history")
+      .select("*")
+      .order("created_at", { ascending: false }),
+  ]);
+
+  if (colsRes.error) throw colsRes.error;
+  if (cardsRes.error) throw cardsRes.error;
+  if (attsRes.error) throw attsRes.error;
+  if (histRes.error) throw histRes.error;
+
+  const attsByCard = new Map<string, QaBoardCardAttachment[]>();
+  for (const att of (attsRes.data ?? []) as QaBoardCardAttachment[]) {
+    const arr = attsByCard.get(att.card_id) ?? [];
+    arr.push(att);
+    attsByCard.set(att.card_id, arr);
+  }
+
+  const histByCard = new Map<string, QaBoardCardHistory[]>();
+  for (const h of (histRes.data ?? []) as QaBoardCardHistory[]) {
+    const arr = histByCard.get(h.card_id) ?? [];
+    arr.push(h);
+    histByCard.set(h.card_id, arr);
+  }
+
+  const cards = ((cardsRes.data ?? []) as QaBoardCard[]).map((c) => ({
+    ...c,
+    attachments: attsByCard.get(c.id) ?? [],
+    history: histByCard.get(c.id) ?? [],
+  }));
+
+  return {
+    columns: (colsRes.data ?? []) as QaBoardColumn[],
+    cards,
+  };
+}
+
+// ============================================================================
+// COLUMNS CRUD
+// ============================================================================
+
+export async function createBoardColumn(payload: {
+  title: string;
+  color: string;
+  wip_limit: number | null;
+  position: number;
+  is_done: boolean;
+}): Promise<QaBoardColumn> {
+  const { data, error } = await supabase
+    .from("qa_board_columns")
+    .insert({
+      title: payload.title.trim(),
+      slug: slugifyColumn(payload.title),
+      color: payload.color || "#0052A5",
+      wip_limit: payload.wip_limit,
+      position: payload.position,
+      is_done: payload.is_done,
+    })
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaBoardColumn;
+}
+
+export async function updateBoardColumn(
+  id: string,
+  payload: Partial<{
+    title: string;
+    color: string;
+    wip_limit: number | null;
+    position: number;
+    is_done: boolean;
+  }>
+): Promise<QaBoardColumn> {
+  const { data, error } = await supabase
+    .from("qa_board_columns")
+    .update({
+      ...payload,
+      updated_at: new Date().toISOString(),
+    })
+    .eq("id", id)
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaBoardColumn;
+}
+
+export async function reorderBoardColumns(
+  orderedIds: string[]
+): Promise<void> {
+  const now = new Date().toISOString();
+  await Promise.all(
+    orderedIds.map((id, idx) =>
+      supabase
+        .from("qa_board_columns")
+        .update({ position: idx + 1, updated_at: now })
+        .eq("id", id)
+    )
+  );
+}
+
+export async function deleteBoardColumn(
+  columnId: string,
+  fallbackColumnId?: string
+): Promise<void> {
+  if (fallbackColumnId && fallbackColumnId !== columnId) {
+    const { error: moveErr } = await supabase
+      .from("qa_board_cards")
+      .update({
+        column_id: fallbackColumnId,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("column_id", columnId);
+    if (moveErr) throw moveErr;
+  }
+
+  const { error } = await supabase
+    .from("qa_board_columns")
+    .delete()
+    .eq("id", columnId);
+  if (error) throw error;
+}
+
+// ============================================================================
+// CARDS CRUD & DRAG-AND-DROP
+// ============================================================================
+
+export async function createBoardCard(payload: {
+  column_id: string;
+  column_title: string;
+  title: string;
+  description: string;
+  work_item_type: QaBoardWorkItemType;
+  priority: QaBoardPriority;
+  screen_key: string | null;
+  screen_name: string;
+  module_name: string;
+  developer_id: string | null;
+  developer_name?: string;
+  occurred_at: string;
+  due_date: string | null;
+  tags: string[];
+  position: number;
+  pendingFiles?: File[];
+}): Promise<QaBoardCard> {
+  const { data, error } = await supabase
+    .from("qa_board_cards")
+    .insert({
+      column_id: payload.column_id,
+      title: payload.title.trim(),
+      description: payload.description.trim(),
+      work_item_type: payload.work_item_type,
+      priority: payload.priority,
+      screen_key: payload.screen_key || null,
+      screen_name: payload.screen_name,
+      module_name: payload.module_name,
+      developer_id: payload.developer_id || null,
+      occurred_at: payload.occurred_at || new Date().toISOString(),
+      due_date: payload.due_date || null,
+      tags: payload.tags,
+      position: payload.position,
+    })
+    .select("*")
+    .single();
+  if (error) throw error;
+
+  const card = data as QaBoardCard;
+
+  const typeLabel = BOARD_TYPE_META[payload.work_item_type].label;
+  const parts = [`${typeLabel} criado na coluna "${payload.column_title}"`];
+  if (payload.screen_name) parts.push(`Tela: ${payload.screen_name}`);
+  if (payload.developer_name) parts.push(`Responsável: ${payload.developer_name}`);
+
+  await supabase.from("qa_board_card_history").insert({
+    card_id: card.id,
+    action: "criado",
+    summary: parts.join(" • "),
+    to_column_title: payload.column_title,
+    developer_id: payload.developer_id || null,
+  });
+
+  if (payload.pendingFiles && payload.pendingFiles.length > 0) {
+    for (const file of payload.pendingFiles) {
+      await uploadBoardCardAttachment(card.id, file);
+    }
+  }
+
+  return card;
+}
+
+export async function updateBoardCard(
+  existing: QaBoardCard,
+  payload: {
+    column_id: string;
+    column_title: string;
+    old_column_title: string;
+    title: string;
+    description: string;
+    work_item_type: QaBoardWorkItemType;
+    priority: QaBoardPriority;
+    screen_key: string | null;
+    screen_name: string;
+    module_name: string;
+    developer_id: string | null;
+    developer_name?: string;
+    occurred_at: string;
+    due_date: string | null;
+    tags: string[];
+  }
+): Promise<QaBoardCard> {
+  const now = new Date().toISOString();
+  const { data, error } = await supabase
+    .from("qa_board_cards")
+    .update({
+      column_id: payload.column_id,
+      title: payload.title.trim(),
+      description: payload.description.trim(),
+      work_item_type: payload.work_item_type,
+      priority: payload.priority,
+      screen_key: payload.screen_key || null,
+      screen_name: payload.screen_name,
+      module_name: payload.module_name,
+      developer_id: payload.developer_id || null,
+      occurred_at: payload.occurred_at,
+      due_date: payload.due_date || null,
+      tags: payload.tags,
+      updated_at: now,
+    })
+    .eq("id", existing.id)
+    .select("*")
+    .single();
+  if (error) throw error;
+
+  const changes: string[] = [];
+  if (existing.column_id !== payload.column_id) {
+    changes.push(
+      `Coluna: "${payload.old_column_title}" → "${payload.column_title}"`
+    );
+  }
+  if ((existing.developer_id ?? null) !== (payload.developer_id ?? null)) {
+    changes.push(
+      `Responsável: ${payload.developer_name || "Não atribuído"}`
+    );
+  }
+  if (existing.priority !== payload.priority) {
+    changes.push(`Prioridade: ${BOARD_PRIORITY_META[payload.priority].label}`);
+  }
+  if ((existing.screen_key ?? null) !== (payload.screen_key ?? null)) {
+    changes.push(`Tela: ${payload.screen_name || "Geral"}`);
+  }
+  if (existing.title !== payload.title.trim()) {
+    changes.push("Título atualizado");
+  }
+  if (existing.description !== payload.description.trim()) {
+    changes.push("Descrição atualizada");
+  }
+
+  if (changes.length > 0) {
+    await supabase.from("qa_board_card_history").insert({
+      card_id: existing.id,
+      action: existing.column_id !== payload.column_id ? "movido" : "editado",
+      summary: changes.join(" • "),
+      from_column_title:
+        existing.column_id !== payload.column_id
+          ? payload.old_column_title
+          : null,
+      to_column_title:
+        existing.column_id !== payload.column_id ? payload.column_title : null,
+      developer_id: payload.developer_id || null,
+    });
+  }
+
+  return data as QaBoardCard;
+}
+
+export async function moveBoardCard(payload: {
+  card: QaBoardCard;
+  targetColumnId: string;
+  fromColumnTitle: string;
+  toColumnTitle: string;
+  targetColumnCardIds: string[];
+}): Promise<void> {
+  const now = new Date().toISOString();
+
+  await Promise.all(
+    payload.targetColumnCardIds.map((id, idx) =>
+      supabase
+        .from("qa_board_cards")
+        .update({
+          column_id: payload.targetColumnId,
+          position: idx + 1,
+          updated_at: now,
+        })
+        .eq("id", id)
+    )
+  );
+
+  if (payload.card.column_id !== payload.targetColumnId) {
+    await supabase.from("qa_board_card_history").insert({
+      card_id: payload.card.id,
+      action: "movido",
+      summary: `Movido de "${payload.fromColumnTitle}" para "${payload.toColumnTitle}"`,
+      from_column_title: payload.fromColumnTitle,
+      to_column_title: payload.toColumnTitle,
+      developer_id: payload.card.developer_id,
+    });
+  }
+}
+
+export async function deleteBoardCard(card: QaBoardCard): Promise<void> {
+  const paths = (card.attachments ?? [])
+    .map((a) => a.storage_path)
+    .filter(Boolean);
+  if (paths.length > 0) {
+    await supabase.storage.from(QA_ATTACHMENTS_BUCKET).remove(paths);
+  }
+  const { error } = await supabase
+    .from("qa_board_cards")
+    .delete()
+    .eq("id", card.id);
+  if (error) throw error;
+}
+
+export async function addBoardCardHistoryNote(payload: {
+  card_id: string;
+  summary: string;
+  developer_id: string | null;
+}): Promise<QaBoardCardHistory> {
+  const { data, error } = await supabase
+    .from("qa_board_card_history")
+    .insert({
+      card_id: payload.card_id,
+      action: "comentario",
+      summary: payload.summary.trim(),
+      developer_id: payload.developer_id || null,
+    })
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaBoardCardHistory;
+}
+
+// ============================================================================
+// ATTACHMENTS (CTRL+V IMAGES)
+// ============================================================================
+
+export async function uploadBoardCardAttachment(
+  cardId: string,
+  file: File
+): Promise<QaBoardCardAttachment> {
+  const isVideo = file.type.startsWith("video/");
+  const isImage = file.type.startsWith("image/");
+  if (!isImage && !isVideo) {
+    throw new Error("Apenas imagens (PNG/JPG/WEBP/GIF) ou vídeos são aceitos.");
+  }
+
+  const ext = file.name.includes(".")
+    ? file.name.split(".").pop()
+    : isVideo
+    ? "mp4"
+    : "png";
+  const safeName = sanitizeFileName(
+    file.name || `board-ctrl-v-${Date.now()}.${ext}`
+  );
+  const storagePath = `boards/${cardId}/${Date.now()}-${Math.random()
+    .toString(36)
+    .slice(2, 7)}-${safeName}`;
+
+  const { error: uploadErr } = await supabase.storage
+    .from(QA_ATTACHMENTS_BUCKET)
+    .upload(storagePath, file, {
+      contentType: file.type,
+      upsert: false,
+    });
+  if (uploadErr) throw uploadErr;
+
+  const { data: urlData } = supabase.storage
+    .from(QA_ATTACHMENTS_BUCKET)
+    .getPublicUrl(storagePath);
+
+  const { data: row, error: dbErr } = await supabase
+    .from("qa_board_card_attachments")
+    .insert({
+      card_id: cardId,
+      file_name: file.name || safeName,
+      file_type: isVideo ? "video" : "image",
+      mime_type: file.type,
+      file_size: file.size,
+      storage_path: storagePath,
+      public_url: urlData.publicUrl,
+    })
+    .select("*")
+    .single();
+
+  if (dbErr) {
+    await supabase.storage.from(QA_ATTACHMENTS_BUCKET).remove([storagePath]);
+    throw dbErr;
+  }
+
+  await supabase.from("qa_board_card_history").insert({
+    card_id: cardId,
+    action: "anexo",
+    summary: `Imagem/evidência adicionada: ${file.name || safeName}`,
+  });
+
+  return row as QaBoardCardAttachment;
+}
+
+export async function deleteBoardCardAttachment(
+  att: QaBoardCardAttachment
+): Promise<void> {
+  if (att.storage_path) {
+    await supabase.storage
+      .from(QA_ATTACHMENTS_BUCKET)
+      .remove([att.storage_path]);
+  }
+  const { error } = await supabase
+    .from("qa_board_card_attachments")
+    .delete()
+    .eq("id", att.id);
+  if (error) throw error;
+}

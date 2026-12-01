@@ -12,6 +12,7 @@ import {
   History,
   Plus,
   Save,
+  SquareKanban,
   Star,
   UserPlus,
 } from "lucide-react";
@@ -245,6 +246,14 @@ function ScreenWorkspaceInner() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href={`/boards?screen=${encodeURIComponent(screenKey)}`}
+            className="inline-flex items-center gap-2 rounded-xl border bg-[var(--gmax-surface)] px-3.5 py-2.5 text-sm font-semibold text-[var(--gmax-text)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+          >
+            <SquareKanban className="h-4 w-4 text-[var(--gmax-blue)]" />
+            <span>Bugs no Board</span>
+          </Link>
+
           <motion.button
             whileTap={{ scale: 0.96 }}
             type="button"

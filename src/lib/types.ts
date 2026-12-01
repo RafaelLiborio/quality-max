@@ -121,6 +121,140 @@ export interface QaCustomNode {
   updated_at: string;
 }
 
+export type QaBoardWorkItemType = "bug" | "alteracao" | "melhoria" | "tarefa";
+export type QaBoardPriority = "critica" | "alta" | "media" | "baixa";
+
+export interface QaBoardColumn {
+  id: string;
+  title: string;
+  slug: string;
+  color: string;
+  wip_limit: number | null;
+  position: number;
+  is_done: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QaBoardCardAttachment {
+  id: string;
+  card_id: string;
+  file_name: string;
+  file_type: "image" | "video";
+  mime_type: string;
+  file_size: number;
+  storage_path: string;
+  public_url: string;
+  created_at: string;
+}
+
+export interface QaBoardCardHistory {
+  id: string;
+  card_id: string;
+  action: string;
+  summary: string;
+  from_column_title: string | null;
+  to_column_title: string | null;
+  developer_id: string | null;
+  changed_by: string;
+  created_at: string;
+}
+
+export interface QaBoardCard {
+  id: string;
+  code: number;
+  column_id: string;
+  title: string;
+  description: string;
+  work_item_type: QaBoardWorkItemType;
+  priority: QaBoardPriority;
+  screen_key: string | null;
+  screen_name: string;
+  module_name: string;
+  developer_id: string | null;
+  occurred_at: string;
+  due_date: string | null;
+  tags: string[];
+  position: number;
+  created_at: string;
+  updated_at: string;
+  attachments?: QaBoardCardAttachment[];
+  history?: QaBoardCardHistory[];
+}
+
+export const BOARD_TYPE_META: Record<
+  QaBoardWorkItemType,
+  {
+    label: string;
+    accentColor: string;
+    dotClass: string;
+    badgeClass: string;
+  }
+> = {
+  bug: {
+    label: "Bug",
+    accentColor: "#E11D48",
+    dotClass: "bg-rose-500",
+    badgeClass:
+      "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800",
+  },
+  alteracao: {
+    label: "Alteração",
+    accentColor: "#D97706",
+    dotClass: "bg-amber-500",
+    badgeClass:
+      "bg-amber-50 text-amber-800 border-amber-200 dark:bg-amber-950/60 dark:text-amber-300 dark:border-amber-800",
+  },
+  melhoria: {
+    label: "Melhoria",
+    accentColor: "#7C3AED",
+    dotClass: "bg-violet-500",
+    badgeClass:
+      "bg-violet-50 text-violet-700 border-violet-200 dark:bg-violet-950/60 dark:text-violet-300 dark:border-violet-800",
+  },
+  tarefa: {
+    label: "Tarefa",
+    accentColor: "#0052A5",
+    dotClass: "bg-blue-600",
+    badgeClass:
+      "bg-sky-50 text-sky-700 border-sky-200 dark:bg-sky-950/60 dark:text-sky-300 dark:border-sky-800",
+  },
+};
+
+export const BOARD_PRIORITY_META: Record<
+  QaBoardPriority,
+  {
+    label: string;
+    dotClass: string;
+    badgeClass: string;
+  }
+> = {
+  critica: {
+    label: "Crítica",
+    dotClass: "bg-rose-600",
+    badgeClass:
+      "bg-rose-100 text-rose-800 border-rose-300 dark:bg-rose-950 dark:text-rose-200 dark:border-rose-800",
+  },
+  alta: {
+    label: "Alta",
+    dotClass: "bg-amber-500",
+    badgeClass:
+      "bg-amber-100 text-amber-800 border-amber-300 dark:bg-amber-950 dark:text-amber-200 dark:border-amber-800",
+  },
+  media: {
+    label: "Média",
+    dotClass: "bg-sky-500",
+    badgeClass:
+      "bg-sky-100 text-sky-800 border-sky-200 dark:bg-sky-950 dark:text-sky-200 dark:border-sky-800",
+  },
+  baixa: {
+    label: "Baixa",
+    dotClass: "bg-slate-400",
+    badgeClass:
+      "bg-slate-100 text-slate-700 border-slate-200 dark:bg-slate-800 dark:text-slate-300 dark:border-slate-700",
+  },
+};
+
 export const QA_STATUS_META: Record<
   QaScreenStatus,
   {

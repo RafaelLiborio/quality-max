@@ -15,6 +15,7 @@ import {
   Moon,
   RefreshCw,
   Search,
+  SquareKanban,
   Sun,
   Users,
   X,
@@ -29,6 +30,7 @@ import { cn } from "@/lib/utils";
 const TOP_NAV_LINKS = [
   { href: "/", label: "Início", icon: Home },
   { href: "/checklists", label: "Checklists", icon: ClipboardList },
+  { href: "/boards", label: "Boards", icon: SquareKanban },
   { href: "/desenvolvedores", label: "Desenvolvedores", icon: Users },
   { href: "/modulos", label: "Telas & Módulos", icon: Layers },
 ];
