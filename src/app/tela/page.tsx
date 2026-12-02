@@ -455,7 +455,19 @@ function ScreenWorkspaceInner() {
           <div className="flex flex-col justify-end">
             <button
               type="button"
-              onClick={() => setHasChanges((v) => !v)}
+              onClick={() => {
+                setHasChanges((prev) => {
+                  const next = !prev;
+                  if (next) {
+                    setStatus("com_alteracao");
+                  } else {
+                    setStatus((curr) =>
+                      curr === "com_alteracao" ? "pendente" : curr
+                    );
+                  }
+                  return next;
+                });
+              }}
               className={cn(
                 "flex min-h-[42px] items-center justify-between rounded-xl border px-4 py-2 text-sm font-semibold transition-colors",
                 hasChanges
