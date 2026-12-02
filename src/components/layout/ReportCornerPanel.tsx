@@ -18,6 +18,10 @@ import {
 } from "lucide-react";
 import { useQa } from "@/context/QaContext";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
+import {
+  extractDescriptionImages,
+  stripDescriptionImages,
+} from "@/lib/board-api";
 import { QA_STATUS_META, type QaScreenStatus } from "@/lib/types";
 import { cn, formatShortDateBr } from "@/lib/utils";
 
@@ -142,6 +146,8 @@ function ReportPanelBody() {
     const lines = filteredReviews.map((r) => {
       const dev = r.developer_id ? devMap.get(r.developer_id)?.name ?? "" : "";
       const st = QA_STATUS_META[r.status as QaScreenStatus]?.label ?? r.status;
+      const inlineCount = extractDescriptionImages(r.notes).length;
+      const cleanNotes = stripDescriptionImages(r.notes);
       return [
         r.screen_name,
         r.module_name,
@@ -150,8 +156,8 @@ function ReportPanelBody() {
         r.has_changes ? "Sim" : "Não",
         dev || "Não atribuído",
         String(runsByScreen.get(r.screen_key) ?? 0),
-        String(attachmentsByScreen.get(r.screen_key) ?? 0),
-        r.notes.replace(/[\r\n]+/g, " "),
+        String((attachmentsByScreen.get(r.screen_key) ?? 0) + inlineCount),
+        cleanNotes.replace(/[\r\n]+/g, " "),
         r.verified_at ? formatShortDateBr(r.verified_at) : "",
       ]
         .map((cell) => `"${String(cell).replace(/"/g, '""')}"`)
@@ -182,9 +188,10 @@ function ReportPanelBody() {
           ? devMap.get(r.developer_id)?.name ?? "—"
           : "—";
         const st = QA_STATUS_META[r.status]?.label ?? r.status;
+        const cleanNotes = stripDescriptionImages(r.notes);
         return `| ${r.screen_name} | ${r.module_name} | ${st} | ${
           r.has_changes ? "Sim" : "Não"
-        } | ${dev} | ${r.notes.replace(/[\r\n|]+/g, " ").slice(0, 80)} |`;
+        } | ${dev} | ${cleanNotes.replace(/[\r\n|]+/g, " ").slice(0, 80)} |`;
       }),
     ];
     await navigator.clipboard.writeText(mdLines.join("\n"));
@@ -347,6 +354,9 @@ function ReportPanelBody() {
             const statusMeta = QA_STATUS_META[rev.status];
             const runCount = runsByScreen.get(rev.screen_key) ?? 0;
             const attCount = attachmentsByScreen.get(rev.screen_key) ?? 0;
+            const inlineImgCount = extractDescriptionImages(rev.notes).length;
+            const totalAttCount = attCount + inlineImgCount;
+            const cleanNotes = stripDescriptionImages(rev.notes);
 
             return (
               <Link
@@ -409,21 +419,21 @@ function ReportPanelBody() {
                         {runCount}
                       </span>
                     )}
-                    {attCount > 0 && (
+                    {totalAttCount > 0 && (
                       <span
                         className="inline-flex items-center gap-1"
-                        title="Anexos"
+                        title="Anexos / Prints"
                       >
                         <Paperclip className="h-3.5 w-3.5" />
-                        {attCount}
+                        {totalAttCount}
                       </span>
                     )}
                   </div>
                 </div>
 
-                {rev.notes && (
+                {cleanNotes && (
                   <p className="mt-2.5 line-clamp-2 rounded-lg bg-[var(--gmax-bg)] px-2.5 py-1.5 text-xs text-[var(--gmax-text-muted)]">
-                    {rev.notes}
+                    {cleanNotes}
                   </p>
                 )}
               </Link>

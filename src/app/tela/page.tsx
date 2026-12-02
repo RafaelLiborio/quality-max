@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
@@ -9,6 +9,7 @@ import {
   ChevronDown,
   GitCommitHorizontal,
   History,
+  ImagePlus,
   Save,
   SquareKanban,
   Star,
@@ -17,9 +18,13 @@ import {
 import { ErpIcon } from "@/components/ui/ErpIcon";
 import { AnimatedCollapse } from "@/components/ui/AnimatedCollapse";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
-import { MediaAttachmentsPanel } from "@/components/qa/MediaAttachmentsPanel";
+import {
+  RichDescriptionEditor,
+  type RichDescriptionHandle,
+} from "@/components/boards/RichDescriptionEditor";
 import { ScreenChecklistRunCard } from "@/components/qa/ScreenChecklistRunCard";
 import { useQa } from "@/context/QaContext";
+import { extractDescriptionImages, stripDescriptionImages } from "@/lib/board-api";
 import {
   fetchScreenReviewHistory,
   upsertScreenReview,
@@ -69,8 +74,61 @@ function ScreenWorkspaceInner() {
   const [developerId, setDeveloperId] = useState<string>("");
   const [notes, setNotes] = useState("");
   const [savingReview, setSavingReview] = useState(false);
+  const [uploadingInline, setUploadingInline] = useState(false);
+  const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [history, setHistory] = useState<QaScreenReviewHistory[]>([]);
   const [historyOpen, setHistoryOpen] = useState(true);
+
+  const descEditorRef = useRef<RichDescriptionHandle | null>(null);
+  const fileInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => {
+      if (e.defaultPrevented) return;
+      const targetEl = e.target as HTMLElement | null;
+      if (targetEl?.closest?.("[data-rich-desc-editor='true']")) return;
+
+      const items = e.clipboardData?.items;
+      if (!items || items.length === 0) return;
+
+      const files: File[] = [];
+      for (const item of Array.from(items)) {
+        if (item.kind === "file" && item.type.startsWith("image/")) {
+          const blob = item.getAsFile();
+          if (blob) {
+            const ext = blob.type.split("/")[1]?.replace("jpeg", "jpg") || "png";
+            files.push(
+              new File(
+                [blob],
+                blob.name && blob.name !== "image.png"
+                  ? blob.name
+                  : `print-${Date.now()}.${ext}`,
+                { type: blob.type }
+              )
+            );
+          }
+        }
+      }
+
+      if (files.length > 0) {
+        e.preventDefault();
+        descEditorRef.current?.insertPastedFiles(files);
+      }
+    };
+
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && lightboxUrl) {
+        setLightboxUrl(null);
+      }
+    };
+
+    window.addEventListener("paste", onPaste);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("paste", onPaste);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, [lightboxUrl]);
 
   useEffect(() => {
     if (existingReview) {
@@ -123,6 +181,10 @@ function ScreenWorkspaceInner() {
 
   const handleSaveReview = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (uploadingInline) {
+      notify("Aguarde o envio da imagem terminar antes de salvar.", "info");
+      return;
+    }
     setSavingReview(true);
     try {
       const saved = await upsertScreenReview({
@@ -156,7 +218,7 @@ function ScreenWorkspaceInner() {
   }, [developers]);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
+    <div className="mx-auto max-w-6xl space-y-6">
       {/* Cabeçalho da Tela */}
       <motion.div
         initial={{ opacity: 0, y: 8 }}
@@ -323,16 +385,51 @@ function ScreenWorkspaceInner() {
           </div>
         </div>
 
-        <div className="mt-4">
-          <label className="mb-1.5 block text-[13px] font-semibold text-[var(--gmax-text)]">
-            Observações / Detalhes da Verificação ou Alteração
-          </label>
-          <textarea
-            rows={3}
+        <div className="mt-5">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <label className="text-[13px] font-semibold text-[var(--gmax-text)]">
+              Observações / Detalhes da Verificação ou Alteração
+            </label>
+            <div className="flex items-center gap-2">
+              <span className="hidden rounded-lg bg-[var(--gmax-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--gmax-text-muted)] sm:inline-flex">
+                Pressione <kbd className="mx-1 font-mono font-bold">Ctrl+V</kbd>{" "}
+                para colar prints
+              </span>
+              <input
+                ref={fileInputRef}
+                type="file"
+                accept="image/*"
+                multiple
+                className="hidden"
+                onChange={(e) => {
+                  const picked = Array.from(e.target.files ?? []).filter((f) =>
+                    f.type.startsWith("image/")
+                  );
+                  if (picked.length > 0) {
+                    descEditorRef.current?.insertPastedFiles(picked);
+                  }
+                  e.target.value = "";
+                }}
+              />
+              <button
+                type="button"
+                onClick={() => fileInputRef.current?.click()}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--gmax-blue)]/30 bg-[var(--gmax-blue-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--gmax-blue)] transition-colors hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue)] hover:text-white"
+              >
+                <ImagePlus className="h-3.5 w-3.5" />
+                <span>Anexar print</span>
+              </button>
+            </div>
+          </div>
+
+          <RichDescriptionEditor
+            ref={descEditorRef}
             value={notes}
-            onChange={(e) => setNotes(e.target.value)}
-            placeholder="Descreva o que foi testado, bugs encontrados ou ajustes realizados pelo Dev..."
-            className="w-full rounded-xl border bg-[var(--gmax-bg)] px-4 py-3 text-sm text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:border-[var(--gmax-blue)] focus:outline-none"
+            onChange={setNotes}
+            onOpenLightbox={setLightboxUrl}
+            onUploadingChange={setUploadingInline}
+            placeholder="Descreva o que foi testado, bugs encontrados ou cole prints direto aqui com Ctrl+V ou arrastando..."
+            className="min-h-[300px] sm:min-h-[380px] lg:min-h-[440px] max-h-[68vh] resize-y"
           />
         </div>
 
@@ -343,11 +440,17 @@ function ScreenWorkspaceInner() {
           <motion.button
             whileTap={{ scale: 0.97 }}
             type="submit"
-            disabled={savingReview}
+            disabled={savingReview || uploadingInline}
             className="inline-flex items-center gap-2 rounded-xl bg-[var(--gmax-blue)] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[var(--gmax-blue-hover)] disabled:opacity-60"
           >
             <Save className="h-4.5 w-4.5" />
-            <span>{savingReview ? "Salvando..." : "Salvar Verificação"}</span>
+            <span>
+              {uploadingInline
+                ? "Enviando imagem..."
+                : savingReview
+                ? "Salvando..."
+                : "Salvar Verificação"}
+            </span>
           </motion.button>
         </div>
       </form>
@@ -360,9 +463,6 @@ function ScreenWorkspaceInner() {
           ))}
         </section>
       )}
-
-      {/* Anexos com Ctrl+V */}
-      <MediaAttachmentsPanel screenKey={screenKey} runs={screenRuns} />
 
       {/* Histórico de Verificações recolhível */}
       {history.length > 0 && (
@@ -378,55 +478,96 @@ function ScreenWorkspaceInner() {
                 Histórico de Verificações ({history.length})
               </h3>
             </div>
-            <motion.span
-              animate={{ rotate: historyOpen ? 180 : 0 }}
-              transition={{ type: "spring", stiffness: 380, damping: 28 }}
-              className="text-[var(--gmax-text-muted)]"
-            >
-              <ChevronDown className="h-4.5 w-4.5" />
-            </motion.span>
+            <ChevronDown
+              className={cn(
+                "h-4.5 w-4.5 text-[var(--gmax-text-muted)] transition-transform duration-150",
+                historyOpen && "rotate-180"
+              )}
+            />
           </button>
 
           <AnimatedCollapse open={historyOpen}>
             <div className="mt-4 space-y-2.5">
-              {history.map((h) => (
-                <div
-                  key={h.id}
-                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-[var(--gmax-bg)]/50 px-4 py-2.5 text-sm"
-                >
-                  <div className="flex flex-wrap items-center gap-2.5">
-                    <span
-                      className={cn(
-                        "rounded-full border px-2.5 py-0.5 text-xs font-semibold",
-                        QA_STATUS_META[h.status]?.badgeClass
-                      )}
-                    >
-                      {QA_STATUS_META[h.status]?.label ?? h.status}
-                    </span>
-                    {h.has_changes && (
-                      <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-                        Alteração
-                      </span>
-                    )}
-                    {h.developer_id && (
-                      <span className="font-semibold text-[var(--gmax-text)]">
-                        Dev: {devMap.get(h.developer_id) ?? "—"}
-                      </span>
-                    )}
-                    {h.notes && (
+              {history.map((h) => {
+                const cleanNotes = stripDescriptionImages(h.notes);
+                const hImages = extractDescriptionImages(h.notes);
+                return (
+                  <div
+                    key={h.id}
+                    className="space-y-2 rounded-xl border bg-[var(--gmax-bg)]/50 px-4 py-3 text-sm"
+                  >
+                    <div className="flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex flex-wrap items-center gap-2.5">
+                        <span
+                          className={cn(
+                            "rounded-full border px-2.5 py-0.5 text-xs font-semibold",
+                            QA_STATUS_META[h.status]?.badgeClass
+                          )}
+                        >
+                          {QA_STATUS_META[h.status]?.label ?? h.status}
+                        </span>
+                        {h.has_changes && (
+                          <span className="rounded-md bg-amber-100 px-2 py-0.5 text-xs font-semibold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+                            Alteração
+                          </span>
+                        )}
+                        {h.developer_id && (
+                          <span className="font-semibold text-[var(--gmax-text)]">
+                            Dev: {devMap.get(h.developer_id) ?? "—"}
+                          </span>
+                        )}
+                        {cleanNotes && (
+                          <span className="text-xs text-[var(--gmax-text-muted)]">
+                            — {cleanNotes}
+                          </span>
+                        )}
+                      </div>
                       <span className="text-xs text-[var(--gmax-text-muted)]">
-                        — {h.notes}
+                        {formatDateTimeBr(h.created_at)}
                       </span>
+                    </div>
+
+                    {hImages.length > 0 && (
+                      <div className="flex flex-wrap gap-2 pt-1">
+                        {hImages.map((url, idx) => (
+                          <button
+                            key={idx}
+                            type="button"
+                            onClick={() => setLightboxUrl(url)}
+                            className="overflow-hidden rounded-lg border bg-[var(--gmax-surface)] transition-transform hover:scale-[1.03]"
+                            title="Ampliar print"
+                          >
+                            {/* eslint-disable-next-line @next/next/no-img-element */}
+                            <img
+                              src={url}
+                              alt={`Print ${idx + 1}`}
+                              loading="lazy"
+                              className="h-12 w-16 object-cover"
+                            />
+                          </button>
+                        ))}
+                      </div>
                     )}
                   </div>
-                  <span className="text-xs text-[var(--gmax-text-muted)]">
-                    {formatDateTimeBr(h.created_at)}
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
           </AnimatedCollapse>
         </section>
+      )}
+
+      {lightboxUrl && (
+        <div
+          onClick={() => setLightboxUrl(null)}
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-6"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={lightboxUrl}
+            alt="Evidência ampliada"
+            className="max-h-[88vh] max-w-full rounded-xl object-contain"
+          />
+        </div>
       )}
     </div>
   );
@@ -436,7 +577,7 @@ export default function ScreenWorkspacePage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-5xl rounded-2xl border bg-[var(--gmax-surface)] p-10 text-center text-sm text-[var(--gmax-text-muted)]">
+        <div className="mx-auto max-w-6xl rounded-2xl border bg-[var(--gmax-surface)] p-10 text-center text-sm text-[var(--gmax-text-muted)]">
           Carregando tela de QA...
         </div>
       }

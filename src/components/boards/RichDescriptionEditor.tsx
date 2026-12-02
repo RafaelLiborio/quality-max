@@ -12,6 +12,7 @@ import React, {
 import { Loader2, Maximize2, X } from "lucide-react";
 import { uploadBoardInlineImage } from "@/lib/board-api";
 import { useQa } from "@/context/QaContext";
+import { cn } from "@/lib/utils";
 
 export interface RichDescriptionHandle {
   insertPastedFiles: (files: File[]) => void;
@@ -181,6 +182,7 @@ export const RichDescriptionEditor = React.memo(
   const [uploadingCount, setUploadingCount] = useState(0);
   const [focusedTextIndex, setFocusedTextIndex] = useState<number>(0);
   const [selectedImageId, setSelectedImageId] = useState<string | null>(null);
+  const [isDragOver, setIsDragOver] = useState(false);
   const lastPasteTimestampRef = useRef<number>(0);
   const textareaRefs = useRef<Map<number, HTMLTextAreaElement>>(new Map());
   const pendingFocusRef = useRef<{ index: number; cursorPos: number } | null>(null);
@@ -396,13 +398,39 @@ export const RichDescriptionEditor = React.memo(
           }
         }
       }}
+      onDragOver={(e) => {
+        if (e.dataTransfer?.types?.includes("Files")) {
+          e.preventDefault();
+          if (!isDragOver) setIsDragOver(true);
+        }
+      }}
+      onDragLeave={(e) => {
+        if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+          setIsDragOver(false);
+        }
+      }}
+      onDrop={(e) => {
+        e.preventDefault();
+        setIsDragOver(false);
+        const files = Array.from(e.dataTransfer?.files ?? []).filter((f) =>
+          f.type.startsWith("image/")
+        );
+        if (files.length > 0) {
+          void insertImagesAtCursor(files);
+        }
+      }}
       onClick={(e) => {
         // Clicar no fundo vazio do editor foca o último bloco de texto (padrão ClipNote)
         if (e.target === e.currentTarget) {
           focusLastTextBlock();
         }
       }}
-      className={`qa-scroll relative flex flex-1 flex-col min-h-[380px] max-h-[560px] w-full cursor-text overflow-y-auto rounded-xl border border-[var(--gmax-border)] bg-[var(--gmax-bg)] px-4 py-3.5 transition-colors focus-within:border-[var(--gmax-blue)] focus-within:ring-2 focus-within:ring-[var(--gmax-blue)]/15 focus:outline-none ${className}`}
+      className={cn(
+        "qa-scroll relative flex min-h-[280px] sm:min-h-[340px] lg:min-h-[400px] max-h-[62vh] w-full flex-1 cursor-text flex-col overflow-y-auto rounded-xl border border-[var(--gmax-border)] bg-[var(--gmax-bg)] px-4 py-3.5 transition-colors focus-within:border-[var(--gmax-blue)] focus-within:ring-2 focus-within:ring-[var(--gmax-blue)]/15 focus:outline-none",
+        isDragOver &&
+          "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)]/30 ring-2 ring-[var(--gmax-blue)]/25",
+        className
+      )}
     >
       <div
         className="flex-1 space-y-2"
