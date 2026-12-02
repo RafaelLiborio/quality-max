@@ -27,7 +27,11 @@ import {
 } from "@/components/boards/RichDescriptionEditor";
 import { ScreenChecklistRunCard } from "@/components/qa/ScreenChecklistRunCard";
 import { useQa } from "@/context/QaContext";
-import { extractDescriptionImages, stripDescriptionImages } from "@/lib/board-api";
+import {
+  extractDescriptionImages,
+  stripDescriptionImages,
+  syncScreenReviewToBoardCard,
+} from "@/lib/board-api";
 import { hasInlineDataImageHtml } from "@/lib/clipboard-html";
 import {
   fetchScreenReviewHistory,
@@ -237,6 +241,7 @@ function ScreenWorkspaceInner() {
     }
     setSavingReview(true);
     try {
+      const previousStatus = existingReview?.status ?? null;
       const saved = await upsertScreenReview({
         screen_key: screenKey,
         screen_name: screenMeta.label,
@@ -246,10 +251,35 @@ function ScreenWorkspaceInner() {
         developer_id: developerId || null,
         notes,
       });
+
+      const devName = developerId ? devMap.get(developerId) : undefined;
+      let boardSyncError: string | null = null;
+      try {
+        await syncScreenReviewToBoardCard({
+          review: saved,
+          previousStatus,
+          developerName: devName,
+        });
+      } catch (syncErr) {
+        boardSyncError =
+          syncErr instanceof Error
+            ? syncErr.message
+            : "Erro ao sincronizar no Board.";
+      }
+
       await refreshAll();
       const hist = await fetchScreenReviewHistory(saved.id);
       setHistory(hist);
-      notify(`Verificação de "${screenMeta.label}" salva!`);
+      if (boardSyncError) {
+        notify(
+          `Verificação salva, mas não foi possível sincronizar no Board: ${boardSyncError}`,
+          "error"
+        );
+      } else {
+        notify(
+          `Verificação de "${screenMeta.label}" salva e sincronizada no Board!`
+        );
+      }
     } catch (err) {
       notify(
         err instanceof Error ? err.message : "Erro ao salvar verificação.",
@@ -554,7 +584,7 @@ function ScreenWorkspaceInner() {
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs text-[var(--gmax-text-muted)]">
-            As alterações salvas atualizam o relatório do canto direito automaticamente.
+            As alterações salvas atualizam o relatório e o Board de QA &amp; Bugs automaticamente.
           </div>
           <motion.button
             whileTap={{ scale: 0.97 }}

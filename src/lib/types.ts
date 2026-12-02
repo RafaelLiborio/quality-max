@@ -178,6 +178,7 @@ export interface QaBoardCardHistory {
 export interface QaBoardCard {
   id: string;
   code: number;
+  screen_review_id?: string | null;
   column_id: string;
   lane_id: string | null;
   title: string;

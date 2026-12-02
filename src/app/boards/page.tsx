@@ -21,7 +21,12 @@ import { BoardCardItem } from "@/components/boards/BoardCardItem";
 import { BoardCardDrawer } from "@/components/boards/BoardCardDrawer";
 import { BoardColumnsConfigDrawer } from "@/components/boards/BoardColumnsConfigDrawer";
 import { BoardHistoryView } from "@/components/boards/BoardHistoryView";
-import { fetchBoardData, moveBoardCard } from "@/lib/board-api";
+import {
+  fetchBoardData,
+  getBoardMemoryCache,
+  moveBoardCard,
+  setBoardMemoryCache,
+} from "@/lib/board-api";
 import {
   BOARD_TYPE_META,
   type QaBoardCard,
@@ -31,29 +36,19 @@ import {
 } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-// Cache em memória (stale-while-revalidate) para abertura instantânea ao navegar para /boards
-let boardMemoryCache: {
-  columns: QaBoardColumn[];
-  lanes: QaBoardLane[];
-  cards: QaBoardCard[];
-} | null = null;
-
 function BoardsWorkspaceInner() {
   const searchParams = useSearchParams();
   const initialScreenParam = searchParams.get("screen") ?? "";
 
   const { developers, allScreens, notify } = useQa();
+  const initialCache = getBoardMemoryCache();
 
-  const [loading, setLoading] = useState(!boardMemoryCache);
+  const [loading, setLoading] = useState(!initialCache);
   const [columns, setColumns] = useState<QaBoardColumn[]>(
-    boardMemoryCache?.columns ?? []
+    initialCache?.columns ?? []
   );
-  const [lanes, setLanes] = useState<QaBoardLane[]>(
-    boardMemoryCache?.lanes ?? []
-  );
-  const [cards, setCards] = useState<QaBoardCard[]>(
-    boardMemoryCache?.cards ?? []
-  );
+  const [lanes, setLanes] = useState<QaBoardLane[]>(initialCache?.lanes ?? []);
+  const [cards, setCards] = useState<QaBoardCard[]>(initialCache?.cards ?? []);
 
   const [viewMode, setViewMode] = useState<"kanban" | "history">("kanban");
   const [collapsedLanes, setCollapsedLanes] = useState<Record<string, boolean>>(
@@ -92,7 +87,7 @@ function BoardsWorkspaceInner() {
       try {
         if (!silent) setLoading(true);
         const data = await fetchBoardData();
-        boardMemoryCache = data;
+        setBoardMemoryCache(data);
         setColumns(data.columns);
         setLanes(data.lanes);
         setCards(data.cards);
@@ -109,7 +104,7 @@ function BoardsWorkspaceInner() {
   );
 
   useEffect(() => {
-    void loadBoard(Boolean(boardMemoryCache));
+    void loadBoard(Boolean(getBoardMemoryCache()));
   }, [loadBoard]);
 
   const devMap = useMemo(() => {
@@ -390,8 +385,9 @@ function BoardsWorkspaceInner() {
         : c
     );
     setCards(nextCards);
-    if (boardMemoryCache) {
-      boardMemoryCache = { ...boardMemoryCache, cards: nextCards };
+    const cachedBoard = getBoardMemoryCache();
+    if (cachedBoard) {
+      setBoardMemoryCache({ ...cachedBoard, cards: nextCards });
     }
 
     try {

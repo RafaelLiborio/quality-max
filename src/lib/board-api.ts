@@ -2,6 +2,7 @@ import { QA_ATTACHMENTS_BUCKET, supabase } from "./supabase";
 import {
   BOARD_PRIORITY_META,
   BOARD_TYPE_META,
+  QA_STATUS_META,
   type QaBoardCard,
   type QaBoardCardAttachment,
   type QaBoardCardHistory,
@@ -9,7 +10,29 @@ import {
   type QaBoardLane,
   type QaBoardPriority,
   type QaBoardWorkItemType,
+  type QaScreenReview,
+  type QaScreenStatus,
 } from "./types";
+
+export interface BoardDataSnapshot {
+  columns: QaBoardColumn[];
+  lanes: QaBoardLane[];
+  cards: QaBoardCard[];
+}
+
+let boardMemoryCache: BoardDataSnapshot | null = null;
+
+export function getBoardMemoryCache(): BoardDataSnapshot | null {
+  return boardMemoryCache;
+}
+
+export function setBoardMemoryCache(data: BoardDataSnapshot | null): void {
+  boardMemoryCache = data;
+}
+
+export function clearBoardMemoryCache(): void {
+  boardMemoryCache = null;
+}
 
 function slugifyItem(title: string, fallback = "item"): string {
   const base = title
@@ -260,6 +283,7 @@ export async function deleteBoardLane(
 // ============================================================================
 
 export async function createBoardCard(payload: {
+  screen_review_id?: string | null;
   column_id: string;
   column_title: string;
   lane_id: string | null;
@@ -282,6 +306,7 @@ export async function createBoardCard(payload: {
   const { data, error } = await supabase
     .from("qa_board_cards")
     .insert({
+      screen_review_id: payload.screen_review_id ?? null,
       column_id: payload.column_id,
       lane_id: payload.lane_id,
       title: payload.title.trim(),
@@ -636,4 +661,241 @@ export async function uploadBoardInlineImage(file: File): Promise<string> {
     .getPublicUrl(storagePath);
 
   return urlData.publicUrl;
+}
+
+// ============================================================================
+// AUTO-SYNC SCREEN REVIEWS -> BOARD CARDS
+// ============================================================================
+
+function normalizeBoardMatch(value: string): string {
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase();
+}
+
+function resolveTargetColumnForStatus(
+  columns: QaBoardColumn[],
+  status: QaScreenStatus
+): QaBoardColumn {
+  if (status === "aprovada") {
+    return (
+      columns.find((c) => c.is_done) ??
+      columns.find((c) =>
+        /resolvid|concluid|aprovad/.test(
+          normalizeBoardMatch(`${c.slug} ${c.title}`)
+        )
+      ) ??
+      columns[columns.length - 1]
+    );
+  }
+  if (status === "em_teste") {
+    return (
+      columns.find((c) =>
+        /pronto.*qa|teste|\bqa\b/.test(
+          normalizeBoardMatch(`${c.slug} ${c.title}`)
+        )
+      ) ??
+      columns.find((c) =>
+        /analis/.test(normalizeBoardMatch(`${c.slug} ${c.title}`))
+      ) ??
+      columns[0]
+    );
+  }
+  return (
+    columns.find((c) =>
+      /bug/.test(normalizeBoardMatch(`${c.slug} ${c.title}`))
+    ) ?? columns[0]
+  );
+}
+
+function resolveTargetLaneForStatus(
+  lanes: QaBoardLane[],
+  status: QaScreenStatus
+): QaBoardLane | null {
+  if (lanes.length === 0) return null;
+  if (status === "aprovada") {
+    return (
+      lanes.find((l) =>
+        /aprovad/.test(normalizeBoardMatch(`${l.slug} ${l.title}`))
+      ) ?? lanes[0]
+    );
+  }
+  if (status === "em_teste") {
+    return (
+      lanes.find((l) =>
+        /teste/.test(normalizeBoardMatch(`${l.slug} ${l.title}`))
+      ) ?? lanes[0]
+    );
+  }
+  if (status === "reprovada") {
+    return (
+      lanes.find((l) =>
+        /reprovad/.test(normalizeBoardMatch(`${l.slug} ${l.title}`))
+      ) ?? lanes[0]
+    );
+  }
+  return (
+    lanes.find((l) =>
+      /desenvolver|alterac|pendente/.test(
+        normalizeBoardMatch(`${l.slug} ${l.title}`)
+      )
+    ) ?? lanes[lanes.length - 1]
+  );
+}
+
+export async function syncScreenReviewToBoardCard(params: {
+  review: QaScreenReview;
+  previousStatus?: QaScreenStatus | null;
+  developerName?: string;
+}): Promise<QaBoardCard | null> {
+  const { review, previousStatus, developerName } = params;
+
+  const [colsRes, lanesRes, existingRes] = await Promise.all([
+    supabase
+      .from("qa_board_columns")
+      .select("*")
+      .order("position", { ascending: true }),
+    supabase
+      .from("qa_board_lanes")
+      .select("*")
+      .order("position", { ascending: true }),
+    supabase
+      .from("qa_board_cards")
+      .select("*")
+      .eq("screen_review_id", review.id)
+      .maybeSingle(),
+  ]);
+
+  if (colsRes.error) throw colsRes.error;
+  if (lanesRes.error) throw lanesRes.error;
+  if (existingRes.error) throw existingRes.error;
+
+  const columns = (colsRes.data ?? []) as QaBoardColumn[];
+  const lanes = (lanesRes.data ?? []) as QaBoardLane[];
+  if (columns.length === 0) return null;
+
+  const targetCol = resolveTargetColumnForStatus(columns, review.status);
+  const targetLane = resolveTargetLaneForStatus(lanes, review.status);
+
+  const workItemType: QaBoardWorkItemType =
+    review.status === "reprovada"
+      ? "bug"
+      : review.status === "com_alteracao" || review.has_changes
+      ? "alteracao"
+      : "tarefa";
+
+  const priority: QaBoardPriority =
+    review.status === "reprovada" ? "alta" : "media";
+
+  const plainFirstLineRaw =
+    stripDescriptionImages(review.notes || "")
+      .split(/\r?\n/)
+      .map((line) => line.trim())
+      .find((line) => line.length > 0)
+      ?.replace(/^[-*•]+\s*/, "")
+      .trim() ?? "";
+
+  const plainFirstLine =
+    plainFirstLineRaw.length > 90
+      ? `${plainFirstLineRaw.slice(0, 87).trimEnd()}...`
+      : plainFirstLineRaw;
+
+  const title = `${review.screen_name} — ${
+    plainFirstLine || QA_STATUS_META[review.status].label
+  }`;
+
+  const baseTags = Array.from(
+    new Set(
+      [
+        "Verificação QA",
+        review.module_name,
+        ...(review.has_changes ? ["Com alteração"] : []),
+      ].filter(Boolean)
+    )
+  );
+
+  const occurredAt =
+    review.verified_at || review.updated_at || new Date().toISOString();
+
+  const existingCard = (existingRes.data as QaBoardCard | null) ?? null;
+
+  if (existingCard) {
+    const statusChanged =
+      previousStatus != null && previousStatus !== review.status;
+    const nextColId = statusChanged ? targetCol.id : existingCard.column_id;
+    const nextLaneId = statusChanged
+      ? targetLane?.id ?? null
+      : existingCard.lane_id ?? targetLane?.id ?? null;
+
+    const oldColTitle =
+      columns.find((c) => c.id === existingCard.column_id)?.title ?? "";
+    const nextColTitle =
+      columns.find((c) => c.id === nextColId)?.title ?? targetCol.title;
+    const oldLaneTitle =
+      lanes.find((l) => l.id === existingCard.lane_id)?.title ?? "";
+    const nextLaneTitle =
+      lanes.find((l) => l.id === nextLaneId)?.title ?? targetLane?.title ?? "";
+
+    const preservedTags = (existingCard.tags ?? []).filter(
+      (t) => review.has_changes || t !== "Com alteração"
+    );
+    const mergedTags = Array.from(new Set([...preservedTags, ...baseTags]));
+
+    const updated = await updateBoardCard(existingCard, {
+      column_id: nextColId,
+      column_title: nextColTitle,
+      old_column_title: oldColTitle,
+      lane_id: nextLaneId,
+      lane_title: nextLaneTitle,
+      old_lane_title: oldLaneTitle,
+      title,
+      description: review.notes ?? "",
+      work_item_type: workItemType,
+      priority,
+      screen_key: review.screen_key,
+      screen_name: review.screen_name,
+      module_name: review.module_name,
+      developer_id: review.developer_id,
+      developer_name: developerName,
+      occurred_at: occurredAt,
+      due_date: existingCard.due_date ?? null,
+      tags: mergedTags,
+    });
+    clearBoardMemoryCache();
+    return updated;
+  }
+
+  let countQuery = supabase
+    .from("qa_board_cards")
+    .select("*", { count: "exact", head: true })
+    .eq("column_id", targetCol.id);
+  if (targetLane) {
+    countQuery = countQuery.eq("lane_id", targetLane.id);
+  }
+  const { count, error: countErr } = await countQuery;
+  if (countErr) throw countErr;
+
+  const created = await createBoardCard({
+    screen_review_id: review.id,
+    column_id: targetCol.id,
+    column_title: targetCol.title,
+    lane_id: targetLane?.id ?? null,
+    lane_title: targetLane?.title ?? "",
+    title,
+    description: review.notes ?? "",
+    work_item_type: workItemType,
+    priority,
+    screen_key: review.screen_key,
+    screen_name: review.screen_name,
+    module_name: review.module_name,
+    developer_id: review.developer_id,
+    developer_name: developerName,
+    occurred_at: occurredAt,
+    due_date: null,
+    tags: baseTags,
+    position: (count ?? 0) + 1,
+  });
+  clearBoardMemoryCache();
+  return created;
 }
