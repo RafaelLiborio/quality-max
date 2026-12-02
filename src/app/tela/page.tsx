@@ -3,10 +3,12 @@
 import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { motion } from "framer-motion";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   CheckCircle2,
   ChevronDown,
+  ClipboardCheck,
+  ClipboardList,
   GitCommitHorizontal,
   History,
   ImagePlus,
@@ -14,6 +16,7 @@ import {
   SquareKanban,
   Star,
   UserPlus,
+  X,
 } from "lucide-react";
 import { ErpIcon } from "@/components/ui/ErpIcon";
 import { AnimatedCollapse } from "@/components/ui/AnimatedCollapse";
@@ -31,10 +34,30 @@ import {
 } from "@/lib/qa-api";
 import {
   QA_STATUS_META,
+  type QaChecklistRun,
   type QaScreenReviewHistory,
   type QaScreenStatus,
 } from "@/lib/types";
 import { cn, formatDateTimeBr } from "@/lib/utils";
+
+function getRunAnswerProgress(run: QaChecklistRun): {
+  done: number;
+  total: number;
+} {
+  let done = 0;
+  let total = 0;
+  for (const it of run.items ?? []) {
+    const optCount =
+      Array.isArray(it.options) && it.options.length > 0 ? it.options.length : 1;
+    total += optCount;
+    if (Array.isArray(it.checked_options) && it.checked_options.length > 0) {
+      done += Math.min(optCount, it.checked_options.length);
+    } else if (it.status === "aprovado") {
+      done += optCount;
+    }
+  }
+  return { done, total };
+}
 
 function ScreenWorkspaceInner() {
   const searchParams = useSearchParams();
@@ -76,8 +99,18 @@ function ScreenWorkspaceInner() {
   const [savingReview, setSavingReview] = useState(false);
   const [uploadingInline, setUploadingInline] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [checklistModalOpen, setChecklistModalOpen] = useState(false);
+  const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [history, setHistory] = useState<QaScreenReviewHistory[]>([]);
   const [historyOpen, setHistoryOpen] = useState(true);
+
+  const visibleModalRuns = useMemo(
+    () =>
+      activeRunId
+        ? screenRuns.filter((r) => r.id === activeRunId)
+        : screenRuns,
+    [screenRuns, activeRunId]
+  );
 
   const descEditorRef = useRef<RichDescriptionHandle | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
@@ -117,8 +150,12 @@ function ScreenWorkspaceInner() {
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && lightboxUrl) {
-        setLightboxUrl(null);
+      if (e.key === "Escape") {
+        if (lightboxUrl) {
+          setLightboxUrl(null);
+        } else if (checklistModalOpen) {
+          setChecklistModalOpen(false);
+        }
       }
     };
 
@@ -128,7 +165,7 @@ function ScreenWorkspaceInner() {
       window.removeEventListener("paste", onPaste);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [lightboxUrl]);
+  }, [lightboxUrl, checklistModalOpen]);
 
   useEffect(() => {
     if (existingReview) {
@@ -246,9 +283,66 @@ function ScreenWorkspaceInner() {
                 {QA_STATUS_META[status].label}
               </span>
             </div>
-            <code className="mt-1.5 inline-block rounded-lg bg-[var(--gmax-bg)] px-2.5 py-0.5 text-xs text-[var(--gmax-text-muted)]">
-              {screenKey}
-            </code>
+
+            {/* Checklists da tela direto no cabeçalho (abrem em modal) */}
+            <div className="mt-2.5 flex flex-wrap items-center gap-2">
+              {screenRuns.length > 0 ? (
+                <>
+                  {screenRuns.map((run) => {
+                    const prog = getRunAnswerProgress(run);
+                    const done =
+                      run.status === "concluido" ||
+                      (prog.total > 0 && prog.done >= prog.total);
+                    return (
+                      <button
+                        key={run.id}
+                        type="button"
+                        onClick={() => {
+                          setActiveRunId(run.id);
+                          setChecklistModalOpen(true);
+                        }}
+                        className={cn(
+                          "inline-flex items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors",
+                          done
+                            ? "border-emerald-300/80 bg-emerald-50 text-emerald-700 hover:bg-emerald-100 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300 dark:hover:bg-emerald-950"
+                            : "border-[var(--gmax-blue)]/30 bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)] hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue)] hover:text-white"
+                        )}
+                      >
+                        <ClipboardCheck className="h-3.5 w-3.5" />
+                        <span>{run.title}</span>
+                        <span className="rounded-full bg-white/80 px-2 py-0.5 text-[10.5px] font-bold text-[var(--gmax-text)] dark:bg-black/30 dark:text-white">
+                          {done ? "Concluído" : `${prog.done}/${prog.total}`}
+                        </span>
+                      </button>
+                    );
+                  })}
+                  {screenRuns.length > 1 && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setActiveRunId(null);
+                        setChecklistModalOpen(true);
+                      }}
+                      className="inline-flex items-center gap-1.5 rounded-xl border bg-[var(--gmax-bg)] px-2.5 py-1.5 text-xs font-semibold text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+                    >
+                      Ver todos ({screenRuns.length})
+                    </button>
+                  )}
+                </>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setActiveRunId(null);
+                    setChecklistModalOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-dashed bg-[var(--gmax-bg)] px-3 py-1.5 text-xs font-semibold text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue-soft)] hover:text-[var(--gmax-blue)]"
+                >
+                  <ClipboardList className="h-3.5 w-3.5" />
+                  <span>Checklists (0)</span>
+                </button>
+              )}
+            </div>
           </div>
         </div>
 
@@ -268,8 +362,8 @@ function ScreenWorkspaceInner() {
             className={cn(
               "inline-flex items-center gap-2 rounded-xl border px-3.5 py-2.5 text-sm font-semibold transition-colors",
               isPinned
-                ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+                ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-950"
+                : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)] hover:border-amber-400/70 hover:bg-amber-50/50 hover:text-[var(--gmax-text)] dark:hover:bg-amber-950/30"
             )}
           >
             <Star
@@ -350,10 +444,10 @@ function ScreenWorkspaceInner() {
               type="button"
               onClick={() => setHasChanges((v) => !v)}
               className={cn(
-                "flex min-h-[42px] items-center justify-between rounded-xl border px-4 py-2 text-sm font-semibold transition-all",
+                "flex min-h-[42px] items-center justify-between rounded-xl border px-4 py-2 text-sm font-semibold transition-colors",
                 hasChanges
-                  ? "border-amber-300 bg-amber-50 text-amber-800 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                  : "bg-[var(--gmax-bg)] text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+                  ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100/80 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-950"
+                  : "bg-[var(--gmax-bg)] text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)]/60 hover:bg-[var(--gmax-surface-muted)]/60 hover:text-[var(--gmax-text)]"
               )}
             >
               <span className="flex items-center gap-2">
@@ -455,32 +549,23 @@ function ScreenWorkspaceInner() {
         </div>
       </form>
 
-      {/* Checklists executados na Tela */}
-      {screenRuns.length > 0 && (
-        <section className="space-y-4">
-          {screenRuns.map((run) => (
-            <ScreenChecklistRunCard key={run.id} run={run} />
-          ))}
-        </section>
-      )}
-
       {/* Histórico de Verificações recolhível */}
       {history.length > 0 && (
         <section className="rounded-2xl border bg-[var(--gmax-surface)] p-6 shadow-xs">
           <button
             type="button"
             onClick={() => setHistoryOpen((v) => !v)}
-            className="flex w-full items-center justify-between text-left"
+            className="group flex w-full items-center justify-between text-left"
           >
             <div className="flex items-center gap-2.5">
               <History className="h-4.5 w-4.5 text-[var(--gmax-blue)]" />
-              <h3 className="text-base font-bold text-[var(--gmax-text)]">
+              <h3 className="text-base font-bold text-[var(--gmax-text)] transition-colors group-hover:text-[var(--gmax-blue)]">
                 Histórico de Verificações ({history.length})
               </h3>
             </div>
             <ChevronDown
               className={cn(
-                "h-4.5 w-4.5 text-[var(--gmax-text-muted)] transition-transform duration-150",
+                "h-4.5 w-4.5 text-[var(--gmax-text-muted)] transition-all duration-150 group-hover:text-[var(--gmax-blue)]",
                 historyOpen && "rotate-180"
               )}
             />
@@ -494,7 +579,7 @@ function ScreenWorkspaceInner() {
                 return (
                   <div
                     key={h.id}
-                    className="space-y-2 rounded-xl border bg-[var(--gmax-bg)]/50 px-4 py-3 text-sm"
+                    className="space-y-2 rounded-xl border bg-[var(--gmax-bg)]/50 px-4 py-3 text-sm transition-colors hover:border-[var(--gmax-blue)]/45 hover:bg-[var(--gmax-surface)]"
                   >
                     <div className="flex flex-wrap items-center justify-between gap-2">
                       <div className="flex flex-wrap items-center gap-2.5">
@@ -534,7 +619,7 @@ function ScreenWorkspaceInner() {
                             key={idx}
                             type="button"
                             onClick={() => setLightboxUrl(url)}
-                            className="overflow-hidden rounded-lg border bg-[var(--gmax-surface)] transition-transform hover:scale-[1.03]"
+                            className="overflow-hidden rounded-lg border bg-[var(--gmax-surface)] transition-all hover:scale-[1.03] hover:border-[var(--gmax-blue)]"
                             title="Ampliar print"
                           >
                             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -555,6 +640,112 @@ function ScreenWorkspaceInner() {
           </AnimatedCollapse>
         </section>
       )}
+
+      {/* Modal de Checklists da Tela */}
+      <AnimatePresence>
+        {checklistModalOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            onClick={() => setChecklistModalOpen(false)}
+            className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 sm:p-6"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.97, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.97, y: 10 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              onClick={(e) => e.stopPropagation()}
+              className="flex max-h-[88vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-2xl"
+            >
+              <div className="flex items-center justify-between border-b px-6 py-4">
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
+                    <ClipboardCheck className="h-5 w-5" />
+                  </div>
+                  <div>
+                    <h2 className="text-base font-extrabold text-[var(--gmax-text)] sm:text-lg">
+                      Checklists — {screenMeta.label}
+                    </h2>
+                    <p className="text-xs text-[var(--gmax-text-muted)]">
+                      {screenRuns.length > 0
+                        ? `${screenRuns.length} checklist(s) vinculado(s) a esta tela`
+                        : "Nenhum checklist vinculado ainda"}
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setChecklistModalOpen(false)}
+                  className="rounded-xl p-2 text-[var(--gmax-text-muted)] transition-colors hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
+                  title="Fechar modal"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
+
+              {screenRuns.length > 1 && (
+                <div className="flex flex-wrap items-center gap-1.5 border-b bg-[var(--gmax-bg)]/50 px-6 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setActiveRunId(null)}
+                    className={cn(
+                      "rounded-lg px-3 py-1 text-xs font-semibold transition-colors",
+                      activeRunId === null
+                        ? "bg-[var(--gmax-blue)] text-white"
+                        : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+                    )}
+                  >
+                    Todos ({screenRuns.length})
+                  </button>
+                  {screenRuns.map((r) => (
+                    <button
+                      key={r.id}
+                      type="button"
+                      onClick={() => setActiveRunId(r.id)}
+                      className={cn(
+                        "rounded-lg px-3 py-1 text-xs font-semibold transition-colors",
+                        activeRunId === r.id
+                          ? "bg-[var(--gmax-blue)] text-white"
+                          : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+                      )}
+                    >
+                      {r.title}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="qa-scroll flex-1 space-y-4 overflow-y-auto p-5">
+                {screenRuns.length === 0 ? (
+                  <div className="rounded-2xl border border-dashed bg-[var(--gmax-bg)]/50 p-8 text-center">
+                    <ClipboardList className="mx-auto mb-2.5 h-8 w-8 text-[var(--gmax-text-muted)]" />
+                    <p className="text-sm font-semibold text-[var(--gmax-text)]">
+                      Nenhum checklist vinculado a esta tela ainda
+                    </p>
+                    <p className="mt-1 text-xs text-[var(--gmax-text-muted)]">
+                      Crie ou lance um modelo na aba Checklists para executá-lo por aqui.
+                    </p>
+                    <Link
+                      href="/checklists"
+                      onClick={() => setChecklistModalOpen(false)}
+                      className="mt-4 inline-flex items-center gap-2 rounded-xl bg-[var(--gmax-blue)] px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-[var(--gmax-blue-hover)]"
+                    >
+                      Ir para Checklists
+                    </Link>
+                  </div>
+                ) : (
+                  visibleModalRuns.map((run) => (
+                    <ScreenChecklistRunCard key={run.id} run={run} />
+                  ))
+                )}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {lightboxUrl && (
         <div

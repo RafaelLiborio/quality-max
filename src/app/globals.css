@@ -43,6 +43,34 @@ html.dark {
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
   }
+
+  button:not(:disabled),
+  [role="button"],
+  [role="checkbox"],
+  a[href],
+  summary {
+    cursor: pointer;
+  }
+
+  button:disabled,
+  input:disabled,
+  textarea:disabled {
+    cursor: not-allowed;
+  }
+
+  button:not(:disabled) {
+    transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease, box-shadow 150ms ease, opacity 150ms ease, transform 150ms ease;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not(:disabled),
+  textarea:not(:disabled) {
+    transition: border-color 150ms ease, background-color 150ms ease, box-shadow 150ms ease;
+  }
+
+  input:not([type="checkbox"]):not([type="radio"]):not(:disabled):hover:not(:focus),
+  textarea:not(:disabled):hover:not(:focus) {
+    border-color: color-mix(in oklab, var(--gmax-blue) 45%, var(--gmax-border));
+  }
 }
 
 /* Custom thin scrollbars */

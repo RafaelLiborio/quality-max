@@ -300,7 +300,7 @@ export default function DevelopersPage() {
               layout
               whileHover={{ y: -2 }}
               key={dev.id}
-              className="rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-shadow hover:shadow-md"
+              className="rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-colors hover:border-[var(--gmax-blue)]/45 hover:shadow-md"
             >
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-3.5">

@@ -426,7 +426,7 @@ export const RichDescriptionEditor = React.memo(
         }
       }}
       className={cn(
-        "qa-scroll relative flex min-h-[280px] sm:min-h-[340px] lg:min-h-[400px] max-h-[62vh] w-full flex-1 cursor-text flex-col overflow-y-auto rounded-xl border border-[var(--gmax-border)] bg-[var(--gmax-bg)] px-4 py-3.5 transition-colors focus-within:border-[var(--gmax-blue)] focus-within:ring-2 focus-within:ring-[var(--gmax-blue)]/15 focus:outline-none",
+        "qa-scroll relative flex min-h-[280px] sm:min-h-[340px] lg:min-h-[400px] max-h-[62vh] w-full flex-1 cursor-text flex-col overflow-y-auto rounded-xl border border-[var(--gmax-border)] bg-[var(--gmax-bg)] px-4 py-3.5 transition-colors hover:border-[var(--gmax-blue)]/55 focus-within:border-[var(--gmax-blue)] focus-within:ring-2 focus-within:ring-[var(--gmax-blue)]/15 focus:outline-none",
         isDragOver &&
           "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)]/30 ring-2 ring-[var(--gmax-blue)]/25",
         className

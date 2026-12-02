@@ -625,7 +625,7 @@ function BoardsWorkspaceInner() {
                   return (
                     <div
                       key={col.id}
-                      className="min-w-0 rounded-xl border bg-[var(--gmax-bg)]/70 px-3 py-2.5"
+                      className="min-w-0 rounded-xl border bg-[var(--gmax-bg)]/70 px-3 py-2.5 transition-colors hover:border-[var(--gmax-blue)]/40"
                     >
                       <div
                         className="mb-2 h-1 w-full rounded-full"
@@ -680,11 +680,11 @@ function BoardsWorkspaceInner() {
                         <button
                           type="button"
                           onClick={() => toggleLaneCollapse(lane.id)}
-                          className="flex items-center gap-2.5 text-left"
+                          className="group flex items-center gap-2.5 text-left transition-colors hover:text-[var(--gmax-blue)]"
                         >
                           <ChevronDown
                             className={cn(
-                              "h-4.5 w-4.5 text-[var(--gmax-text-muted)] transition-transform duration-200",
+                              "h-4.5 w-4.5 text-[var(--gmax-text-muted)] transition-all duration-200 group-hover:text-[var(--gmax-blue)]",
                               isCollapsed && "-rotate-90"
                             )}
                           />
@@ -692,7 +692,7 @@ function BoardsWorkspaceInner() {
                             className="h-3.5 w-3.5 rounded-full ring-2 ring-white dark:ring-[#1b1e27]"
                             style={{ backgroundColor: lane.color }}
                           />
-                          <span className="text-sm font-extrabold text-[var(--gmax-text)]">
+                          <span className="text-sm font-extrabold text-[var(--gmax-text)] transition-colors group-hover:text-[var(--gmax-blue)]">
                             {lane.title}
                           </span>
                           <span

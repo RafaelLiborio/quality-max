@@ -250,7 +250,7 @@ function ReportPanelBody() {
         </div>
 
         <div className="mt-3 grid grid-cols-3 gap-2">
-          <div className="rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-center">
+          <div className="rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-center transition-colors hover:border-[var(--gmax-blue)]/45">
             <div className="text-[11px] font-medium text-[var(--gmax-text-muted)]">
               Aprovadas
             </div>
@@ -258,7 +258,7 @@ function ReportPanelBody() {
               {stats.approvedCount}
             </div>
           </div>
-          <div className="rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-center">
+          <div className="rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-center transition-colors hover:border-[var(--gmax-blue)]/45">
             <div className="text-[11px] font-medium text-[var(--gmax-text-muted)]">
               Alterações
             </div>
@@ -266,7 +266,7 @@ function ReportPanelBody() {
               {stats.changedCount}
             </div>
           </div>
-          <div className="rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-center">
+          <div className="rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-center transition-colors hover:border-[var(--gmax-blue)]/45">
             <div className="text-[11px] font-medium text-[var(--gmax-text-muted)]">
               Reprovadas
             </div>
@@ -491,7 +491,7 @@ export function ReportCornerPanel() {
           transition={{ type: "spring", stiffness: 400, damping: 28 }}
           type="button"
           onClick={() => setReportOpen(true)}
-          className="no-print fixed right-5 bottom-5 z-30 flex items-center gap-2.5 rounded-full border bg-[var(--gmax-surface)] px-4 py-2.5 text-sm font-semibold text-[var(--gmax-text)] shadow-xl hover:border-[var(--gmax-blue)]"
+          className="no-print fixed right-5 bottom-5 z-30 flex items-center gap-2.5 rounded-full border bg-[var(--gmax-surface)] px-4 py-2.5 text-sm font-semibold text-[var(--gmax-text)] shadow-xl transition-shadow hover:border-[var(--gmax-blue)] hover:shadow-2xl"
         >
           <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--gmax-blue)] text-white">
             <FileText className="h-4 w-4" />

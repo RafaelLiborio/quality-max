@@ -402,7 +402,7 @@ export default function ChecklistsPage() {
                 whileTap={{ scale: 0.95 }}
                 type="button"
                 onClick={() => setItems((prev) => [...prev, makeDraftItem()])}
-                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--gmax-blue-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--gmax-blue)]"
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--gmax-blue-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--gmax-blue)] transition-colors hover:bg-[var(--gmax-blue)] hover:text-white"
               >
                 <Plus className="h-4 w-4" />
                 <span>Adicionar Pergunta</span>
@@ -418,7 +418,7 @@ export default function ChecklistsPage() {
                     animate={{ opacity: 1, y: 0, scale: 1 }}
                     exit={{ opacity: 0, height: 0, overflow: "hidden" }}
                     transition={{ duration: 0.16 }}
-                    className="space-y-2.5 rounded-xl border bg-[var(--gmax-bg)]/60 p-3.5"
+                    className="space-y-2.5 rounded-xl border bg-[var(--gmax-bg)]/60 p-3.5 transition-colors hover:border-[var(--gmax-blue)]/40"
                   >
                     <div className="flex items-center justify-between gap-2">
                       <span className="inline-flex items-center gap-2 text-xs font-bold text-[var(--gmax-text)]">

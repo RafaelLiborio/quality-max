@@ -138,7 +138,7 @@ export default function DashboardHomePage() {
         <motion.div
           whileHover={{ y: -3 }}
           transition={{ type: "spring", stiffness: 360, damping: 26 }}
-          className="rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs"
+          className="rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-[border-color,box-shadow] hover:border-[var(--gmax-blue)]/50 hover:shadow-md"
         >
           <div className="flex items-center justify-between">
             <span className="text-[13px] font-semibold text-[var(--gmax-text-muted)]">
@@ -167,7 +167,7 @@ export default function DashboardHomePage() {
         <motion.div
           whileHover={{ y: -3 }}
           transition={{ type: "spring", stiffness: 360, damping: 26 }}
-          className="rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs"
+          className="rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-[border-color,box-shadow] hover:border-[var(--gmax-blue)]/50 hover:shadow-md"
         >
           <div className="flex items-center justify-between">
             <span className="text-[13px] font-semibold text-[var(--gmax-text-muted)]">
@@ -191,7 +191,7 @@ export default function DashboardHomePage() {
         <motion.div
           whileHover={{ y: -3 }}
           transition={{ type: "spring", stiffness: 360, damping: 26 }}
-          className="rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs"
+          className="rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-[border-color,box-shadow] hover:border-[var(--gmax-blue)]/50 hover:shadow-md"
         >
           <div className="flex items-center justify-between">
             <span className="text-[13px] font-semibold text-[var(--gmax-text-muted)]">
@@ -215,7 +215,7 @@ export default function DashboardHomePage() {
         <motion.div
           whileHover={{ y: -3 }}
           transition={{ type: "spring", stiffness: 360, damping: 26 }}
-          className="rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs"
+          className="rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-[border-color,box-shadow] hover:border-[var(--gmax-blue)]/50 hover:shadow-md"
         >
           <div className="flex items-center justify-between">
             <span className="text-[13px] font-semibold text-[var(--gmax-text-muted)]">
