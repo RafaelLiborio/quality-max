@@ -28,6 +28,7 @@ import {
 import { ScreenChecklistRunCard } from "@/components/qa/ScreenChecklistRunCard";
 import { useQa } from "@/context/QaContext";
 import { extractDescriptionImages, stripDescriptionImages } from "@/lib/board-api";
+import { hasInlineDataImageHtml } from "@/lib/clipboard-html";
 import {
   fetchScreenReviewHistory,
   upsertScreenReview,
@@ -120,6 +121,18 @@ function ScreenWorkspaceInner() {
       if (e.defaultPrevented) return;
       const targetEl = e.target as HTMLElement | null;
       if (targetEl?.closest?.("[data-rich-desc-editor='true']")) return;
+
+      const isOtherEditable =
+        targetEl?.tagName === "INPUT" ||
+        targetEl?.tagName === "TEXTAREA" ||
+        targetEl?.isContentEditable;
+
+      const html = e.clipboardData?.getData("text/html") || "";
+      if (!isOtherEditable && hasInlineDataImageHtml(html)) {
+        e.preventDefault();
+        descEditorRef.current?.insertPastedHtml(html);
+        return;
+      }
 
       const items = e.clipboardData?.items;
       if (!items || items.length === 0) return;
