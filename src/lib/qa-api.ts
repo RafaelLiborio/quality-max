@@ -7,6 +7,7 @@ import type {
   QaChecklistRunItem,
   QaCustomNode,
   QaDeveloper,
+  QaProgressionStatus,
   QaRunItemStatus,
   QaRunStatus,
   QaScreenReview,
@@ -110,27 +111,30 @@ export async function upsertScreenReview(payload: {
   status: QaScreenStatus;
   has_changes: boolean;
   developer_id: string | null;
+  progression_status_id?: string | null;
   notes: string;
   verified_by?: string;
 }): Promise<QaScreenReview> {
   const now = new Date().toISOString();
+  const upsertRow: Record<string, unknown> = {
+    screen_key: payload.screen_key,
+    screen_name: payload.screen_name,
+    module_name: payload.module_name,
+    status: payload.status,
+    has_changes: payload.has_changes,
+    developer_id: payload.developer_id,
+    notes: payload.notes,
+    verified_by: payload.verified_by ?? "QA",
+    verified_at: now,
+    updated_at: now,
+  };
+  if (payload.progression_status_id !== undefined) {
+    upsertRow.progression_status_id = payload.progression_status_id;
+  }
+
   const { data, error } = await supabase
     .from("qa_screen_reviews")
-    .upsert(
-      {
-        screen_key: payload.screen_key,
-        screen_name: payload.screen_name,
-        module_name: payload.module_name,
-        status: payload.status,
-        has_changes: payload.has_changes,
-        developer_id: payload.developer_id,
-        notes: payload.notes,
-        verified_by: payload.verified_by ?? "QA",
-        verified_at: now,
-        updated_at: now,
-      },
-      { onConflict: "screen_key" }
-    )
+    .upsert(upsertRow, { onConflict: "screen_key" })
     .select("*")
     .single();
   if (error) throw error;
@@ -610,4 +614,177 @@ export async function deleteCustomNode(id: string): Promise<void> {
     .delete()
     .eq("id", id);
   if (error) throw error;
+}
+
+// ============================================================================
+// SCREEN PROGRESSION STATUSES
+// ============================================================================
+
+function slugifyProgressionStatus(name: string): string {
+  const base = name
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `${base || "status"}-${Date.now().toString(36).slice(-4)}`;
+}
+
+export async function fetchProgressionStatuses(): Promise<QaProgressionStatus[]> {
+  const { data, error } = await supabase
+    .from("qa_progression_statuses")
+    .select("*")
+    .order("position", { ascending: true })
+    .order("created_at", { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as QaProgressionStatus[];
+}
+
+export async function createProgressionStatus(payload: {
+  name: string;
+  description?: string;
+  color: string;
+  is_ready: boolean;
+  is_default?: boolean;
+  position: number;
+}): Promise<QaProgressionStatus> {
+  const now = new Date().toISOString();
+  if (payload.is_default) {
+    const { error: resetErr } = await supabase
+      .from("qa_progression_statuses")
+      .update({ is_default: false, updated_at: now })
+      .eq("is_default", true);
+    if (resetErr) throw resetErr;
+  }
+
+  const { data, error } = await supabase
+    .from("qa_progression_statuses")
+    .insert({
+      name: payload.name.trim(),
+      slug: slugifyProgressionStatus(payload.name),
+      description: (payload.description ?? "").trim(),
+      color: payload.color || "#0052A5",
+      is_ready: payload.is_ready,
+      is_default: Boolean(payload.is_default),
+      position: payload.position,
+    })
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaProgressionStatus;
+}
+
+export async function updateProgressionStatus(
+  id: string,
+  payload: Partial<{
+    name: string;
+    description: string;
+    color: string;
+    is_ready: boolean;
+    is_default: boolean;
+    position: number;
+  }>
+): Promise<QaProgressionStatus> {
+  const now = new Date().toISOString();
+  if (payload.is_default) {
+    const { error: resetErr } = await supabase
+      .from("qa_progression_statuses")
+      .update({ is_default: false, updated_at: now })
+      .neq("id", id)
+      .eq("is_default", true);
+    if (resetErr) throw resetErr;
+  }
+
+  const updateBody: Record<string, unknown> = {
+    ...payload,
+    updated_at: now,
+  };
+  if (payload.name !== undefined) {
+    updateBody.name = payload.name.trim();
+  }
+  if (payload.description !== undefined) {
+    updateBody.description = payload.description.trim();
+  }
+
+  const { data, error } = await supabase
+    .from("qa_progression_statuses")
+    .update(updateBody)
+    .eq("id", id)
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaProgressionStatus;
+}
+
+export async function reorderProgressionStatuses(
+  orderedIds: string[]
+): Promise<void> {
+  const now = new Date().toISOString();
+  const results = await Promise.all(
+    orderedIds.map((id, idx) =>
+      supabase
+        .from("qa_progression_statuses")
+        .update({ position: idx + 1, updated_at: now })
+        .eq("id", id)
+    )
+  );
+  const firstErr = results.find((r) => r.error)?.error;
+  if (firstErr) throw firstErr;
+}
+
+export async function deleteProgressionStatus(id: string): Promise<void> {
+  const { error } = await supabase
+    .from("qa_progression_statuses")
+    .delete()
+    .eq("id", id);
+  if (error) throw error;
+}
+
+export async function upsertScreenProgression(payload: {
+  screen_key: string;
+  screen_name: string;
+  module_name: string;
+  progression_status_id: string | null;
+}): Promise<QaScreenReview> {
+  const now = new Date().toISOString();
+  const { data: existing, error: fetchErr } = await supabase
+    .from("qa_screen_reviews")
+    .select("*")
+    .eq("screen_key", payload.screen_key)
+    .maybeSingle();
+  if (fetchErr) throw fetchErr;
+
+  if (existing) {
+    const { data, error } = await supabase
+      .from("qa_screen_reviews")
+      .update({
+        progression_status_id: payload.progression_status_id,
+        updated_at: now,
+      })
+      .eq("id", (existing as QaScreenReview).id)
+      .select("*")
+      .single();
+    if (error) throw error;
+    return data as QaScreenReview;
+  }
+
+  const { data, error } = await supabase
+    .from("qa_screen_reviews")
+    .insert({
+      screen_key: payload.screen_key,
+      screen_name: payload.screen_name,
+      module_name: payload.module_name,
+      status: "pendente",
+      has_changes: false,
+      developer_id: null,
+      notes: "",
+      verified_by: "QA",
+      verified_at: null,
+      progression_status_id: payload.progression_status_id,
+      updated_at: now,
+    })
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaScreenReview;
 }

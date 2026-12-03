@@ -192,12 +192,18 @@ export const CustomSelect = React.memo(function CustomSelect({
       );
     }
     if (opt.dotColor) {
+      const isCssColor =
+        opt.dotColor.startsWith("#") ||
+        opt.dotColor.startsWith("rgb") ||
+        opt.dotColor.startsWith("hsl") ||
+        opt.dotColor.startsWith("var(");
       return (
         <span
           className={cn(
             "h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white/70 dark:ring-black/30",
-            opt.dotColor
+            !isCssColor && opt.dotColor
           )}
+          style={isCssColor ? { backgroundColor: opt.dotColor } : undefined}
         />
       );
     }

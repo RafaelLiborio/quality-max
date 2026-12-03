@@ -20,6 +20,19 @@ export interface QaDeveloper {
   updated_at: string;
 }
 
+export interface QaProgressionStatus {
+  id: string;
+  name: string;
+  slug: string;
+  description: string;
+  color: string;
+  is_ready: boolean;
+  is_default: boolean;
+  position: number;
+  created_at: string;
+  updated_at: string;
+}
+
 export interface QaScreenReview {
   id: string;
   screen_key: string;
@@ -28,6 +41,7 @@ export interface QaScreenReview {
   status: QaScreenStatus;
   has_changes: boolean;
   developer_id: string | null;
+  progression_status_id?: string | null;
   notes: string;
   verified_at: string | null;
   verified_by: string;

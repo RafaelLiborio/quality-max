@@ -22,6 +22,7 @@ import {
   fetchChecklists,
   fetchCustomNodes,
   fetchDevelopers,
+  fetchProgressionStatuses,
   fetchScreenReviews,
 } from "@/lib/qa-api";
 import type {
@@ -30,6 +31,7 @@ import type {
   QaChecklistRun,
   QaCustomNode,
   QaDeveloper,
+  QaProgressionStatus,
   QaScreenReview,
 } from "@/lib/types";
 
@@ -51,6 +53,10 @@ interface QaContextValue {
   developers: QaDeveloper[];
   screenReviews: QaScreenReview[];
   reviewsByKey: Map<string, QaScreenReview>;
+  progressionStatuses: QaProgressionStatus[];
+  progressionStatusById: Map<string, QaProgressionStatus>;
+  defaultProgressionStatus: QaProgressionStatus | null;
+  getScreenProgressionStatus: (screenKey: string) => QaProgressionStatus | null;
   checklists: QaChecklist[];
   runs: QaChecklistRun[];
   attachments: QaAttachment[];
@@ -80,6 +86,9 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
   const [error, setError] = useState<string | null>(null);
   const [developers, setDevelopers] = useState<QaDeveloper[]>([]);
   const [screenReviews, setScreenReviews] = useState<QaScreenReview[]>([]);
+  const [progressionStatuses, setProgressionStatuses] = useState<
+    QaProgressionStatus[]
+  >([]);
   const [checklists, setChecklists] = useState<QaChecklist[]>([]);
   const [runs, setRuns] = useState<QaChecklistRun[]>([]);
   const [attachments, setAttachments] = useState<QaAttachment[]>([]);
@@ -121,16 +130,19 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
   const refreshAll = useCallback(async () => {
     try {
       setError(null);
-      const [devs, revs, chks, rns, atts, nodes] = await Promise.all([
-        fetchDevelopers(),
-        fetchScreenReviews(),
-        fetchChecklists(),
-        fetchChecklistRuns(),
-        fetchAttachments(),
-        fetchCustomNodes(),
-      ]);
+      const [devs, revs, progStatuses, chks, rns, atts, nodes] =
+        await Promise.all([
+          fetchDevelopers(),
+          fetchScreenReviews(),
+          fetchProgressionStatuses(),
+          fetchChecklists(),
+          fetchChecklistRuns(),
+          fetchAttachments(),
+          fetchCustomNodes(),
+        ]);
       setDevelopers(devs);
       setScreenReviews(revs);
+      setProgressionStatuses(progStatuses);
       setChecklists(chks);
       setRuns(rns);
       setAttachments(atts);
@@ -205,6 +217,31 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
     return map;
   }, [screenReviews]);
 
+  const progressionStatusById = useMemo(() => {
+    const map = new Map<string, QaProgressionStatus>();
+    for (const st of progressionStatuses) {
+      map.set(st.id, st);
+    }
+    return map;
+  }, [progressionStatuses]);
+
+  const defaultProgressionStatus = useMemo(
+    () => progressionStatuses.find((st) => st.is_default) ?? null,
+    [progressionStatuses]
+  );
+
+  const getScreenProgressionStatus = useCallback(
+    (screenKey: string): QaProgressionStatus | null => {
+      const rev = reviewsByKey.get(screenKey);
+      if (rev?.progression_status_id) {
+        const found = progressionStatusById.get(rev.progression_status_id);
+        if (found) return found;
+      }
+      return defaultProgressionStatus;
+    },
+    [reviewsByKey, progressionStatusById, defaultProgressionStatus]
+  );
+
   const mergedNav = useMemo(
     () => buildMergedNavigation(customNodes),
     [customNodes]
@@ -235,6 +272,10 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       developers,
       screenReviews,
       reviewsByKey,
+      progressionStatuses,
+      progressionStatusById,
+      defaultProgressionStatus,
+      getScreenProgressionStatus,
       checklists,
       runs,
       attachments,
@@ -258,6 +299,10 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       developers,
       screenReviews,
       reviewsByKey,
+      progressionStatuses,
+      progressionStatusById,
+      defaultProgressionStatus,
+      getScreenProgressionStatus,
       checklists,
       runs,
       attachments,

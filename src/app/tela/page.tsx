@@ -13,6 +13,7 @@ import {
   History,
   ImagePlus,
   Save,
+  SlidersHorizontal,
   SquareKanban,
   Star,
   UserPlus,
@@ -26,6 +27,7 @@ import {
   type RichDescriptionHandle,
 } from "@/components/boards/RichDescriptionEditor";
 import { ScreenChecklistRunCard } from "@/components/qa/ScreenChecklistRunCard";
+import { ProgressionStatusManagerModal } from "@/components/qa/ProgressionStatusManagerModal";
 import { useQa } from "@/context/QaContext";
 import {
   extractDescriptionImages,
@@ -35,6 +37,7 @@ import {
 import { hasInlineDataImageHtml } from "@/lib/clipboard-html";
 import {
   fetchScreenReviewHistory,
+  upsertScreenProgression,
   upsertScreenReview,
 } from "@/lib/qa-api";
 import {
@@ -72,6 +75,9 @@ function ScreenWorkspaceInner() {
     developers,
     reviewsByKey,
     runs,
+    progressionStatuses,
+    defaultProgressionStatus,
+    getScreenProgressionStatus,
     findScreenByKey,
     pinnedKeys,
     togglePin,
@@ -102,6 +108,8 @@ function ScreenWorkspaceInner() {
   const [developerId, setDeveloperId] = useState<string>("");
   const [notes, setNotes] = useState("");
   const [savingReview, setSavingReview] = useState(false);
+  const [savingProgression, setSavingProgression] = useState(false);
+  const [statusManagerOpen, setStatusManagerOpen] = useState(false);
   const [uploadingInline, setUploadingInline] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [checklistModalOpen, setChecklistModalOpen] = useState(false);
@@ -233,6 +241,50 @@ function ScreenWorkspaceInner() {
     [developers, developerId]
   );
 
+  const activeProgression = getScreenProgressionStatus(screenKey);
+  const selectedProgressionId =
+    existingReview?.progression_status_id ?? defaultProgressionStatus?.id ?? "";
+
+  const progressionSelectOptions: SelectOption[] = useMemo(
+    () =>
+      progressionStatuses.map((st) => ({
+        value: st.id,
+        label: st.name,
+        description: st.description || undefined,
+        dotColor: st.color,
+        badge: st.is_ready ? "Pronta" : undefined,
+      })),
+    [progressionStatuses]
+  );
+
+  const handleProgressionChange = async (nextId: string) => {
+    setSavingProgression(true);
+    try {
+      await upsertScreenProgression({
+        screen_key: screenKey,
+        screen_name: screenMeta.label,
+        module_name: screenMeta.moduleName,
+        progression_status_id: nextId || null,
+      });
+      await refreshAll();
+      const chosen = progressionStatuses.find((s) => s.id === nextId);
+      notify(
+        `Progressão de "${screenMeta.label}" atualizada para "${
+          chosen?.name ?? "Sem status"
+        }"!`
+      );
+    } catch (err) {
+      notify(
+        err instanceof Error
+          ? err.message
+          : "Erro ao atualizar progressão da tela.",
+        "error"
+      );
+    } finally {
+      setSavingProgression(false);
+    }
+  };
+
   const handleSaveReview = async (e: React.FormEvent) => {
     e.preventDefault();
     if (uploadingInline) {
@@ -249,6 +301,10 @@ function ScreenWorkspaceInner() {
         status,
         has_changes: hasChanges,
         developer_id: developerId || null,
+        progression_status_id:
+          existingReview?.progression_status_id ??
+          defaultProgressionStatus?.id ??
+          null,
         notes,
       });
 
@@ -317,14 +373,31 @@ function ScreenWorkspaceInner() {
               <h1 className="text-xl font-extrabold text-[var(--gmax-text)] sm:text-2xl">
                 {screenMeta.label}
               </h1>
-              <span
-                className={cn(
-                  "rounded-full border px-3 py-0.5 text-xs font-semibold",
-                  QA_STATUS_META[status].badgeClass
-                )}
-              >
-                {QA_STATUS_META[status].label}
-              </span>
+              {activeProgression ? (
+                <span
+                  className="inline-flex items-center gap-1.5 rounded-full border px-3 py-0.5 text-xs font-semibold"
+                  style={{
+                    borderColor: `${activeProgression.color}40`,
+                    backgroundColor: `${activeProgression.color}15`,
+                    color: activeProgression.color,
+                  }}
+                >
+                  <span
+                    className="h-2 w-2 rounded-full"
+                    style={{ backgroundColor: activeProgression.color }}
+                  />
+                  <span>{activeProgression.name}</span>
+                </span>
+              ) : (
+                <span
+                  className={cn(
+                    "rounded-full border px-3 py-0.5 text-xs font-semibold",
+                    QA_STATUS_META[status].badgeClass
+                  )}
+                >
+                  {QA_STATUS_META[status].label}
+                </span>
+              )}
             </div>
 
             {/* Checklists da tela direto no cabeçalho (abrem em modal) */}
@@ -390,6 +463,26 @@ function ScreenWorkspaceInner() {
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex items-center gap-1.5">
+            <CustomSelect
+              value={selectedProgressionId}
+              onChange={(val) => void handleProgressionChange(val)}
+              options={progressionSelectOptions}
+              placeholder="Progressão da tela..."
+              disabled={savingProgression}
+              className="min-w-[205px]"
+              menuMinWidth={250}
+            />
+            <button
+              type="button"
+              onClick={() => setStatusManagerOpen(true)}
+              className="inline-flex h-[42px] w-[42px] shrink-0 items-center justify-center rounded-xl border bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue-soft)] hover:text-[var(--gmax-blue)]"
+              title="Criar ou gerenciar status de progressão"
+            >
+              <SlidersHorizontal className="h-4 w-4" />
+            </button>
+          </div>
+
           <Link
             href={`/boards?screen=${encodeURIComponent(screenKey)}`}
             className="inline-flex items-center gap-2 rounded-xl border bg-[var(--gmax-surface)] px-3.5 py-2.5 text-sm font-semibold text-[var(--gmax-text)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
@@ -456,7 +549,7 @@ function ScreenWorkspaceInner() {
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div>
             <label className="mb-1.5 block text-[13px] font-semibold text-[var(--gmax-text)]">
-              Status da Tela
+              Status do Card
             </label>
             <CustomSelect
               value={status}
@@ -815,6 +908,11 @@ function ScreenWorkspaceInner() {
           />
         </div>
       )}
+
+      <ProgressionStatusManagerModal
+        open={statusManagerOpen}
+        onClose={() => setStatusManagerOpen(false)}
+      />
     </div>
   );
 }
