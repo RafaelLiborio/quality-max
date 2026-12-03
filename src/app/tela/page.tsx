@@ -503,15 +503,15 @@ function ScreenWorkspaceInner() {
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
-          <div className="flex items-center gap-1.5">
+        <div className="flex w-full flex-wrap items-center gap-2.5 lg:w-auto">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 sm:flex-initial">
             <CustomSelect
               value={selectedProgressionId}
               onChange={(val) => void handleProgressionChange(val)}
               options={progressionSelectOptions}
               placeholder="Progressão da tela..."
               disabled={savingProgression}
-              className="min-w-[205px]"
+              className="min-w-0 flex-1 sm:min-w-[205px] sm:flex-none"
               menuMinWidth={250}
             />
             <button

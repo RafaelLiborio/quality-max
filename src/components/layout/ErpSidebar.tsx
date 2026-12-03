@@ -1,10 +1,10 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
-import { AnimatePresence, motion } from "framer-motion";
-import { ChevronRight, Search, Star, X } from "lucide-react";
+import { motion } from "framer-motion";
+import { ChevronRight, History, Search, Star, X } from "lucide-react";
 import {
   collectScreenKeysInModule,
   collectScreenKeysInNode,
@@ -46,6 +46,18 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
   const [crumbs, setCrumbs] = useState<PanelCrumb[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
   const [navDir, setNavDir] = useState<1 | -1>(1);
+
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setPanelOpen(false);
+    }
+  }, []);
+
+  const closePanelOnMobile = () => {
+    if (typeof window !== "undefined" && window.innerWidth < 1024) {
+      setPanelOpen(false);
+    }
+  };
 
   const activeModule: ErpRailModule | null = useMemo(
     () => railModules.find((m) => m.id === selectedRailId) ?? null,
@@ -238,6 +250,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
         )}
         <Link
           href={`/tela?key=${encodeURIComponent(screenKey)}`}
+          onClick={closePanelOnMobile}
           className="flex min-w-0 flex-1 items-center gap-2.5"
         >
           <ErpIcon
@@ -294,9 +307,9 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
   };
 
   return (
-    <aside className="no-print flex h-screen shrink-0 select-none">
-      {/* Rail azul fixo (84px) no padrão GerenteMax */}
-      <div className="flex h-full w-[84px] flex-col items-center bg-[var(--gmax-rail-bg)] py-3 text-white shadow-inner">
+    <aside className="no-print relative flex h-screen shrink-0 select-none">
+      {/* Rail azul fixo (64px mobile / 84px desktop) no padrão GerenteMax */}
+      <div className="relative z-40 flex h-full w-[64px] flex-col items-center bg-[var(--gmax-rail-bg)] py-3 text-white shadow-inner sm:w-[84px]">
         <motion.button
           whileHover={{ scale: 1.04 }}
           whileTap={{ scale: 0.94 }}
@@ -370,16 +383,16 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
         </div>
       </div>
 
-      {/* Painel secundário expansível (304px) com mola suave */}
-      <AnimatePresence initial={false}>
-        {panelOpen && (
-          <motion.div
+      {panelOpen && (
+        <>
+          <div
+            onClick={() => setPanelOpen(false)}
+            className="fixed inset-0 z-30 bg-black/35 lg:hidden"
+            aria-hidden="true"
+          />
+          <div
             id="sidebar-panel"
-            initial={{ width: 0, opacity: 0 }}
-            animate={{ width: 304, opacity: 1 }}
-            exit={{ width: 0, opacity: 0 }}
-            transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-            className="flex h-full flex-col overflow-hidden border-r bg-[var(--gmax-surface)]"
+            className="fixed top-0 bottom-0 left-[64px] z-40 flex h-full w-[min(304px,calc(100vw-64px))] flex-col overflow-hidden border-r bg-[var(--gmax-surface)] shadow-2xl sm:left-[84px] sm:w-[304px] lg:static lg:z-auto lg:w-[304px] lg:shadow-none"
           >
             {/* Cabeçalho do painel */}
             <div className="flex items-center justify-between border-b px-4 py-3.5">
@@ -483,6 +496,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                     <div className="space-y-1">
                       <Link
                         href="/"
+                        onClick={closePanelOnMobile}
                         className={cn(
                           "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-medium transition-colors",
                           pathname === "/"
@@ -492,6 +506,19 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                       >
                         <ErpIcon name="home" className="h-4.5 w-4.5" />
                         <span>Visão Geral QA</span>
+                      </Link>
+                      <Link
+                        href="/historico"
+                        onClick={closePanelOnMobile}
+                        className={cn(
+                          "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-medium transition-colors",
+                          pathname === "/historico"
+                            ? "bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
+                            : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                        )}
+                      >
+                        <History className="h-4.5 w-4.5 shrink-0" />
+                        <span>Histórico Geral</span>
                       </Link>
                       {renderScreenLink("/inicio", "Início (ERP)", "home")}
 
@@ -595,18 +622,34 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                   ) : (
                     <div className="space-y-0.5">
                       {activeModule?.isHome && crumbs.length === 0 && (
-                        <Link
-                          href="/"
-                          className={cn(
-                            "mb-1 flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-medium transition-colors",
-                            pathname === "/"
-                              ? "bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
-                              : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
-                          )}
-                        >
-                          <ErpIcon name="layout-dashboard" className="h-4.5 w-4.5" />
-                          <span>Dashboard Quality Max</span>
-                        </Link>
+                        <>
+                          <Link
+                            href="/"
+                            onClick={closePanelOnMobile}
+                            className={cn(
+                              "mb-1 flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-medium transition-colors",
+                              pathname === "/"
+                                ? "bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
+                                : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                            )}
+                          >
+                            <ErpIcon name="layout-dashboard" className="h-4.5 w-4.5" />
+                            <span>Dashboard Quality Max</span>
+                          </Link>
+                          <Link
+                            href="/historico"
+                            onClick={closePanelOnMobile}
+                            className={cn(
+                              "mb-1 flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-medium transition-colors",
+                              pathname === "/historico"
+                                ? "bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
+                                : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                            )}
+                          >
+                            <History className="h-4.5 w-4.5 shrink-0" />
+                            <span>Histórico Geral</span>
+                          </Link>
+                        </>
                       )}
 
                       {currentNodes.map((node, index) => {
@@ -663,9 +706,9 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                   )}
               </div>
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+        </>
+      )}
     </aside>
   );
 });

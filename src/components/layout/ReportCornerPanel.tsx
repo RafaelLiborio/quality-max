@@ -209,14 +209,13 @@ function ReportPanelBody() {
   };
 
   return (
-    <motion.aside
-      key="report-panel"
-      initial={{ width: 0, opacity: 0, x: 24 }}
-      animate={{ width: 392, opacity: 1, x: 0 }}
-      exit={{ width: 0, opacity: 0, x: 24 }}
-      transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
-      className="print-only-panel flex h-full w-[392px] shrink-0 flex-col overflow-hidden border-l bg-[var(--gmax-surface)]"
-    >
+    <>
+      <div
+        onClick={() => setReportOpen(false)}
+        className="no-print fixed inset-0 z-30 bg-black/35 xl:hidden"
+        aria-hidden="true"
+      />
+      <aside className="print-only-panel fixed inset-y-0 right-0 z-40 flex h-full w-[min(92vw,392px)] shrink-0 flex-col overflow-hidden border-l bg-[var(--gmax-surface)] shadow-2xl xl:static xl:z-auto xl:w-[392px] xl:shadow-none">
       {/* Cabeçalho do Relatório */}
       <div className="flex items-center justify-between border-b px-4 py-3.5">
         <div className="flex items-center gap-2.5">
@@ -472,7 +471,8 @@ function ReportPanelBody() {
           <Download className="h-4 w-4" />
         </button>
       </div>
-    </motion.aside>
+      </aside>
+    </>
   );
 }
 

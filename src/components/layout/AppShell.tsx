@@ -14,6 +14,7 @@ import {
   Info,
   Layers,
   Maximize2,
+  Menu,
   Moon,
   RefreshCw,
   Search,
@@ -33,9 +34,13 @@ const TOP_NAV_LINKS = [
   { href: "/", label: "Início", icon: Home },
   { href: "/checklists", label: "Checklists", icon: ClipboardList },
   { href: "/boards", label: "Boards", icon: SquareKanban },
-  { href: "/historico", label: "Histórico Geral", icon: History },
   { href: "/desenvolvedores", label: "Desenvolvedores", icon: Users },
   { href: "/modulos", label: "Telas & Módulos", icon: Layers },
+];
+
+const MOBILE_NAV_LINKS = [
+  ...TOP_NAV_LINKS,
+  { href: "/historico", label: "Histórico Geral", icon: History },
 ];
 
 function ToastViewport() {
@@ -246,6 +251,7 @@ function CommandPalette() {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const {
     darkMode,
     toggleDarkMode,
@@ -255,6 +261,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     loading,
     error,
   } = useQa();
+
+  useEffect(() => {
+    setMobileMenuOpen(false);
+  }, [pathname]);
 
   const toggleFullscreen = () => {
     if (!document.fullscreenElement) {
@@ -268,21 +278,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     <div className="flex h-screen w-screen overflow-hidden bg-[var(--gmax-bg)] text-[var(--gmax-text)]">
       <Suspense
         fallback={
-          <div className="h-screen w-[84px] shrink-0 bg-[var(--gmax-rail-bg)]" />
+          <div className="h-screen w-[64px] shrink-0 bg-[var(--gmax-rail-bg)] sm:w-[84px]" />
         }
       >
         <ErpSidebar />
       </Suspense>
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-        {/* Topbar responsiva em linha única no padrão GerenteMax */}
-        <header className="no-print flex h-16 shrink-0 items-center justify-between gap-3 border-b bg-[var(--gmax-surface)] px-4 sm:px-6">
-          <div className="flex min-w-0 items-center gap-3 lg:gap-5">
+        {/* Topbar responsiva sem sobreposição entre navegação e ações */}
+        <header className="no-print relative flex h-16 shrink-0 items-center justify-between gap-2 border-b bg-[var(--gmax-surface)] px-3 sm:gap-3 sm:px-5">
+          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden lg:gap-4">
             <Link href="/" className="flex shrink-0 items-center">
               <QualityMaxWordmark size="sm" />
             </Link>
 
-            <nav className="hidden items-center gap-1 md:flex">
+            <nav className="qa-rail-scroll hidden min-w-0 flex-1 items-center gap-0.5 overflow-x-auto md:flex lg:gap-1">
               {TOP_NAV_LINKS.map((item) => {
                 const active = pathname === item.href;
                 const Icon = item.icon;
@@ -291,7 +301,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     key={item.href}
                     href={item.href}
                     className={cn(
-                      "relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-[13px] font-semibold transition-colors lg:px-3",
+                      "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2 text-[12.5px] font-semibold transition-colors xl:px-3 xl:text-[13px]",
                       active
                         ? "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
                         : "text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
@@ -305,12 +315,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </nav>
           </div>
 
-          <div className="flex shrink-0 items-center gap-1.5">
+          <div className="flex shrink-0 items-center gap-1 sm:gap-1.5">
             <button
               type="button"
               onClick={() => window.dispatchEvent(new CustomEvent("qa:open-cmd"))}
               title="Buscar tela (Ctrl+K)"
-              className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border bg-[var(--gmax-bg)] px-3 text-[13px] text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-text)] active:scale-97"
+              className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border bg-[var(--gmax-bg)] px-2.5 text-[13px] text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-text)] active:scale-97 xl:px-3"
             >
               <Search className="h-4 w-4 shrink-0" />
               <span className="hidden xl:inline">Buscar tela...</span>
@@ -323,7 +333,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={refreshAll}
               title="Sincronizar com Supabase"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] transition-transform hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] active:scale-90"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] active:scale-90"
             >
               <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
             </button>
@@ -332,7 +342,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={toggleFullscreen}
               title="Alternar tela cheia"
-              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] transition-transform hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] active:scale-90 sm:flex"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] active:scale-90 lg:flex"
             >
               <Maximize2 className="h-4 w-4" />
             </button>
@@ -341,7 +351,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={toggleDarkMode}
               title={darkMode ? "Ativar tema claro" : "Ativar tema escuro"}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] transition-transform hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] active:scale-90"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] active:scale-90"
             >
               {darkMode ? (
                 <Sun className="h-4 w-4 text-amber-400" />
@@ -355,14 +365,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               onClick={() => setReportOpen(!reportOpen)}
               title="Alternar painel de relatório"
               className={cn(
-                "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-3 text-[13px] font-semibold transition-colors active:scale-96",
+                "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-[13px] font-semibold transition-colors active:scale-96 xl:px-3",
                 reportOpen
                   ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
                   : "text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
               )}
             >
               <FileText className="h-4 w-4 shrink-0" />
-              <span className="hidden sm:inline">Relatório</span>
+              <span className="hidden lg:inline">Relatório</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setMobileMenuOpen((v) => !v)}
+              title="Menu de navegação"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border bg-[var(--gmax-bg)] text-[var(--gmax-text)] hover:border-[var(--gmax-blue)] md:hidden"
+              aria-expanded={mobileMenuOpen}
+            >
+              {mobileMenuOpen ? (
+                <X className="h-4 w-4" />
+              ) : (
+                <Menu className="h-4 w-4" />
+              )}
             </button>
 
             <div className="ml-1 hidden shrink-0 items-center gap-2.5 border-l pl-3 2xl:flex">
@@ -379,6 +403,33 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </div>
             </div>
           </div>
+
+          {mobileMenuOpen && (
+            <div className="absolute top-full right-0 left-0 z-40 border-b bg-[var(--gmax-surface)] p-3 shadow-xl md:hidden">
+              <nav className="grid grid-cols-2 gap-1.5">
+                {MOBILE_NAV_LINKS.map((item) => {
+                  const active = pathname === item.href;
+                  const Icon = item.icon;
+                  return (
+                    <Link
+                      key={item.href}
+                      href={item.href}
+                      onClick={() => setMobileMenuOpen(false)}
+                      className={cn(
+                        "flex items-center gap-2 rounded-xl px-3 py-2.5 text-xs font-semibold transition-colors",
+                        active
+                          ? "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
+                          : "bg-[var(--gmax-bg)]/70 text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                      )}
+                    >
+                      <Icon className="h-4 w-4 shrink-0" />
+                      <span className="truncate">{item.label}</span>
+                    </Link>
+                  );
+                })}
+              </nav>
+            </div>
+          )}
         </header>
 
         {error && (
