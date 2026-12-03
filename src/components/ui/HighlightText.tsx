@@ -17,7 +17,7 @@ export function HighlightText({ text, query }: HighlightTextProps) {
         seg.matched ? (
           <mark
             key={idx}
-            className="rounded-xs bg-amber-200/95 px-0.5 font-semibold text-slate-950 dark:bg-amber-400/35 dark:text-amber-100"
+            className="rounded-xs bg-blue-200/90 px-0.5 font-semibold text-[#003B7A] dark:bg-blue-500/35 dark:text-blue-100"
           >
             {seg.text}
           </mark>
