@@ -9,6 +9,7 @@ import {
   CheckCircle2,
   ClipboardList,
   FileText,
+  History,
   Home,
   Info,
   Layers,
@@ -32,6 +33,7 @@ const TOP_NAV_LINKS = [
   { href: "/", label: "Início", icon: Home },
   { href: "/checklists", label: "Checklists", icon: ClipboardList },
   { href: "/boards", label: "Boards", icon: SquareKanban },
+  { href: "/historico", label: "Histórico Geral", icon: History },
   { href: "/desenvolvedores", label: "Desenvolvedores", icon: Users },
   { href: "/modulos", label: "Telas & Módulos", icon: Layers },
 ];
@@ -68,7 +70,7 @@ function ToastViewport() {
               }
             }}
             className={cn(
-              "pointer-events-auto relative w-full cursor-grab overflow-hidden rounded-xl border bg-[var(--gmax-surface)]/95 px-3.5 py-2.5 text-[13px] font-semibold text-[var(--gmax-text)] shadow-lg backdrop-blur-md active:cursor-grabbing",
+              "pointer-events-auto relative w-full cursor-grab overflow-hidden rounded-xl border bg-[var(--gmax-surface)] px-3.5 py-2.5 text-[13px] font-semibold text-[var(--gmax-text)] shadow-lg active:cursor-grabbing",
               t.type === "error"
                 ? "border-rose-300/80 dark:border-rose-800/80"
                 : t.type === "info"
@@ -291,23 +293,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     className={cn(
                       "relative inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2.5 text-[13px] font-semibold transition-colors lg:px-3",
                       active
-                        ? "text-[var(--gmax-blue)]"
+                        ? "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
                         : "text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
                     )}
                   >
-                    {active && (
-                      <motion.span
-                        layoutId="topbar-active-pill"
-                        transition={{
-                          type: "spring",
-                          stiffness: 420,
-                          damping: 32,
-                        }}
-                        className="absolute inset-0 rounded-xl bg-[var(--gmax-blue-soft)]"
-                      />
-                    )}
-                    <Icon className="relative z-10 h-4 w-4 shrink-0" />
-                    <span className="relative z-10">{item.label}</span>
+                    <Icon className="h-4 w-4 shrink-0" />
+                    <span>{item.label}</span>
                   </Link>
                 );
               })}

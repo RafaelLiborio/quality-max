@@ -18,20 +18,64 @@ export interface BoardDataSnapshot {
   columns: QaBoardColumn[];
   lanes: QaBoardLane[];
   cards: QaBoardCard[];
+  fetchedAt?: number;
 }
 
+const BOARD_SESSION_CACHE_KEY = "qualitymax_board_cache_v1";
 let boardMemoryCache: BoardDataSnapshot | null = null;
 
 export function getBoardMemoryCache(): BoardDataSnapshot | null {
-  return boardMemoryCache;
+  if (boardMemoryCache) return boardMemoryCache;
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(BOARD_SESSION_CACHE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw) as BoardDataSnapshot;
+      if (parsed && Array.isArray(parsed.columns) && Array.isArray(parsed.cards)) {
+        boardMemoryCache = parsed;
+        return parsed;
+      }
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
 }
 
 export function setBoardMemoryCache(data: BoardDataSnapshot | null): void {
-  boardMemoryCache = data;
+  if (!data) {
+    boardMemoryCache = null;
+    if (typeof window !== "undefined") {
+      try {
+        sessionStorage.removeItem(BOARD_SESSION_CACHE_KEY);
+      } catch {
+        // ignore
+      }
+    }
+    return;
+  }
+  const snapshot: BoardDataSnapshot = {
+    ...data,
+    fetchedAt: data.fetchedAt ?? Date.now(),
+  };
+  boardMemoryCache = snapshot;
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.setItem(BOARD_SESSION_CACHE_KEY, JSON.stringify(snapshot));
+    } catch {
+      // ignore storage quota errors
+    }
+  }
 }
 
 export function clearBoardMemoryCache(): void {
-  boardMemoryCache = null;
+  setBoardMemoryCache(null);
+}
+
+export function isBoardCacheFresh(maxAgeMs = 20000): boolean {
+  const cached = getBoardMemoryCache();
+  if (!cached || !cached.fetchedAt) return false;
+  return Date.now() - cached.fetchedAt < maxAgeMs;
 }
 
 function slugifyItem(title: string, fallback = "item"): string {
@@ -350,6 +394,7 @@ export async function createBoardCard(payload: {
     }
   }
 
+  clearBoardMemoryCache();
   return card;
 }
 
@@ -445,6 +490,7 @@ export async function updateBoardCard(
     });
   }
 
+  clearBoardMemoryCache();
   return data as QaBoardCard;
 }
 
@@ -513,6 +559,7 @@ export async function deleteBoardCard(card: QaBoardCard): Promise<void> {
     .delete()
     .eq("id", card.id);
   if (error) throw error;
+  clearBoardMemoryCache();
 }
 
 export async function addBoardCardHistoryNote(payload: {
@@ -748,8 +795,10 @@ export async function syncScreenReviewToBoardCard(params: {
   review: QaScreenReview;
   previousStatus?: QaScreenStatus | null;
   developerName?: string;
+  createNewCard?: boolean;
 }): Promise<QaBoardCard | null> {
-  const { review, previousStatus, developerName } = params;
+  const { review, previousStatus, developerName, createNewCard = false } =
+    params;
 
   const [colsRes, lanesRes, existingRes] = await Promise.all([
     supabase
@@ -820,7 +869,14 @@ export async function syncScreenReviewToBoardCard(params: {
 
   const existingCard = (existingRes.data as QaBoardCard | null) ?? null;
 
-  if (existingCard) {
+  if (existingCard && createNewCard) {
+    // Registro anterior já foi arquivado; preserva o card antigo no Histórico Geral desvinculando o screen_review_id
+    const { error: detachErr } = await supabase
+      .from("qa_board_cards")
+      .update({ screen_review_id: null })
+      .eq("id", existingCard.id);
+    if (detachErr) throw detachErr;
+  } else if (existingCard) {
     const statusChanged =
       previousStatus != null && previousStatus !== review.status;
     const nextColId = statusChanged ? targetCol.id : existingCard.column_id;

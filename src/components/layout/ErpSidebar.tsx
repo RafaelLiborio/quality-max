@@ -15,6 +15,7 @@ import {
 import { QualityMaxMark } from "@/components/brand/QualityMaxLogo";
 import { ErpIcon } from "@/components/ui/ErpIcon";
 import { useQa } from "@/context/QaContext";
+import { isScreenReviewExpired } from "@/lib/retention";
 import { QA_STATUS_META } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
@@ -35,6 +36,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
     allScreens,
     findScreenByKey,
     reviewsByKey,
+    retentionSettings,
     pinnedKeys,
     togglePin,
   } = useQa();
@@ -177,7 +179,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
 
   const getStatusDot = (screenKey: string) => {
     const rev = reviewsByKey.get(screenKey);
-    if (!rev) return null;
+    if (!rev || isScreenReviewExpired(rev, retentionSettings)) return null;
     const meta = QA_STATUS_META[rev.status];
     return (
       <span
@@ -196,7 +198,13 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
     let reviewed = 0;
     for (const k of keys) {
       const r = reviewsByKey.get(k);
-      if (r && r.status !== "pendente") reviewed++;
+      if (
+        r &&
+        r.status !== "pendente" &&
+        !isScreenReviewExpired(r, retentionSettings)
+      ) {
+        reviewed++;
+      }
     }
     return reviewed;
   };
@@ -209,7 +217,11 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
   ) => {
     const isActive = activeScreenKey === screenKey;
     const isPinned = pinnedKeySet.has(screenKey);
-    const rev = reviewsByKey.get(screenKey);
+    const rawRev = reviewsByKey.get(screenKey);
+    const rev =
+      rawRev && !isScreenReviewExpired(rawRev, retentionSettings)
+        ? rawRev
+        : undefined;
 
     return (
       <div
@@ -222,10 +234,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
         )}
       >
         {isActive && (
-          <motion.span
-            layoutId="sidebar-active-indicator"
-            className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-[var(--gmax-blue)]"
-          />
+          <span className="absolute left-0 top-2 bottom-2 w-[3px] rounded-r bg-[var(--gmax-blue)]" />
         )}
         <Link
           href={`/tela?key=${encodeURIComponent(screenKey)}`}
@@ -318,18 +327,11 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                 className={cn(
                   "relative flex w-full flex-col items-center justify-center gap-1 rounded-xl px-1 py-2.5 text-center transition-colors",
                   active
-                    ? "text-[var(--gmax-rail-active-fg)]"
+                    ? "bg-[var(--gmax-rail-active-bg)] text-[var(--gmax-rail-active-fg)] shadow-sm"
                     : "text-white/90 hover:bg-white/12 hover:text-white"
                 )}
               >
-                {active && (
-                  <motion.span
-                    layoutId="erp-rail-active"
-                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-xl bg-[var(--gmax-rail-active-bg)] shadow-sm"
-                  />
-                )}
-                <span className="relative z-10 flex flex-col items-center gap-1">
+                <span className="flex flex-col items-center gap-1">
                   <ErpIcon name={mod.icon} className="h-5 w-5" />
                   <span className="text-[11.5px] font-medium leading-tight tracking-tight">
                     {mod.label}
@@ -352,18 +354,11 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                 className={cn(
                   "relative flex w-full flex-col items-center justify-center gap-1 rounded-xl px-1 py-2.5 text-center transition-colors",
                   active
-                    ? "text-[var(--gmax-rail-active-fg)]"
+                    ? "bg-[var(--gmax-rail-active-bg)] text-[var(--gmax-rail-active-fg)] shadow-sm"
                     : "text-white/90 hover:bg-white/12 hover:text-white"
                 )}
               >
-                {active && (
-                  <motion.span
-                    layoutId="erp-rail-active"
-                    transition={{ type: "spring", stiffness: 420, damping: 32 }}
-                    className="absolute inset-0 rounded-xl bg-[var(--gmax-rail-active-bg)] shadow-sm"
-                  />
-                )}
-                <span className="relative z-10 flex flex-col items-center gap-1">
+                <span className="flex flex-col items-center gap-1">
                   <ErpIcon name={mod.icon} className="h-5 w-5" />
                   <span className="text-[11.5px] font-medium leading-tight tracking-tight">
                     {mod.label}
@@ -461,16 +456,9 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
               </div>
             </div>
 
-            {/* Conteúdo navegável com transição lateral ao entrar/voltar */}
+            {/* Conteúdo navegável instantâneo */}
             <div className="qa-scroll flex-1 overflow-x-hidden overflow-y-auto px-3 py-3">
-              <AnimatePresence mode="wait" initial={false}>
-                <motion.div
-                  key={panelViewKey}
-                  initial={{ opacity: 0, x: navDir * 18 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: -navDir * 18 }}
-                  transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
-                >
+              <div key={panelViewKey}>
                   {searchResults ? (
                     <div className="space-y-1">
                       <div className="px-2.5 pb-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--gmax-text-muted)]">
@@ -673,8 +661,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                       })}
                     </div>
                   )}
-                </motion.div>
-              </AnimatePresence>
+              </div>
             </div>
           </motion.div>
         )}

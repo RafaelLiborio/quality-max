@@ -9,6 +9,7 @@ import {
   ChevronDown,
   ClipboardCheck,
   ClipboardList,
+  Clock,
   GitCommitHorizontal,
   History,
   ImagePlus,
@@ -28,6 +29,7 @@ import {
 } from "@/components/boards/RichDescriptionEditor";
 import { ScreenChecklistRunCard } from "@/components/qa/ScreenChecklistRunCard";
 import { ProgressionStatusManagerModal } from "@/components/qa/ProgressionStatusManagerModal";
+import { RetentionConfigModal } from "@/components/qa/RetentionConfigModal";
 import { useQa } from "@/context/QaContext";
 import {
   extractDescriptionImages,
@@ -41,12 +43,22 @@ import {
   upsertScreenReview,
 } from "@/lib/qa-api";
 import {
+  describeScreenRetention,
+  hasActiveScreenCardData,
+  isScreenReviewExpired,
+} from "@/lib/retention";
+import {
   QA_STATUS_META,
   type QaChecklistRun,
   type QaScreenReviewHistory,
   type QaScreenStatus,
 } from "@/lib/types";
 import { cn, formatDateTimeBr } from "@/lib/utils";
+
+const screenHistoryCache = new Map<
+  string,
+  { updatedAt: string; items: QaScreenReviewHistory[] }
+>();
 
 function getRunAnswerProgress(run: QaChecklistRun): {
   done: number;
@@ -78,10 +90,11 @@ function ScreenWorkspaceInner() {
     progressionStatuses,
     defaultProgressionStatus,
     getScreenProgressionStatus,
+    retentionSettings,
+    patchScreenReview,
     findScreenByKey,
     pinnedKeys,
     togglePin,
-    refreshAll,
     notify,
   } = useQa();
 
@@ -110,6 +123,7 @@ function ScreenWorkspaceInner() {
   const [savingReview, setSavingReview] = useState(false);
   const [savingProgression, setSavingProgression] = useState(false);
   const [statusManagerOpen, setStatusManagerOpen] = useState(false);
+  const [retentionModalOpen, setRetentionModalOpen] = useState(false);
   const [uploadingInline, setUploadingInline] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [checklistModalOpen, setChecklistModalOpen] = useState(false);
@@ -192,23 +206,43 @@ function ScreenWorkspaceInner() {
     };
   }, [lightboxUrl, checklistModalOpen]);
 
+  const reviewExpired = useMemo(
+    () => isScreenReviewExpired(existingReview, retentionSettings),
+    [existingReview, retentionSettings]
+  );
+
   useEffect(() => {
-    if (existingReview) {
+    if (existingReview && !reviewExpired) {
       setStatus(existingReview.status);
       setHasChanges(existingReview.has_changes);
       setDeveloperId(existingReview.developer_id ?? "");
       setNotes(existingReview.notes ?? "");
-      void fetchScreenReviewHistory(existingReview.id)
-        .then(setHistory)
-        .catch(() => setHistory([]));
     } else {
       setStatus("pendente");
       setHasChanges(false);
       setDeveloperId("");
       setNotes("");
+    }
+
+    if (existingReview) {
+      const cached = screenHistoryCache.get(existingReview.id);
+      if (cached && cached.updatedAt === existingReview.updated_at) {
+        setHistory(cached.items);
+        return;
+      }
+      void fetchScreenReviewHistory(existingReview.id)
+        .then((items) => {
+          screenHistoryCache.set(existingReview.id, {
+            updatedAt: existingReview.updated_at,
+            items,
+          });
+          setHistory(items);
+        })
+        .catch(() => setHistory([]));
+    } else {
       setHistory([]);
     }
-  }, [existingReview, screenKey]);
+  }, [existingReview, screenKey, reviewExpired]);
 
   const statusSelectOptions: SelectOption[] = useMemo(
     () => [
@@ -260,13 +294,13 @@ function ScreenWorkspaceInner() {
   const handleProgressionChange = async (nextId: string) => {
     setSavingProgression(true);
     try {
-      await upsertScreenProgression({
+      const saved = await upsertScreenProgression({
         screen_key: screenKey,
         screen_name: screenMeta.label,
         module_name: screenMeta.moduleName,
         progression_status_id: nextId || null,
       });
-      await refreshAll();
+      patchScreenReview(saved);
       const chosen = progressionStatuses.find((s) => s.id === nextId);
       notify(
         `Progressão de "${screenMeta.label}" atualizada para "${
@@ -293,7 +327,9 @@ function ScreenWorkspaceInner() {
     }
     setSavingReview(true);
     try {
-      const previousStatus = existingReview?.status ?? null;
+      const previousStatus = reviewExpired
+        ? null
+        : existingReview?.status ?? null;
       const saved = await upsertScreenReview({
         screen_key: screenKey,
         screen_name: screenMeta.label,
@@ -315,6 +351,7 @@ function ScreenWorkspaceInner() {
           review: saved,
           previousStatus,
           developerName: devName,
+          createNewCard: reviewExpired,
         });
       } catch (syncErr) {
         boardSyncError =
@@ -323,8 +360,12 @@ function ScreenWorkspaceInner() {
             : "Erro ao sincronizar no Board.";
       }
 
-      await refreshAll();
+      patchScreenReview(saved);
       const hist = await fetchScreenReviewHistory(saved.id);
+      screenHistoryCache.set(saved.id, {
+        updatedAt: saved.updated_at,
+        items: hist,
+      });
       setHistory(hist);
       if (boardSyncError) {
         notify(
@@ -530,12 +571,21 @@ function ScreenWorkspaceInner() {
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            {existingReview?.verified_at && (
+          <div className="flex flex-wrap items-center gap-2.5">
+            {existingReview?.verified_at && !reviewExpired && (
               <span className="hidden text-xs text-[var(--gmax-text-muted)] sm:inline">
                 Última verificação: {formatDateTimeBr(existingReview.verified_at)}
               </span>
             )}
+            <button
+              type="button"
+              onClick={() => setRetentionModalOpen(true)}
+              className="inline-flex items-center gap-1.5 rounded-xl border bg-[var(--gmax-bg)] px-3 py-2 text-xs font-semibold text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+              title="Configurar prazo para arquivamento automático no Histórico Geral"
+            >
+              <Clock className="h-3.5 w-3.5" />
+              <span>Prazo: {describeScreenRetention(retentionSettings)}</span>
+            </button>
             <Link
               href="/desenvolvedores"
               className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--gmax-blue)]/30 bg-[var(--gmax-blue-soft)] px-3.5 py-2 text-xs font-semibold text-[var(--gmax-blue)] transition-colors hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue)] hover:text-white"
@@ -545,6 +595,38 @@ function ScreenWorkspaceInner() {
             </Link>
           </div>
         </div>
+
+        {reviewExpired && hasActiveScreenCardData(existingReview) && (
+          <div className="mb-4 flex flex-wrap items-center justify-between gap-3 rounded-xl border border-amber-200 bg-amber-50/70 px-4 py-2.5 text-xs text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200">
+            <div className="flex items-center gap-2">
+              <History className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
+              <span>
+                Registro anterior (
+                {formatDateTimeBr(
+                  existingReview?.verified_at || existingReview?.updated_at
+                )}
+                ) foi arquivado após{" "}
+                <strong>{describeScreenRetention(retentionSettings)}</strong> e
+                está no <strong>Histórico Geral</strong>.
+              </span>
+            </div>
+            <div className="flex items-center gap-2">
+              <Link
+                href={`/historico?screen=${encodeURIComponent(screenKey)}`}
+                className="font-bold text-[var(--gmax-blue)] hover:underline"
+              >
+                Ver no Histórico Geral →
+              </Link>
+              <button
+                type="button"
+                onClick={() => setRetentionModalOpen(true)}
+                className="rounded-lg border border-amber-300 bg-white/80 px-2 py-0.5 font-semibold text-amber-800 hover:bg-white dark:border-amber-700 dark:bg-black/30 dark:text-amber-200"
+              >
+                Configurar prazo
+              </button>
+            </div>
+          </div>
+        )}
 
         <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
           <div>
@@ -912,6 +994,11 @@ function ScreenWorkspaceInner() {
       <ProgressionStatusManagerModal
         open={statusManagerOpen}
         onClose={() => setStatusManagerOpen(false)}
+      />
+
+      <RetentionConfigModal
+        open={retentionModalOpen}
+        onClose={() => setRetentionModalOpen(false)}
       />
     </div>
   );

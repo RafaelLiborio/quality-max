@@ -23,8 +23,13 @@ import {
   fetchCustomNodes,
   fetchDevelopers,
   fetchProgressionStatuses,
+  fetchRetentionSettings,
   fetchScreenReviews,
 } from "@/lib/qa-api";
+import {
+  DEFAULT_RETENTION_SETTINGS,
+  type QaRetentionSettings,
+} from "@/lib/retention";
 import type {
   QaAttachment,
   QaChecklist,
@@ -57,6 +62,10 @@ interface QaContextValue {
   progressionStatusById: Map<string, QaProgressionStatus>;
   defaultProgressionStatus: QaProgressionStatus | null;
   getScreenProgressionStatus: (screenKey: string) => QaProgressionStatus | null;
+  retentionSettings: QaRetentionSettings;
+  patchScreenReview: (saved: QaScreenReview) => void;
+  refreshProgressionStatuses: () => Promise<void>;
+  setRetentionSettingsLocal: (next: QaRetentionSettings) => void;
   checklists: QaChecklist[];
   runs: QaChecklistRun[];
   attachments: QaAttachment[];
@@ -80,6 +89,32 @@ const ToastContext = createContext<ToastContextValue | null>(null);
 
 const PINNED_STORAGE_KEY = "qualitymax_pinned_screens_v1";
 const THEME_STORAGE_KEY = "qualitymax_theme_v1";
+const QA_SESSION_CACHE_KEY = "qualitymax_qa_cache_v1";
+
+interface QaSessionSnapshot {
+  developers: QaDeveloper[];
+  screenReviews: QaScreenReview[];
+  progressionStatuses: QaProgressionStatus[];
+  retentionSettings: QaRetentionSettings;
+  checklists: QaChecklist[];
+  runs: QaChecklistRun[];
+  attachments: QaAttachment[];
+  customNodes: QaCustomNode[];
+}
+
+function writeQaSessionSnapshot(snapshot: Partial<QaSessionSnapshot>) {
+  if (typeof window === "undefined") return;
+  try {
+    const raw = sessionStorage.getItem(QA_SESSION_CACHE_KEY);
+    const prev = raw ? (JSON.parse(raw) as Partial<QaSessionSnapshot>) : {};
+    sessionStorage.setItem(
+      QA_SESSION_CACHE_KEY,
+      JSON.stringify({ ...prev, ...snapshot })
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 export function QaProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
@@ -89,6 +124,8 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
   const [progressionStatuses, setProgressionStatuses] = useState<
     QaProgressionStatus[]
   >([]);
+  const [retentionSettings, setRetentionSettings] =
+    useState<QaRetentionSettings>(DEFAULT_RETENTION_SETTINGS);
   const [checklists, setChecklists] = useState<QaChecklist[]>([]);
   const [runs, setRuns] = useState<QaChecklistRun[]>([]);
   const [attachments, setAttachments] = useState<QaAttachment[]>([]);
@@ -103,6 +140,7 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
   const toastTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(
     new Map()
   );
+  const refreshInFlightRef = useRef<Promise<void> | null>(null);
 
   const dismissToast = useCallback((id: string) => {
     const timer = toastTimersRef.current.get(id);
@@ -128,35 +166,101 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
   );
 
   const refreshAll = useCallback(async () => {
-    try {
-      setError(null);
-      const [devs, revs, progStatuses, chks, rns, atts, nodes] =
-        await Promise.all([
-          fetchDevelopers(),
-          fetchScreenReviews(),
-          fetchProgressionStatuses(),
-          fetchChecklists(),
-          fetchChecklistRuns(),
-          fetchAttachments(),
-          fetchCustomNodes(),
-        ]);
-      setDevelopers(devs);
-      setScreenReviews(revs);
-      setProgressionStatuses(progStatuses);
-      setChecklists(chks);
-      setRuns(rns);
-      setAttachments(atts);
-      setCustomNodes(nodes);
-    } catch (err) {
-      const msg =
-        err instanceof Error ? err.message : "Falha ao carregar dados do QA.";
-      setError(msg);
-    } finally {
-      setLoading(false);
+    if (refreshInFlightRef.current) {
+      return refreshInFlightRef.current;
     }
+    const run = (async () => {
+      try {
+        setError(null);
+        const [devs, revs, progStatuses, retention, chks, rns, atts, nodes] =
+          await Promise.all([
+            fetchDevelopers(),
+            fetchScreenReviews(),
+            fetchProgressionStatuses(),
+            fetchRetentionSettings(),
+            fetchChecklists(),
+            fetchChecklistRuns(),
+            fetchAttachments(),
+            fetchCustomNodes(),
+          ]);
+        setDevelopers(devs);
+        setScreenReviews(revs);
+        setProgressionStatuses(progStatuses);
+        setRetentionSettings(retention);
+        setChecklists(chks);
+        setRuns(rns);
+        setAttachments(atts);
+        setCustomNodes(nodes);
+        writeQaSessionSnapshot({
+          developers: devs,
+          screenReviews: revs,
+          progressionStatuses: progStatuses,
+          retentionSettings: retention,
+          checklists: chks,
+          runs: rns,
+          attachments: atts,
+          customNodes: nodes,
+        });
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : "Falha ao carregar dados do QA.";
+        setError(msg);
+      } finally {
+        setLoading(false);
+        refreshInFlightRef.current = null;
+      }
+    })();
+    refreshInFlightRef.current = run;
+    return run;
+  }, []);
+
+  const patchScreenReview = useCallback((saved: QaScreenReview) => {
+    setScreenReviews((prev) => {
+      const exists = prev.some(
+        (r) => r.id === saved.id || r.screen_key === saved.screen_key
+      );
+      const next = exists
+        ? prev.map((r) =>
+            r.id === saved.id || r.screen_key === saved.screen_key ? saved : r
+          )
+        : [saved, ...prev];
+      writeQaSessionSnapshot({ screenReviews: next });
+      return next;
+    });
+  }, []);
+
+  const refreshProgressionStatuses = useCallback(async () => {
+    const next = await fetchProgressionStatuses();
+    setProgressionStatuses(next);
+    writeQaSessionSnapshot({ progressionStatuses: next });
+  }, []);
+
+  const setRetentionSettingsLocal = useCallback((next: QaRetentionSettings) => {
+    setRetentionSettings(next);
+    writeQaSessionSnapshot({ retentionSettings: next });
   }, []);
 
   useEffect(() => {
+    try {
+      const raw = sessionStorage.getItem(QA_SESSION_CACHE_KEY);
+      if (raw) {
+        const cached = JSON.parse(raw) as Partial<QaSessionSnapshot>;
+        if (Array.isArray(cached.developers)) setDevelopers(cached.developers);
+        if (Array.isArray(cached.screenReviews))
+          setScreenReviews(cached.screenReviews);
+        if (Array.isArray(cached.progressionStatuses))
+          setProgressionStatuses(cached.progressionStatuses);
+        if (cached.retentionSettings)
+          setRetentionSettings(cached.retentionSettings);
+        if (Array.isArray(cached.checklists)) setChecklists(cached.checklists);
+        if (Array.isArray(cached.runs)) setRuns(cached.runs);
+        if (Array.isArray(cached.attachments)) setAttachments(cached.attachments);
+        if (Array.isArray(cached.customNodes)) setCustomNodes(cached.customNodes);
+        setLoading(false);
+      }
+    } catch {
+      // ignore storage errors
+    }
     void refreshAll();
   }, [refreshAll]);
 
@@ -276,6 +380,10 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       progressionStatusById,
       defaultProgressionStatus,
       getScreenProgressionStatus,
+      retentionSettings,
+      patchScreenReview,
+      refreshProgressionStatuses,
+      setRetentionSettingsLocal,
       checklists,
       runs,
       attachments,
@@ -303,6 +411,10 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       progressionStatusById,
       defaultProgressionStatus,
       getScreenProgressionStatus,
+      retentionSettings,
+      patchScreenReview,
+      refreshProgressionStatuses,
+      setRetentionSettingsLocal,
       checklists,
       runs,
       attachments,

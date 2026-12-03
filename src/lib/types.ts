@@ -325,3 +325,5 @@ export const QA_STATUS_META: Record<
       "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/60 dark:text-rose-300 dark:border-rose-800",
   },
 };
+
+export type { BoardResetMode, QaRetentionSettings } from "./retention";

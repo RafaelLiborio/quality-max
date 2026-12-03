@@ -1,11 +1,13 @@
 "use client";
 
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
   ChevronDown,
+  Clock,
   Columns3,
   History,
   Kanban,
@@ -21,12 +23,15 @@ import { BoardCardItem } from "@/components/boards/BoardCardItem";
 import { BoardCardDrawer } from "@/components/boards/BoardCardDrawer";
 import { BoardColumnsConfigDrawer } from "@/components/boards/BoardColumnsConfigDrawer";
 import { BoardHistoryView } from "@/components/boards/BoardHistoryView";
+import { RetentionConfigModal } from "@/components/qa/RetentionConfigModal";
 import {
   fetchBoardData,
   getBoardMemoryCache,
+  isBoardCacheFresh,
   moveBoardCard,
   setBoardMemoryCache,
 } from "@/lib/board-api";
+import { describeBoardRetention, isBoardCardExpired } from "@/lib/retention";
 import {
   BOARD_TYPE_META,
   type QaBoardCard,
@@ -40,7 +45,7 @@ function BoardsWorkspaceInner() {
   const searchParams = useSearchParams();
   const initialScreenParam = searchParams.get("screen") ?? "";
 
-  const { developers, allScreens, notify } = useQa();
+  const { developers, allScreens, retentionSettings, notify } = useQa();
   const initialCache = getBoardMemoryCache();
 
   const [loading, setLoading] = useState(!initialCache);
@@ -54,6 +59,7 @@ function BoardsWorkspaceInner() {
   const [collapsedLanes, setCollapsedLanes] = useState<Record<string, boolean>>(
     {}
   );
+  const [retentionModalOpen, setRetentionModalOpen] = useState(false);
 
   // Filtros
   const [searchQuery, setSearchQuery] = useState("");
@@ -104,6 +110,7 @@ function BoardsWorkspaceInner() {
   );
 
   useEffect(() => {
+    if (isBoardCacheFresh(20000)) return;
     void loadBoard(Boolean(getBoardMemoryCache()));
   }, [loadBoard]);
 
@@ -172,9 +179,22 @@ function BoardsWorkspaceInner() {
     []
   );
 
+  const { activeBoardCards, archivedBoardCardsCount } = useMemo(() => {
+    const active: QaBoardCard[] = [];
+    for (const c of cards) {
+      if (!isBoardCardExpired(c, retentionSettings)) {
+        active.push(c);
+      }
+    }
+    return {
+      activeBoardCards: active,
+      archivedBoardCardsCount: cards.length - active.length,
+    };
+  }, [cards, retentionSettings]);
+
   const filteredCards = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
-    return cards.filter((c) => {
+    return activeBoardCards.filter((c) => {
       const effectiveLaneId = c.lane_id ?? firstLaneId;
       if (screenFilter && c.screen_key !== screenFilter) return false;
       if (laneFilter !== "all" && effectiveLaneId !== laneFilter) return false;
@@ -197,7 +217,7 @@ function BoardsWorkspaceInner() {
       return true;
     });
   }, [
-    cards,
+    activeBoardCards,
     firstLaneId,
     screenFilter,
     laneFilter,
@@ -435,6 +455,24 @@ function BoardsWorkspaceInner() {
               <span className="rounded-full bg-[var(--gmax-blue-soft)] px-2.5 py-0.5 text-xs font-bold text-[var(--gmax-blue)]">
                 {filteredCards.length} item(ns)
               </span>
+              <button
+                type="button"
+                onClick={() => setRetentionModalOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full border bg-[var(--gmax-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+                title="Configurar prazo de limpeza semanal do Board"
+              >
+                <Clock className="h-3 w-3" />
+                <span>{describeBoardRetention(retentionSettings)}</span>
+              </button>
+              {archivedBoardCardsCount > 0 && (
+                <Link
+                  href="/historico?tab=boards"
+                  className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                >
+                  <History className="h-3 w-3" />
+                  <span>{archivedBoardCardsCount} no Histórico Geral →</span>
+                </Link>
+              )}
             </div>
             <p className="text-xs text-[var(--gmax-text-muted)] sm:text-sm">
               Arraste cards entre colunas e linhas de status (A Desenvolver, Em Teste, Reprovado, Aprovado) com prints via Ctrl+V.
@@ -449,42 +487,28 @@ function BoardsWorkspaceInner() {
               type="button"
               onClick={() => setViewMode("kanban")}
               className={cn(
-                "relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
                 viewMode === "kanban"
-                  ? "text-white"
+                  ? "bg-[var(--gmax-blue)] text-white shadow-2xs"
                   : "text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
               )}
             >
-              {viewMode === "kanban" && (
-                <motion.span
-                  layoutId="board-view-pill"
-                  transition={{ type: "spring", stiffness: 420, damping: 30 }}
-                  className="absolute inset-0 rounded-lg bg-[var(--gmax-blue)]"
-                />
-              )}
-              <Kanban className="relative z-10 h-3.5 w-3.5" />
-              <span className="relative z-10">Quadro</span>
+              <Kanban className="h-3.5 w-3.5" />
+              <span>Quadro</span>
             </button>
 
             <button
               type="button"
               onClick={() => setViewMode("history")}
               className={cn(
-                "relative inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
+                "inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-colors",
                 viewMode === "history"
-                  ? "text-white"
+                  ? "bg-[var(--gmax-blue)] text-white shadow-2xs"
                   : "text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
               )}
             >
-              {viewMode === "history" && (
-                <motion.span
-                  layoutId="board-view-pill"
-                  transition={{ type: "spring", stiffness: 420, damping: 30 }}
-                  className="absolute inset-0 rounded-lg bg-[var(--gmax-blue)]"
-                />
-              )}
-              <History className="relative z-10 h-3.5 w-3.5" />
-              <span className="relative z-10">Histórico</span>
+              <History className="h-3.5 w-3.5" />
+              <span>Histórico</span>
             </button>
           </div>
 
@@ -834,6 +858,11 @@ function BoardsWorkspaceInner() {
         cards={cards}
         onClose={handleCloseColumnsDrawer}
         onUpdated={handleBoardReload}
+      />
+
+      <RetentionConfigModal
+        open={retentionModalOpen}
+        onClose={() => setRetentionModalOpen(false)}
       />
     </div>
   );

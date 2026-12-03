@@ -6,12 +6,10 @@ import { motion } from "framer-motion";
 import {
   ArrowRight,
   CheckCircle2,
-  ClipboardList,
   Layers,
   Plus,
   ShieldAlert,
   SlidersHorizontal,
-  Users,
 } from "lucide-react";
 import { QualityMaxWordmark } from "@/components/brand/QualityMaxLogo";
 import { ErpIcon } from "@/components/ui/ErpIcon";
@@ -117,42 +115,19 @@ export default function DashboardHomePage() {
         className="relative overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] p-7 shadow-xs sm:p-9"
       >
         <div className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-[var(--gmax-blue-soft)] blur-2xl" />
-        <div className="relative flex flex-col justify-between gap-6 lg:flex-row lg:items-center">
-          <div>
-            <QualityMaxWordmark size="md" />
-            <h1 className="mt-4 text-xl font-extrabold text-[var(--gmax-text)] sm:text-2xl">
-              Central de Quality Assurance do ERP GerenteMax
-            </h1>
-            <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[var(--gmax-text-muted)]">
-              Navegue pela árvore oficial da sidebar do ERP, vincule checklists
-              personalizados a cada tela, cole prints/vídeos direto com{" "}
-              <kbd className="rounded border bg-[var(--gmax-bg)] px-1.5 py-0.5 text-xs font-bold">
-                Ctrl+V
-              </kbd>{" "}
-              e acompanhe as alterações por desenvolvedor no relatório lateral.
-            </p>
-          </div>
-
-          <div className="flex flex-wrap gap-3">
-            <motion.div whileHover={{ y: -2 }} whileTap={{ scale: 0.97 }}>
-              <Link
-                href="/checklists"
-                className="inline-flex items-center gap-2 rounded-xl bg-[var(--gmax-blue)] px-5 py-3 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[var(--gmax-blue-hover)]"
-              >
-                <ClipboardList className="h-4.5 w-4.5" />
-                <span>Criar & Lançar Checklist</span>
-              </Link>
-            </motion.div>
-            <motion.div whileHover={{ y: -2 }} whileTap={{ scale: 0.97 }}>
-              <Link
-                href="/desenvolvedores"
-                className="inline-flex items-center gap-2 rounded-xl border bg-[var(--gmax-surface)] px-5 py-3 text-sm font-semibold text-[var(--gmax-text)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
-              >
-                <Users className="h-4.5 w-4.5" />
-                <span>Cadastro de Devs ({developers.length})</span>
-              </Link>
-            </motion.div>
-          </div>
+        <div className="relative">
+          <QualityMaxWordmark size="md" />
+          <h1 className="mt-4 text-xl font-extrabold text-[var(--gmax-text)] sm:text-2xl">
+            Central de Quality Assurance do ERP GerenteMax
+          </h1>
+          <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-[var(--gmax-text-muted)]">
+            Navegue pela árvore oficial da sidebar do ERP, vincule checklists
+            personalizados a cada tela, cole prints/vídeos direto com{" "}
+            <kbd className="rounded border bg-[var(--gmax-bg)] px-1.5 py-0.5 text-xs font-bold">
+              Ctrl+V
+            </kbd>{" "}
+            e acompanhe as alterações por desenvolvedor no relatório lateral.
+          </p>
         </div>
       </motion.section>
 

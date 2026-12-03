@@ -1,4 +1,8 @@
 import { QA_ATTACHMENTS_BUCKET, supabase } from "./supabase";
+import {
+  DEFAULT_RETENTION_SETTINGS,
+  type QaRetentionSettings,
+} from "./retention";
 import type {
   QaAttachment,
   QaChecklist,
@@ -104,6 +108,18 @@ export async function fetchScreenReviewHistory(
   return (data ?? []) as QaScreenReviewHistory[];
 }
 
+export async function fetchAllScreenReviewHistory(
+  limit = 300
+): Promise<QaScreenReviewHistory[]> {
+  const { data, error } = await supabase
+    .from("qa_screen_review_history")
+    .select("*")
+    .order("created_at", { ascending: false })
+    .limit(limit);
+  if (error) throw error;
+  return (data ?? []) as QaScreenReviewHistory[];
+}
+
 export async function upsertScreenReview(payload: {
   screen_key: string;
   screen_name: string;
@@ -157,26 +173,27 @@ export async function upsertScreenReview(payload: {
 // ============================================================================
 
 export async function fetchChecklists(): Promise<QaChecklist[]> {
-  const { data: checklists, error } = await supabase
-    .from("qa_checklists")
-    .select("*")
-    .order("created_at", { ascending: false });
-  if (error) throw error;
-
-  const { data: items, error: itemsError } = await supabase
-    .from("qa_checklist_items")
-    .select("*")
-    .order("position", { ascending: true });
-  if (itemsError) throw itemsError;
+  const [checklistsRes, itemsRes] = await Promise.all([
+    supabase
+      .from("qa_checklists")
+      .select("*")
+      .order("created_at", { ascending: false }),
+    supabase
+      .from("qa_checklist_items")
+      .select("*")
+      .order("position", { ascending: true }),
+  ]);
+  if (checklistsRes.error) throw checklistsRes.error;
+  if (itemsRes.error) throw itemsRes.error;
 
   const itemsByChecklist = new Map<string, QaChecklistItem[]>();
-  for (const item of (items ?? []) as QaChecklistItem[]) {
+  for (const item of (itemsRes.data ?? []) as QaChecklistItem[]) {
     const arr = itemsByChecklist.get(item.checklist_id) ?? [];
     arr.push(item);
     itemsByChecklist.set(item.checklist_id, arr);
   }
 
-  return ((checklists ?? []) as QaChecklist[]).map((c) => ({
+  return ((checklistsRes.data ?? []) as QaChecklist[]).map((c) => ({
     ...c,
     items: itemsByChecklist.get(c.id) ?? [],
   }));
@@ -268,26 +285,27 @@ export async function deleteChecklistTemplate(id: string): Promise<void> {
 // ============================================================================
 
 export async function fetchChecklistRuns(): Promise<QaChecklistRun[]> {
-  const { data: runs, error } = await supabase
-    .from("qa_checklist_runs")
-    .select("*")
-    .order("launched_at", { ascending: false });
-  if (error) throw error;
-
-  const { data: items, error: itemsError } = await supabase
-    .from("qa_checklist_run_items")
-    .select("*")
-    .order("position", { ascending: true });
-  if (itemsError) throw itemsError;
+  const [runsRes, itemsRes] = await Promise.all([
+    supabase
+      .from("qa_checklist_runs")
+      .select("*")
+      .order("launched_at", { ascending: false }),
+    supabase
+      .from("qa_checklist_run_items")
+      .select("*")
+      .order("position", { ascending: true }),
+  ]);
+  if (runsRes.error) throw runsRes.error;
+  if (itemsRes.error) throw itemsRes.error;
 
   const itemsByRun = new Map<string, QaChecklistRunItem[]>();
-  for (const item of (items ?? []) as QaChecklistRunItem[]) {
+  for (const item of (itemsRes.data ?? []) as QaChecklistRunItem[]) {
     const arr = itemsByRun.get(item.run_id) ?? [];
     arr.push(item);
     itemsByRun.set(item.run_id, arr);
   }
 
-  return ((runs ?? []) as QaChecklistRun[]).map((r) => ({
+  return ((runsRes.data ?? []) as QaChecklistRun[]).map((r) => ({
     ...r,
     items: itemsByRun.get(r.id) ?? [],
   }));
@@ -787,4 +805,48 @@ export async function upsertScreenProgression(payload: {
     .single();
   if (error) throw error;
   return data as QaScreenReview;
+}
+
+// ============================================================================
+// RETENTION & HISTORY CUTOFF SETTINGS
+// ============================================================================
+
+export async function fetchRetentionSettings(): Promise<QaRetentionSettings> {
+  const { data, error } = await supabase
+    .from("qa_retention_settings")
+    .select("*")
+    .eq("id", "default")
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) return { ...DEFAULT_RETENTION_SETTINGS };
+  return data as QaRetentionSettings;
+}
+
+export async function updateRetentionSettings(
+  payload: Partial<
+    Pick<
+      QaRetentionSettings,
+      | "screen_retention_days"
+      | "screen_cutoff_at"
+      | "board_retention_days"
+      | "board_reset_mode"
+      | "board_cutoff_at"
+    >
+  >
+): Promise<QaRetentionSettings> {
+  const now = new Date().toISOString();
+  const { data, error } = await supabase
+    .from("qa_retention_settings")
+    .upsert(
+      {
+        id: "default",
+        ...payload,
+        updated_at: now,
+      },
+      { onConflict: "id" }
+    )
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaRetentionSettings;
 }

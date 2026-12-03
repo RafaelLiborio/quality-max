@@ -22,6 +22,7 @@ import {
   extractDescriptionImages,
   stripDescriptionImages,
 } from "@/lib/board-api";
+import { isScreenReviewExpired } from "@/lib/retention";
 import { QA_STATUS_META, type QaScreenStatus } from "@/lib/types";
 import { cn, formatShortDateBr } from "@/lib/utils";
 
@@ -32,9 +33,18 @@ function ReportPanelBody() {
     developers,
     runs,
     attachments,
+    retentionSettings,
     setReportOpen,
     notify,
   } = useQa();
+
+  const activeReviews = useMemo(
+    () =>
+      screenReviews.filter(
+        (r) => !isScreenReviewExpired(r, retentionSettings)
+      ),
+    [screenReviews, retentionSettings]
+  );
 
   const [search, setSearch] = useState("");
   const [onlyChanged, setOnlyChanged] = useState(false);
@@ -92,10 +102,10 @@ function ReportPanelBody() {
   }, [attachments]);
 
   const stats = useMemo(() => {
-    const verified = screenReviews.filter((r) => r.status !== "pendente");
-    const approved = screenReviews.filter((r) => r.status === "aprovada");
-    const changed = screenReviews.filter((r) => r.has_changes);
-    const rejected = screenReviews.filter((r) => r.status === "reprovada");
+    const verified = activeReviews.filter((r) => r.status !== "pendente");
+    const approved = activeReviews.filter((r) => r.status === "aprovada");
+    const changed = activeReviews.filter((r) => r.has_changes);
+    const rejected = activeReviews.filter((r) => r.status === "reprovada");
     return {
       verifiedCount: verified.length,
       approvedCount: approved.length,
@@ -105,11 +115,11 @@ function ReportPanelBody() {
         ? Math.round((verified.length / totalErpScreens) * 100)
         : 0,
     };
-  }, [screenReviews, totalErpScreens]);
+  }, [activeReviews, totalErpScreens]);
 
   const filteredReviews = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return screenReviews.filter((r) => {
+    return activeReviews.filter((r) => {
       if (onlyChanged && !r.has_changes) return false;
       if (devFilter === "none" && r.developer_id !== null) return false;
       if (devFilter !== "all" && devFilter !== "none" && r.developer_id !== devFilter)
@@ -128,7 +138,7 @@ function ReportPanelBody() {
       }
       return true;
     });
-  }, [screenReviews, onlyChanged, devFilter, statusFilter, search, devMap]);
+  }, [activeReviews, onlyChanged, devFilter, statusFilter, search, devMap]);
 
   const handleExportCsv = () => {
     const header = [
@@ -467,48 +477,47 @@ function ReportPanelBody() {
 }
 
 export function ReportCornerPanel() {
-  const { allScreens, screenReviews, reportOpen, setReportOpen } = useQa();
+  const {
+    allScreens,
+    screenReviews,
+    retentionSettings,
+    reportOpen,
+    setReportOpen,
+  } = useQa();
 
-  const verifiedCount = useMemo(
-    () => screenReviews.filter((r) => r.status !== "pendente").length,
-    [screenReviews]
-  );
-  const changedCount = useMemo(
-    () => screenReviews.filter((r) => r.has_changes).length,
-    [screenReviews]
-  );
+  const { verifiedCount, changedCount } = useMemo(() => {
+    let verified = 0;
+    let changed = 0;
+    for (const r of screenReviews) {
+      if (isScreenReviewExpired(r, retentionSettings)) continue;
+      if (r.status !== "pendente") verified++;
+      if (r.has_changes) changed++;
+    }
+    return { verifiedCount: verified, changedCount: changed };
+  }, [screenReviews, retentionSettings]);
 
-  return (
-    <AnimatePresence mode="wait" initial={false}>
-      {!reportOpen ? (
-        <motion.button
-          key="report-pill"
-          initial={{ opacity: 0, scale: 0.9, y: 12 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.9, y: 12 }}
-          whileHover={{ scale: 1.03, y: -2 }}
-          whileTap={{ scale: 0.96 }}
-          transition={{ type: "spring", stiffness: 400, damping: 28 }}
-          type="button"
-          onClick={() => setReportOpen(true)}
-          className="no-print fixed right-5 bottom-5 z-30 flex items-center gap-2.5 rounded-full border bg-[var(--gmax-surface)] px-4 py-2.5 text-sm font-semibold text-[var(--gmax-text)] shadow-xl transition-shadow hover:border-[var(--gmax-blue)] hover:shadow-2xl"
-        >
-          <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--gmax-blue)] text-white">
-            <FileText className="h-4 w-4" />
+  if (!reportOpen) {
+    return (
+      <button
+        type="button"
+        onClick={() => setReportOpen(true)}
+        className="no-print fixed right-5 bottom-5 z-30 flex items-center gap-2.5 rounded-full border bg-[var(--gmax-surface)] px-4 py-2.5 text-sm font-semibold text-[var(--gmax-text)] shadow-xl transition-transform hover:-translate-y-0.5 hover:border-[var(--gmax-blue)] hover:shadow-2xl active:scale-97"
+      >
+        <span className="flex h-7 w-7 items-center justify-center rounded-full bg-[var(--gmax-blue)] text-white">
+          <FileText className="h-4 w-4" />
+        </span>
+        <span>Relatório QA</span>
+        <span className="rounded-full bg-[var(--gmax-blue-soft)] px-2.5 py-0.5 text-xs font-bold text-[var(--gmax-blue)]">
+          {verifiedCount}/{allScreens.length}
+        </span>
+        {changedCount > 0 && (
+          <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
+            {changedCount} alt.
           </span>
-          <span>Relatório QA</span>
-          <span className="rounded-full bg-[var(--gmax-blue-soft)] px-2.5 py-0.5 text-xs font-bold text-[var(--gmax-blue)]">
-            {verifiedCount}/{allScreens.length}
-          </span>
-          {changedCount > 0 && (
-            <span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-bold text-amber-800 dark:bg-amber-950 dark:text-amber-300">
-              {changedCount} alt.
-            </span>
-          )}
-        </motion.button>
-      ) : (
-        <ReportPanelBody />
-      )}
-    </AnimatePresence>
-  );
+        )}
+      </button>
+    );
+  }
+
+  return <ReportPanelBody />;
 }
