@@ -24,7 +24,7 @@ import {
 } from "@/lib/board-api";
 import { isScreenReviewExpired } from "@/lib/retention";
 import { QA_STATUS_META, type QaScreenStatus } from "@/lib/types";
-import { cn, formatShortDateBr } from "@/lib/utils";
+import { cn, formatShortDateBr, matchesSearchQuery } from "@/lib/utils";
 
 function ReportPanelBody() {
   const {
@@ -118,22 +118,22 @@ function ReportPanelBody() {
   }, [activeReviews, totalErpScreens]);
 
   const filteredReviews = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return activeReviews.filter((r) => {
       if (onlyChanged && !r.has_changes) return false;
       if (devFilter === "none" && r.developer_id !== null) return false;
       if (devFilter !== "all" && devFilter !== "none" && r.developer_id !== devFilter)
         return false;
       if (statusFilter !== "all" && r.status !== statusFilter) return false;
-      if (q) {
+      if (search.trim()) {
         const devName = r.developer_id
-          ? devMap.get(r.developer_id)?.name.toLowerCase() ?? ""
+          ? devMap.get(r.developer_id)?.name ?? ""
           : "";
-        return (
-          r.screen_name.toLowerCase().includes(q) ||
-          r.module_name.toLowerCase().includes(q) ||
-          r.screen_key.toLowerCase().includes(q) ||
-          devName.includes(q)
+        return matchesSearchQuery(
+          search,
+          r.screen_name,
+          r.module_name,
+          r.screen_key,
+          devName
         );
       }
       return true;

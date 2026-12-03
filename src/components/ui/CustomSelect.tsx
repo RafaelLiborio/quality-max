@@ -4,7 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, ChevronDown, Search, X } from "lucide-react";
-import { cn } from "@/lib/utils";
+import { cn, matchesSearchQuery } from "@/lib/utils";
 
 export interface SelectOption {
   value: string;
@@ -69,13 +69,9 @@ export const CustomSelect = React.memo(function CustomSelect({
   );
 
   const filteredOptions = useMemo(() => {
-    const q = query.trim().toLowerCase();
-    if (!q) return options;
-    return options.filter(
-      (o) =>
-        o.label.toLowerCase().includes(q) ||
-        (o.description && o.description.toLowerCase().includes(q)) ||
-        (o.badge && o.badge.toLowerCase().includes(q))
+    if (!query.trim()) return options;
+    return options.filter((o) =>
+      matchesSearchQuery(query, o.label, o.description, o.badge)
     );
   }, [options, query]);
 

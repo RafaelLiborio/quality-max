@@ -22,7 +22,7 @@ import {
   type QaProgressionStatus,
   type QaScreenStatus,
 } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, matchesSearchQuery } from "@/lib/utils";
 
 const PAGE_SIZE = 25;
 
@@ -156,7 +156,6 @@ function ProgressionScreensModalInner({
   );
 
   const filteredScreens = useMemo(() => {
-    const q = search.trim().toLowerCase();
     return screensInStatus.filter((scr) => {
       const rawRev = reviewsByKey.get(scr.screenKey);
       const rev =
@@ -181,16 +180,17 @@ function ProgressionScreensModalInner({
       ) {
         return false;
       }
-      if (q) {
+      if (search.trim()) {
         const devName = rev?.developer_id
-          ? devMap.get(rev.developer_id)?.name.toLowerCase() ?? ""
+          ? devMap.get(rev.developer_id)?.name ?? ""
           : "";
-        return (
-          scr.label.toLowerCase().includes(q) ||
-          scr.moduleName.toLowerCase().includes(q) ||
-          scr.breadcrumb.join(" ").toLowerCase().includes(q) ||
-          scr.screenKey.toLowerCase().includes(q) ||
-          devName.includes(q)
+        return matchesSearchQuery(
+          search,
+          scr.label,
+          scr.moduleName,
+          scr.breadcrumb.join(" "),
+          scr.screenKey,
+          devName
         );
       }
       return true;

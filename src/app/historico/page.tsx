@@ -44,7 +44,7 @@ import {
   type QaBoardLane,
   type QaScreenReviewHistory,
 } from "@/lib/types";
-import { cn, formatDateTimeBr } from "@/lib/utils";
+import { cn, formatDateTimeBr, matchesSearchQuery } from "@/lib/utils";
 
 type HistoryTab = "all" | "boards" | "screens";
 type ArchiveFilter = "all" | "archived" | "active";
@@ -277,7 +277,6 @@ function HistoricoGeralInner() {
   }, [unifiedItems]);
 
   const filteredItems = useMemo(() => {
-    const q = search.trim().toLowerCase();
     const now = new Date();
     const startOfToday = new Date(
       now.getFullYear(),
@@ -327,24 +326,26 @@ function HistoricoGeralInner() {
       if (minMs !== null && it.timestampMs < minMs) return false;
       if (maxMs !== null && it.timestampMs > maxMs) return false;
 
-      if (q) {
+      if (search.trim()) {
         const devName = it.developerId
-          ? devMap.get(it.developerId)?.name.toLowerCase() ?? ""
+          ? devMap.get(it.developerId)?.name ?? ""
           : "";
         if (it.kind === "board") {
-          return (
-            it.title.toLowerCase().includes(q) ||
-            it.description.toLowerCase().includes(q) ||
-            it.screenName.toLowerCase().includes(q) ||
-            `#${it.card.code}`.includes(q) ||
-            devName.includes(q)
+          return matchesSearchQuery(
+            search,
+            it.title,
+            it.description,
+            it.screenName,
+            `#${it.card.code}`,
+            devName
           );
         }
-        return (
-          it.screenName.toLowerCase().includes(q) ||
-          it.moduleName.toLowerCase().includes(q) ||
-          (it.historyRow.notes || "").toLowerCase().includes(q) ||
-          devName.includes(q)
+        return matchesSearchQuery(
+          search,
+          it.screenName,
+          it.moduleName,
+          it.historyRow.notes || "",
+          devName
         );
       }
 

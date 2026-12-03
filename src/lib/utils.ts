@@ -44,3 +44,24 @@ export function formatShortDateBr(iso?: string | null): string {
     return iso;
   }
 }
+
+export function normalizeSearchText(value?: string | null): string {
+  if (!value) return "";
+  return value
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+export function matchesSearchQuery(
+  query: string,
+  ...fields: (string | null | undefined)[]
+): boolean {
+  const normalizedQuery = normalizeSearchText(query);
+  if (!normalizedQuery) return true;
+  const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
+  if (tokens.length === 0) return true;
+  const haystack = normalizeSearchText(fields.filter(Boolean).join(" "));
+  return tokens.every((token) => haystack.includes(token));
+}

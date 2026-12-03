@@ -2,7 +2,7 @@
 
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { usePathname, useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
 import { ChevronRight, History, Search, Star, X } from "lucide-react";
 import {
@@ -17,7 +17,7 @@ import { ErpIcon } from "@/components/ui/ErpIcon";
 import { useQa } from "@/context/QaContext";
 import { isScreenReviewExpired } from "@/lib/retention";
 import { QA_STATUS_META } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, matchesSearchQuery } from "@/lib/utils";
 
 interface PanelCrumb {
   id: string;
@@ -25,8 +25,60 @@ interface PanelCrumb {
   nodes: ErpNavNode[];
 }
 
+const SIDEBAR_SYSTEM_PAGES: {
+  href: string;
+  label: string;
+  subtitle: string;
+  keywords: string;
+  icon: ErpNavNode["icon"] | "history";
+}[] = [
+  {
+    href: "/",
+    label: "Dashboard Quality Max",
+    subtitle: "Início • Visão Geral QA",
+    keywords: "inicio dashboard visao geral home progressao",
+    icon: "layout-dashboard",
+  },
+  {
+    href: "/historico",
+    label: "Histórico Geral",
+    subtitle: "Início • Registros e Arquivados",
+    keywords: "historico geral arquivo registros datas",
+    icon: "history",
+  },
+  {
+    href: "/checklists",
+    label: "Checklists",
+    subtitle: "Plataforma QA",
+    keywords: "checklist modelos lancamentos",
+    icon: "clipboard-list",
+  },
+  {
+    href: "/boards",
+    label: "Boards QA & Bugs",
+    subtitle: "Plataforma QA",
+    keywords: "boards kanban bugs cards alteracoes",
+    icon: "square-kanban",
+  },
+  {
+    href: "/desenvolvedores",
+    label: "Desenvolvedores",
+    subtitle: "Plataforma QA",
+    keywords: "devs desenvolvedores equipe",
+    icon: "users",
+  },
+  {
+    href: "/modulos",
+    label: "Telas & Módulos",
+    subtitle: "Plataforma QA",
+    keywords: "telas modulos sidebar cadastro",
+    icon: "layers",
+  },
+];
+
 export const ErpSidebar = React.memo(function ErpSidebar() {
   const pathname = usePathname();
+  const router = useRouter();
   const searchParams = useSearchParams();
   const activeScreenKey =
     pathname === "/tela" ? searchParams.get("key") ?? "" : "";
@@ -126,35 +178,61 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
   }, [searchQuery, crumbs, selectedRailId]);
 
   const searchResults = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
+    const q = searchQuery.trim();
     if (!q) return null;
 
-    if (selectedRailId === "todo" && crumbs.length === 0) {
-      return allScreens.filter(
-        (s) =>
-          s.label.toLowerCase().includes(q) ||
-          s.screenKey.toLowerCase().includes(q) ||
-          s.breadcrumb.join(" ").toLowerCase().includes(q)
-      );
+    const localKeySet = new Set<string>();
+    const hasLocalScope = !(selectedRailId === "todo" && crumbs.length === 0);
+    if (hasLocalScope) {
+      if (activeModule?.isShortcuts && crumbs.length === 0) {
+        for (const k of pinnedKeys) localKeySet.add(k);
+      } else {
+        const collect = (nodes: ErpNavNode[]) => {
+          for (const n of nodes) {
+            for (const k of collectScreenKeysInNode(n)) localKeySet.add(k);
+          }
+        };
+        collect(currentNodes);
+      }
     }
 
-    const keys = new Set<string>();
-    const collect = (nodes: ErpNavNode[]) => {
-      for (const n of nodes) {
-        for (const k of collectScreenKeysInNode(n)) keys.add(k);
-      }
-    };
-    collect(currentNodes);
+    const matchedScreens = allScreens.filter((s) =>
+      matchesSearchQuery(
+        q,
+        s.label,
+        s.screenKey,
+        s.moduleName,
+        s.breadcrumb.join(" ")
+      )
+    );
 
-    return Array.from(keys)
-      .map((k) => findScreenByKey(k))
-      .filter((s): s is NonNullable<typeof s> => Boolean(s))
-      .filter(
-        (s) =>
-          s.label.toLowerCase().includes(q) ||
-          s.screenKey.toLowerCase().includes(q)
-      );
-  }, [searchQuery, selectedRailId, crumbs.length, allScreens, currentNodes, findScreenByKey]);
+    const localScreens = hasLocalScope
+      ? matchedScreens.filter((s) => localKeySet.has(s.screenKey))
+      : [];
+    const otherScreens = hasLocalScope
+      ? matchedScreens.filter((s) => !localKeySet.has(s.screenKey))
+      : matchedScreens;
+
+    const systemPages = SIDEBAR_SYSTEM_PAGES.filter((p) =>
+      matchesSearchQuery(q, p.label, p.subtitle, p.href, p.keywords)
+    );
+
+    return {
+      localScreens,
+      otherScreens,
+      systemPages,
+      totalCount:
+        localScreens.length + otherScreens.length + systemPages.length,
+    };
+  }, [
+    searchQuery,
+    selectedRailId,
+    crumbs.length,
+    activeModule?.isShortcuts,
+    pinnedKeys,
+    allScreens,
+    currentNodes,
+  ]);
 
   const topRailItems = useMemo(
     () =>
@@ -446,7 +524,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
               </motion.button>
             </div>
 
-            {/* Busca contextual */}
+            {/* Busca global na sidebar */}
             <div className="border-b px-3.5 py-3">
               <div className="relative flex items-center">
                 <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--gmax-text-muted)]" />
@@ -454,13 +532,37 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                   type="text"
                   value={searchQuery}
                   onChange={(e) => setSearchQuery(e.target.value)}
-                  placeholder={`Buscar em ${currentTitle.toLowerCase()}...`}
-                  className="w-full rounded-xl border bg-[var(--gmax-bg)] py-2 pl-9 pr-8 text-sm text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                  onKeyDown={(e) => {
+                    if (e.key === "Escape") {
+                      setSearchQuery("");
+                    } else if (e.key === "Enter" && searchResults) {
+                      const firstScreen =
+                        searchResults.localScreens[0] ??
+                        searchResults.otherScreens[0];
+                      const firstSystem = searchResults.systemPages[0];
+                      if (firstScreen) {
+                        e.preventDefault();
+                        setSearchQuery("");
+                        closePanelOnMobile();
+                        router.push(
+                          `/tela?key=${encodeURIComponent(firstScreen.screenKey)}`
+                        );
+                      } else if (firstSystem) {
+                        e.preventDefault();
+                        setSearchQuery("");
+                        closePanelOnMobile();
+                        router.push(firstSystem.href);
+                      }
+                    }
+                  }}
+                  placeholder="Buscar qualquer tela..."
+                  className="select-text w-full rounded-xl border bg-[var(--gmax-bg)] py-2 pl-9 pr-8 text-sm text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:border-[var(--gmax-blue)] focus:outline-none"
                 />
                 {searchQuery && (
                   <button
                     type="button"
                     onClick={() => setSearchQuery("")}
+                    aria-label="Limpar busca"
                     className="absolute right-2.5 text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
                   >
                     <X className="h-4 w-4" />
@@ -475,21 +577,90 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                   {searchResults ? (
                     <div className="space-y-1">
                       <div className="px-2.5 pb-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--gmax-text-muted)]">
-                        Resultados ({searchResults.length})
+                        Resultados ({searchResults.totalCount})
                       </div>
-                      {searchResults.length === 0 ? (
+                      {searchResults.totalCount === 0 ? (
                         <div className="px-3 py-8 text-center text-sm text-[var(--gmax-text-muted)]">
                           Nenhuma tela encontrada para &ldquo;{searchQuery}&rdquo;.
                         </div>
                       ) : (
-                        searchResults.map((s) =>
-                          renderScreenLink(
-                            s.screenKey,
-                            s.label,
-                            s.icon,
-                            s.breadcrumb.slice(0, -1).join(" › ")
-                          )
-                        )
+                        <>
+                          {searchResults.localScreens.length > 0 && (
+                            <>
+                              {(searchResults.otherScreens.length > 0 ||
+                                searchResults.systemPages.length > 0) && (
+                                <div className="px-2.5 pt-1 pb-1 text-[10.5px] font-bold uppercase tracking-wider text-[var(--gmax-blue)]">
+                                  Em {currentTitle} (
+                                  {searchResults.localScreens.length})
+                                </div>
+                              )}
+                              {searchResults.localScreens.map((s) =>
+                                renderScreenLink(
+                                  s.screenKey,
+                                  s.label,
+                                  s.icon,
+                                  s.breadcrumb.slice(0, -1).join(" › ")
+                                )
+                              )}
+                            </>
+                          )}
+
+                          {searchResults.otherScreens.length > 0 && (
+                            <>
+                              {searchResults.localScreens.length > 0 && (
+                                <div className="px-2.5 pt-3 pb-1 text-[10.5px] font-bold uppercase tracking-wider text-[var(--gmax-text-muted)]">
+                                  Outras telas do sistema (
+                                  {searchResults.otherScreens.length})
+                                </div>
+                              )}
+                              {searchResults.otherScreens.map((s) =>
+                                renderScreenLink(
+                                  s.screenKey,
+                                  s.label,
+                                  s.icon,
+                                  s.breadcrumb.slice(0, -1).join(" › ")
+                                )
+                              )}
+                            </>
+                          )}
+
+                          {searchResults.systemPages.length > 0 && (
+                            <>
+                              <div className="px-2.5 pt-3 pb-1 text-[10.5px] font-bold uppercase tracking-wider text-[var(--gmax-text-muted)]">
+                                Páginas do Sistema (
+                                {searchResults.systemPages.length})
+                              </div>
+                              {searchResults.systemPages.map((p) => (
+                                <Link
+                                  key={p.href}
+                                  href={p.href}
+                                  onClick={() => {
+                                    setSearchQuery("");
+                                    closePanelOnMobile();
+                                  }}
+                                  className="flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-medium text-[var(--gmax-text)] transition-colors hover:bg-[var(--gmax-surface-muted)]"
+                                >
+                                  {p.icon === "history" ? (
+                                    <History className="h-4.5 w-4.5 shrink-0 text-[var(--gmax-blue)]" />
+                                  ) : (
+                                    <ErpIcon
+                                      name={p.icon}
+                                      className="h-4.5 w-4.5 shrink-0 text-[var(--gmax-blue)]"
+                                    />
+                                  )}
+                                  <div className="min-w-0 flex-1">
+                                    <div className="truncate leading-snug">
+                                      {p.label}
+                                    </div>
+                                    <div className="truncate text-[11.5px] font-normal text-[var(--gmax-text-muted)]">
+                                      {p.subtitle}
+                                    </div>
+                                  </div>
+                                </Link>
+                              ))}
+                            </>
+                          )}
+                        </>
                       )}
                     </div>
                   ) : selectedRailId === "todo" && crumbs.length === 0 ? (

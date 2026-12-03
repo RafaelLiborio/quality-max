@@ -28,7 +28,46 @@ import { ReportCornerPanel } from "./ReportCornerPanel";
 import { QualityMaxWordmark } from "@/components/brand/QualityMaxLogo";
 import { ErpIcon } from "@/components/ui/ErpIcon";
 import { useQa, useToasts } from "@/context/QaContext";
-import { cn } from "@/lib/utils";
+import { cn, matchesSearchQuery } from "@/lib/utils";
+
+const CMD_SYSTEM_PAGES = [
+  {
+    href: "/",
+    label: "Dashboard Quality Max",
+    subtitle: "Início › Visão Geral QA",
+    keywords: "inicio dashboard visao geral home progressao",
+  },
+  {
+    href: "/historico",
+    label: "Histórico Geral",
+    subtitle: "Início › Registros e Arquivados",
+    keywords: "historico geral arquivo registros datas",
+  },
+  {
+    href: "/checklists",
+    label: "Checklists",
+    subtitle: "Plataforma QA › Modelos e Lançamentos",
+    keywords: "checklist modelos lancamentos",
+  },
+  {
+    href: "/boards",
+    label: "Boards QA & Bugs",
+    subtitle: "Plataforma QA › Quadro Kanban",
+    keywords: "boards kanban bugs cards alteracoes",
+  },
+  {
+    href: "/desenvolvedores",
+    label: "Desenvolvedores",
+    subtitle: "Plataforma QA › Equipe",
+    keywords: "devs desenvolvedores equipe",
+  },
+  {
+    href: "/modulos",
+    label: "Telas & Módulos",
+    subtitle: "Plataforma QA › Estrutura ERP",
+    keywords: "telas modulos sidebar cadastro",
+  },
+];
 
 const TOP_NAV_LINKS = [
   { href: "/", label: "Início", icon: Home },
@@ -141,14 +180,22 @@ function CommandPalette() {
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
 
+  const closePalette = () => {
+    setCmdOpen(false);
+    setCmdQuery("");
+  };
+
   useEffect(() => {
     const onOpen = () => setCmdOpen(true);
     const onKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
-        setCmdOpen((v) => !v);
+        setCmdOpen((v) => {
+          if (v) setCmdQuery("");
+          return !v;
+        });
       } else if (e.key === "Escape") {
-        setCmdOpen(false);
+        closePalette();
       }
     };
     window.addEventListener("qa:open-cmd", onOpen);
@@ -160,18 +207,31 @@ function CommandPalette() {
   }, []);
 
   const cmdResults = useMemo(() => {
-    if (!cmdOpen) return [];
-    const q = cmdQuery.trim().toLowerCase();
-    if (!q) return allScreens.slice(0, 12);
-    return allScreens
-      .filter(
-        (s) =>
-          s.label.toLowerCase().includes(q) ||
-          s.screenKey.toLowerCase().includes(q) ||
-          s.moduleName.toLowerCase().includes(q)
+    if (!cmdOpen) return { screens: [], pages: [] };
+    if (!cmdQuery.trim()) {
+      return {
+        screens: allScreens.slice(0, 12),
+        pages: CMD_SYSTEM_PAGES,
+      };
+    }
+    const screens = allScreens
+      .filter((s) =>
+        matchesSearchQuery(
+          cmdQuery,
+          s.label,
+          s.screenKey,
+          s.moduleName,
+          s.breadcrumb.join(" ")
+        )
       )
       .slice(0, 18);
+    const pages = CMD_SYSTEM_PAGES.filter((p) =>
+      matchesSearchQuery(cmdQuery, p.label, p.subtitle, p.href, p.keywords)
+    );
+    return { screens, pages };
   }, [cmdOpen, cmdQuery, allScreens]);
+
+  const totalCmdResults = cmdResults.screens.length + cmdResults.pages.length;
 
   return (
     <AnimatePresence>
@@ -181,7 +241,7 @@ function CommandPalette() {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.12 }}
-          onClick={() => setCmdOpen(false)}
+          onClick={closePalette}
           className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 p-4 pt-20"
         >
           <motion.div
@@ -199,48 +259,111 @@ function CommandPalette() {
                 type="text"
                 value={cmdQuery}
                 onChange={(e) => setCmdQuery(e.target.value)}
-                placeholder="Digite o nome da tela ou rota do ERP (ex: Veículos, Frete, Fluxos)..."
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") {
+                    const firstScreen = cmdResults.screens[0];
+                    const firstPage = cmdResults.pages[0];
+                    if (firstScreen) {
+                      e.preventDefault();
+                      closePalette();
+                      router.push(
+                        `/tela?key=${encodeURIComponent(firstScreen.screenKey)}`
+                      );
+                    } else if (firstPage) {
+                      e.preventDefault();
+                      closePalette();
+                      router.push(firstPage.href);
+                    }
+                  }
+                }}
+                placeholder="Digite o nome da tela, página ou rota (ex: Veículos, Histórico)..."
                 className="flex-1 bg-transparent text-base text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:outline-none"
               />
+              {cmdQuery && (
+                <button
+                  type="button"
+                  onClick={() => setCmdQuery("")}
+                  aria-label="Limpar busca"
+                  className="rounded-lg p-1 text-xs font-semibold text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
+                >
+                  Limpar
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => setCmdOpen(false)}
+                onClick={closePalette}
                 className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
               >
                 <X className="h-5 w-5" />
               </button>
             </div>
             <div className="qa-scroll max-h-96 overflow-y-auto p-2.5">
-              {cmdResults.map((s) => (
-                <button
-                  key={s.screenKey}
-                  type="button"
-                  onClick={() => {
-                    setCmdOpen(false);
-                    setCmdQuery("");
-                    router.push(`/tela?key=${encodeURIComponent(s.screenKey)}`);
-                  }}
-                  className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--gmax-surface-muted)]"
-                >
-                  <span className="flex items-center gap-3">
-                    <ErpIcon
-                      name={s.icon}
-                      className="h-4.5 w-4.5 text-[var(--gmax-blue)]"
-                    />
-                    <span>
-                      <span className="block text-sm font-semibold text-[var(--gmax-text)]">
-                        {s.label}
+              {totalCmdResults === 0 ? (
+                <div className="px-4 py-10 text-center text-sm text-[var(--gmax-text-muted)]">
+                  Nenhuma tela encontrada para &ldquo;{cmdQuery}&rdquo;.
+                </div>
+              ) : (
+                <>
+                  {cmdResults.screens.map((s) => (
+                    <button
+                      key={s.screenKey}
+                      type="button"
+                      onClick={() => {
+                        closePalette();
+                        router.push(
+                          `/tela?key=${encodeURIComponent(s.screenKey)}`
+                        );
+                      }}
+                      className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--gmax-surface-muted)]"
+                    >
+                      <span className="flex items-center gap-3">
+                        <ErpIcon
+                          name={s.icon}
+                          className="h-4.5 w-4.5 text-[var(--gmax-blue)]"
+                        />
+                        <span>
+                          <span className="block text-sm font-semibold text-[var(--gmax-text)]">
+                            {s.label}
+                          </span>
+                          <span className="block text-xs text-[var(--gmax-text-muted)]">
+                            {s.breadcrumb.join(" › ")}
+                          </span>
+                        </span>
                       </span>
-                      <span className="block text-xs text-[var(--gmax-text-muted)]">
-                        {s.breadcrumb.join(" › ")}
+                      <code className="rounded-lg bg-[var(--gmax-bg)] px-2 py-1 text-xs text-[var(--gmax-text-muted)]">
+                        {s.screenKey}
+                      </code>
+                    </button>
+                  ))}
+
+                  {cmdResults.pages.map((p) => (
+                    <button
+                      key={p.href}
+                      type="button"
+                      onClick={() => {
+                        closePalette();
+                        router.push(p.href);
+                      }}
+                      className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--gmax-surface-muted)]"
+                    >
+                      <span className="flex items-center gap-3">
+                        <History className="h-4.5 w-4.5 text-[var(--gmax-blue)]" />
+                        <span>
+                          <span className="block text-sm font-semibold text-[var(--gmax-text)]">
+                            {p.label}
+                          </span>
+                          <span className="block text-xs text-[var(--gmax-text-muted)]">
+                            {p.subtitle}
+                          </span>
+                        </span>
                       </span>
-                    </span>
-                  </span>
-                  <code className="rounded-lg bg-[var(--gmax-bg)] px-2 py-1 text-xs text-[var(--gmax-text-muted)]">
-                    {s.screenKey}
-                  </code>
-                </button>
-              ))}
+                      <code className="rounded-lg bg-[var(--gmax-bg)] px-2 py-1 text-xs text-[var(--gmax-text-muted)]">
+                        {p.href}
+                      </code>
+                    </button>
+                  ))}
+                </>
+              )}
             </div>
           </motion.div>
         </motion.div>

@@ -39,7 +39,7 @@ import {
   type QaBoardLane,
   type QaBoardWorkItemType,
 } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, matchesSearchQuery } from "@/lib/utils";
 
 function BoardsWorkspaceInner() {
   const searchParams = useSearchParams();
@@ -193,7 +193,6 @@ function BoardsWorkspaceInner() {
   }, [cards, retentionSettings]);
 
   const filteredCards = useMemo(() => {
-    const q = searchQuery.trim().toLowerCase();
     return activeBoardCards.filter((c) => {
       const effectiveLaneId = c.lane_id ?? firstLaneId;
       if (screenFilter && c.screen_key !== screenFilter) return false;
@@ -202,16 +201,17 @@ function BoardsWorkspaceInner() {
       if (devFilter !== "all" && devFilter !== "none" && c.developer_id !== devFilter)
         return false;
       if (typeFilter !== "all" && c.work_item_type !== typeFilter) return false;
-      if (q) {
+      if (searchQuery.trim()) {
         const devName = c.developer_id
-          ? devMap.get(c.developer_id)?.name.toLowerCase() ?? ""
+          ? devMap.get(c.developer_id)?.name ?? ""
           : "";
-        return (
-          c.title.toLowerCase().includes(q) ||
-          c.description.toLowerCase().includes(q) ||
-          c.screen_name.toLowerCase().includes(q) ||
-          `#${c.code}`.includes(q) ||
-          devName.includes(q)
+        return matchesSearchQuery(
+          searchQuery,
+          c.title,
+          c.description,
+          c.screen_name,
+          `#${c.code}`,
+          devName
         );
       }
       return true;
