@@ -8,7 +8,6 @@ import {
   AlertCircle,
   CheckCircle2,
   ClipboardList,
-  FileText,
   History,
   Home,
   Info,
@@ -382,8 +381,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const {
     darkMode,
     toggleDarkMode,
-    reportOpen,
-    setReportOpen,
     refreshAll,
     loading,
     error,
@@ -485,21 +482,6 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               ) : (
                 <Moon className="h-4 w-4" />
               )}
-            </button>
-
-            <button
-              type="button"
-              onClick={() => setReportOpen(!reportOpen)}
-              title="Alternar painel de relatório"
-              className={cn(
-                "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border px-2.5 text-[13px] font-semibold transition-colors active:scale-96 xl:px-3",
-                reportOpen
-                  ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
-                  : "text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
-              )}
-            >
-              <FileText className="h-4 w-4 shrink-0" />
-              <span className="hidden lg:inline">Relatório</span>
             </button>
 
             <button
