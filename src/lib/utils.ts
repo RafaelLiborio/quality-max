@@ -65,3 +65,66 @@ export function matchesSearchQuery(
   const haystack = normalizeSearchText(fields.filter(Boolean).join(" "));
   return tokens.every((token) => haystack.includes(token));
 }
+
+export interface HighlightSegment {
+  text: string;
+  matched: boolean;
+}
+
+export function getHighlightSegments(
+  text: string,
+  query?: string | null
+): HighlightSegment[] {
+  if (!text) return [];
+  const normalizedQuery = normalizeSearchText(query);
+  if (!normalizedQuery) return [{ text, matched: false }];
+
+  const normChars: string[] = [];
+  const origIdxMap: number[] = [];
+  for (let i = 0; i < text.length; i++) {
+    const stripped = text[i]
+      .normalize("NFD")
+      .replace(/[\u0300-\u036f]/g, "")
+      .toLowerCase();
+    for (let j = 0; j < stripped.length; j++) {
+      normChars.push(stripped[j]);
+      origIdxMap.push(i);
+    }
+  }
+  const normText = normChars.join("");
+  const matchedFlags = new Array<boolean>(text.length).fill(false);
+
+  const markMatches = (needle: string) => {
+    if (!needle) return;
+    let start = 0;
+    while (start <= normText.length - needle.length) {
+      const idx = normText.indexOf(needle, start);
+      if (idx === -1) break;
+      for (let k = idx; k < idx + needle.length; k++) {
+        matchedFlags[origIdxMap[k]] = true;
+      }
+      start = idx + needle.length;
+    }
+  };
+
+  markMatches(normalizedQuery);
+  const tokens = normalizedQuery.split(/\s+/).filter(Boolean);
+  if (tokens.length > 1) {
+    for (const token of tokens) {
+      markMatches(token);
+    }
+  }
+
+  const segments: HighlightSegment[] = [];
+  let segStart = 0;
+  for (let i = 1; i <= text.length; i++) {
+    if (i === text.length || matchedFlags[i] !== matchedFlags[segStart]) {
+      segments.push({
+        text: text.slice(segStart, i),
+        matched: matchedFlags[segStart],
+      });
+      segStart = i;
+    }
+  }
+  return segments;
+}

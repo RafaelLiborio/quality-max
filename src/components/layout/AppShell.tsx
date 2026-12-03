@@ -27,6 +27,7 @@ import { ErpSidebar } from "./ErpSidebar";
 import { ReportCornerPanel } from "./ReportCornerPanel";
 import { QualityMaxWordmark } from "@/components/brand/QualityMaxLogo";
 import { ErpIcon } from "@/components/ui/ErpIcon";
+import { HighlightText } from "@/components/ui/HighlightText";
 import { useQa, useToasts } from "@/context/QaContext";
 import { cn, matchesSearchQuery } from "@/lib/utils";
 
@@ -323,10 +324,13 @@ function CommandPalette() {
                         />
                         <span>
                           <span className="block text-sm font-semibold text-[var(--gmax-text)]">
-                            {s.label}
+                            <HighlightText text={s.label} query={cmdQuery} />
                           </span>
                           <span className="block text-xs text-[var(--gmax-text-muted)]">
-                            {s.breadcrumb.join(" › ")}
+                            <HighlightText
+                              text={s.breadcrumb.join(" › ")}
+                              query={cmdQuery}
+                            />
                           </span>
                         </span>
                       </span>
@@ -350,10 +354,10 @@ function CommandPalette() {
                         <History className="h-4.5 w-4.5 text-[var(--gmax-blue)]" />
                         <span>
                           <span className="block text-sm font-semibold text-[var(--gmax-text)]">
-                            {p.label}
+                            <HighlightText text={p.label} query={cmdQuery} />
                           </span>
                           <span className="block text-xs text-[var(--gmax-text-muted)]">
-                            {p.subtitle}
+                            <HighlightText text={p.subtitle} query={cmdQuery} />
                           </span>
                         </span>
                       </span>

@@ -14,6 +14,7 @@ import {
 } from "@/data/erp-navigation";
 import { QualityMaxMark } from "@/components/brand/QualityMaxLogo";
 import { ErpIcon } from "@/components/ui/ErpIcon";
+import { HighlightText } from "@/components/ui/HighlightText";
 import { useQa } from "@/context/QaContext";
 import { isScreenReviewExpired } from "@/lib/retention";
 import { QA_STATUS_META } from "@/lib/types";
@@ -303,7 +304,8 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
     screenKey: string,
     label: string,
     icon: ErpNavNode["icon"],
-    subtitle?: string
+    subtitle?: string,
+    highlightQuery?: string
   ) => {
     const isActive = activeScreenKey === screenKey;
     const isPinned = pinnedKeySet.has(screenKey);
@@ -341,10 +343,12 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
             )}
           />
           <div className="min-w-0 flex-1">
-            <div className="truncate leading-snug">{label}</div>
+            <div className="truncate leading-snug">
+              <HighlightText text={label} query={highlightQuery} />
+            </div>
             {subtitle && (
               <div className="truncate text-[11.5px] font-normal text-[var(--gmax-text-muted)]">
-                {subtitle}
+                <HighlightText text={subtitle} query={highlightQuery} />
               </div>
             )}
           </div>
@@ -599,7 +603,8 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                                   s.screenKey,
                                   s.label,
                                   s.icon,
-                                  s.breadcrumb.slice(0, -1).join(" › ")
+                                  s.breadcrumb.slice(0, -1).join(" › "),
+                                  searchQuery
                                 )
                               )}
                             </>
@@ -618,7 +623,8 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                                   s.screenKey,
                                   s.label,
                                   s.icon,
-                                  s.breadcrumb.slice(0, -1).join(" › ")
+                                  s.breadcrumb.slice(0, -1).join(" › "),
+                                  searchQuery
                                 )
                               )}
                             </>
@@ -650,10 +656,16 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                                   )}
                                   <div className="min-w-0 flex-1">
                                     <div className="truncate leading-snug">
-                                      {p.label}
+                                      <HighlightText
+                                        text={p.label}
+                                        query={searchQuery}
+                                      />
                                     </div>
                                     <div className="truncate text-[11.5px] font-normal text-[var(--gmax-text-muted)]">
-                                      {p.subtitle}
+                                      <HighlightText
+                                        text={p.subtitle}
+                                        query={searchQuery}
+                                      />
                                     </div>
                                   </div>
                                 </Link>

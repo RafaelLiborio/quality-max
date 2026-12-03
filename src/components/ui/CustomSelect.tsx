@@ -4,6 +4,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from "react"
 import { createPortal } from "react-dom";
 import { AnimatePresence, motion } from "framer-motion";
 import { Check, ChevronDown, Search, X } from "lucide-react";
+import { HighlightText } from "@/components/ui/HighlightText";
 import { cn, matchesSearchQuery } from "@/lib/utils";
 
 export interface SelectOption {
@@ -347,7 +348,10 @@ export const CustomSelect = React.memo(function CustomSelect({
                                     isSelected ? "font-bold" : "font-medium"
                                   )}
                                 >
-                                  {opt.label}
+                                  <HighlightText
+                                    text={opt.label}
+                                    query={query}
+                                  />
                                 </div>
                                 {opt.description && (
                                   <div className="truncate text-[11.5px] text-[var(--gmax-text-muted)]">
