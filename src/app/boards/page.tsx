@@ -3,10 +3,8 @@
 import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
-import { AnimatePresence, motion } from "framer-motion";
 import {
   AlertTriangle,
-  ChevronDown,
   Clock,
   Columns3,
   History,
@@ -17,7 +15,7 @@ import {
   X,
 } from "lucide-react";
 import { useQa } from "@/context/QaContext";
-import { AnimatedCollapse } from "@/components/ui/AnimatedCollapse";
+import { Badge } from "@/components/ui/badge";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
 import { BoardCardItem } from "@/components/boards/BoardCardItem";
 import { BoardCardDrawer } from "@/components/boards/BoardCardDrawer";
@@ -36,7 +34,6 @@ import {
   BOARD_TYPE_META,
   type QaBoardCard,
   type QaBoardColumn,
-  type QaBoardLane,
   type QaBoardWorkItemType,
 } from "@/lib/types";
 import { cn, matchesSearchQuery } from "@/lib/utils";
@@ -45,41 +42,40 @@ function BoardsWorkspaceInner() {
   const searchParams = useSearchParams();
   const initialScreenParam = searchParams.get("screen") ?? "";
 
-  const { developers, allScreens, retentionSettings, notify } = useQa();
+  const {
+    developers,
+    allScreens,
+    progressionStatuses,
+    getScreenProgressionStatus,
+    retentionSettings,
+    notify,
+  } = useQa();
   const initialCache = getBoardMemoryCache();
 
   const [loading, setLoading] = useState(!initialCache);
   const [columns, setColumns] = useState<QaBoardColumn[]>(
     initialCache?.columns ?? []
   );
-  const [lanes, setLanes] = useState<QaBoardLane[]>(initialCache?.lanes ?? []);
   const [cards, setCards] = useState<QaBoardCard[]>(initialCache?.cards ?? []);
 
   const [viewMode, setViewMode] = useState<"kanban" | "history">("kanban");
-  const [collapsedLanes, setCollapsedLanes] = useState<Record<string, boolean>>(
-    {}
-  );
   const [retentionModalOpen, setRetentionModalOpen] = useState(false);
 
   // Filtros
   const [searchQuery, setSearchQuery] = useState("");
   const [screenFilter, setScreenFilter] = useState(initialScreenParam);
-  const [laneFilter, setLaneFilter] = useState("all");
+  const [progressionFilter, setProgressionFilter] = useState("all");
   const [devFilter, setDevFilter] = useState("all");
   const [typeFilter, setTypeFilter] = useState("all");
 
-  // Drag & Drop 2D state (coluna + linha)
+  // Drag & Drop 1D state (colunas)
   const [dragCardId, setDragCardId] = useState<string | null>(null);
-  const [dragOverCell, setDragOverCell] = useState<{
-    colId: string;
-    laneId: string;
-  } | null>(null);
+  const [dragOverColId, setDragOverColId] = useState<string | null>(null);
 
   // Modais / Drawers
   const [cardModalOpen, setCardModalOpen] = useState(false);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [defaultColForNew, setDefaultColForNew] = useState("");
-  const [defaultLaneForNew, setDefaultLaneForNew] = useState("");
   const [columnsDrawerOpen, setColumnsDrawerOpen] = useState(false);
 
   useEffect(() => {
@@ -95,7 +91,6 @@ function BoardsWorkspaceInner() {
         const data = await fetchBoardData();
         setBoardMemoryCache(data);
         setColumns(data.columns);
-        setLanes(data.lanes);
         setCards(data.cards);
       } catch (err) {
         notify(
@@ -126,8 +121,6 @@ function BoardsWorkspaceInner() {
     [cards, editingCardId]
   );
 
-  const firstLaneId = lanes[0]?.id ?? "";
-
   const screenOptions: SelectOption[] = useMemo(
     () => [
       { value: "", label: "Todas as telas" },
@@ -140,17 +133,18 @@ function BoardsWorkspaceInner() {
     [allScreens]
   );
 
-  const laneFilterOptions: SelectOption[] = useMemo(
+  const progressionFilterOptions: SelectOption[] = useMemo(
     () => [
-      { value: "all", label: "Todos Status (Linhas)" },
-      ...lanes.map((l) => ({
-        value: l.id,
-        label: l.title,
-        avatarText: l.title.slice(0, 1).toUpperCase(),
-        avatarColor: l.color,
+      { value: "all", label: "Todos Status de Progressão" },
+      ...progressionStatuses.map((st) => ({
+        value: st.id,
+        label: st.name,
+        dotColor: st.color,
+        badge: st.is_ready ? "Pronta" : undefined,
       })),
+      { value: "__none__", label: "Sem tela vinculada" },
     ],
-    [lanes]
+    [progressionStatuses]
   );
 
   const devOptions: SelectOption[] = useMemo(
@@ -194,9 +188,17 @@ function BoardsWorkspaceInner() {
 
   const filteredCards = useMemo(() => {
     return activeBoardCards.filter((c) => {
-      const effectiveLaneId = c.lane_id ?? firstLaneId;
       if (screenFilter && c.screen_key !== screenFilter) return false;
-      if (laneFilter !== "all" && effectiveLaneId !== laneFilter) return false;
+      if (progressionFilter !== "all") {
+        const progId = c.screen_key
+          ? getScreenProgressionStatus(c.screen_key)?.id ?? null
+          : null;
+        if (progressionFilter === "__none__") {
+          if (progId !== null) return false;
+        } else if (progId !== progressionFilter) {
+          return false;
+        }
+      }
       if (devFilter === "none" && c.developer_id !== null) return false;
       if (devFilter !== "all" && devFilter !== "none" && c.developer_id !== devFilter)
         return false;
@@ -218,91 +220,66 @@ function BoardsWorkspaceInner() {
     });
   }, [
     activeBoardCards,
-    firstLaneId,
     screenFilter,
-    laneFilter,
+    progressionFilter,
     devFilter,
     typeFilter,
     searchQuery,
     devMap,
+    getScreenProgressionStatus,
   ]);
 
-  const visibleLanes = useMemo(
-    () =>
-      laneFilter === "all" ? lanes : lanes.filter((l) => l.id === laneFilter),
-    [lanes, laneFilter]
-  );
-
-  // Pré-computa contagens e células em uma única passada O(N) para evitar re-cálculos no drag-and-drop
-  const { columnCounts, laneCounts, cardsByCell } = useMemo(() => {
-    const colMap = new Map<string, number>();
-    const laneMap = new Map<string, number>();
-    const cellMap = new Map<string, QaBoardCard[]>();
-
+  const cardsByColumn = useMemo(() => {
+    const map = new Map<string, QaBoardCard[]>();
+    for (const col of columns) {
+      map.set(col.id, []);
+    }
     for (const c of filteredCards) {
-      colMap.set(c.column_id, (colMap.get(c.column_id) ?? 0) + 1);
-      const effLane = c.lane_id ?? firstLaneId;
-      laneMap.set(effLane, (laneMap.get(effLane) ?? 0) + 1);
-      const cellKey = `${effLane}:${c.column_id}`;
-      const arr = cellMap.get(cellKey);
+      const arr = map.get(c.column_id);
       if (arr) {
         arr.push(c);
-      } else {
-        cellMap.set(cellKey, [c]);
+      } else if (columns[0]) {
+        const fallbackArr = map.get(columns[0].id);
+        if (fallbackArr) fallbackArr.push(c);
       }
     }
-
-    for (const arr of cellMap.values()) {
+    for (const arr of map.values()) {
       if (arr.length > 1) {
         arr.sort((a, b) => a.position - b.position);
       }
     }
-
-    return {
-      columnCounts: colMap,
-      laneCounts: laneMap,
-      cardsByCell: cellMap,
-    };
-  }, [filteredCards, firstLaneId]);
+    return map;
+  }, [filteredCards, columns]);
 
   const hasActiveFilters =
     Boolean(searchQuery) ||
     Boolean(screenFilter) ||
-    laneFilter !== "all" ||
+    progressionFilter !== "all" ||
     devFilter !== "all" ||
     typeFilter !== "all";
 
   const clearFilters = () => {
     setSearchQuery("");
     setScreenFilter("");
-    setLaneFilter("all");
+    setProgressionFilter("all");
     setDevFilter("all");
     setTypeFilter("all");
   };
 
   const openNewCard = useCallback(
-    (colId?: string, laneId?: string) => {
+    (colId?: string) => {
       setEditingCardId(null);
       setDefaultColForNew(colId || columns[0]?.id || "");
-      setDefaultLaneForNew(laneId || firstLaneId);
       setCardModalOpen(true);
     },
-    [columns, firstLaneId]
+    [columns]
   );
 
-  const openExistingCard = useCallback(
-    (card: QaBoardCard) => {
-      setEditingCardId(card.id);
-      setDefaultColForNew(card.column_id);
-      setDefaultLaneForNew(card.lane_id ?? firstLaneId);
-      setCardModalOpen(true);
-    },
-    [firstLaneId]
-  );
-
-  const toggleLaneCollapse = (laneId: string) => {
-    setCollapsedLanes((prev) => ({ ...prev, [laneId]: !prev[laneId] }));
-  };
+  const openExistingCard = useCallback((card: QaBoardCard) => {
+    setEditingCardId(card.id);
+    setDefaultColForNew(card.column_id);
+    setCardModalOpen(true);
+  }, []);
 
   const handleDragStart = useCallback(
     (e: React.DragEvent<HTMLDivElement>, cardId: string) => {
@@ -315,7 +292,7 @@ function BoardsWorkspaceInner() {
 
   const handleDragEnd = useCallback(() => {
     setDragCardId(null);
-    setDragOverCell(null);
+    setDragOverColId(null);
   }, []);
 
   const handleCloseCardModal = useCallback(() => {
@@ -331,63 +308,37 @@ function BoardsWorkspaceInner() {
     [loadBoard]
   );
 
-  const handleDropOnCell = async (
+  const handleDropOnColumn = async (
     e: React.DragEvent<HTMLDivElement>,
-    targetColumnId: string,
-    targetLaneId: string
+    targetColumnId: string
   ) => {
     e.preventDefault();
     const cardId = dragCardId || e.dataTransfer.getData("text/plain");
     setDragCardId(null);
-    setDragOverCell(null);
+    setDragOverColId(null);
     if (!cardId) return;
 
     const movingCard = cards.find((c) => c.id === cardId);
-    if (!movingCard) return;
-
-    const currentLaneId = movingCard.lane_id ?? firstLaneId;
-    if (
-      movingCard.column_id === targetColumnId &&
-      currentLaneId === targetLaneId
-    ) {
-      return;
-    }
+    if (!movingCard || movingCard.column_id === targetColumnId) return;
 
     const fromCol = columns.find((c) => c.id === movingCard.column_id);
     const toCol = columns.find((c) => c.id === targetColumnId);
-    const fromLane = lanes.find((l) => l.id === currentLaneId);
-    const toLane = lanes.find((l) => l.id === targetLaneId);
-    if (!toCol || !toLane) return;
+    if (!toCol) return;
 
-    const targetCellCards = cards
-      .filter(
-        (c) =>
-          c.column_id === targetColumnId &&
-          (c.lane_id ?? firstLaneId) === targetLaneId &&
-          c.id !== movingCard.id
-      )
+    const targetColCards = cards
+      .filter((c) => c.column_id === targetColumnId && c.id !== movingCard.id)
       .sort((a, b) => a.position - b.position);
-    const nextCellIds = [movingCard.id, ...targetCellCards.map((c) => c.id)];
-
-    const colChanged = movingCard.column_id !== targetColumnId;
-    const laneChanged = currentLaneId !== targetLaneId;
-    const summaryParts: string[] = [];
-    if (colChanged) {
-      summaryParts.push(`Coluna: "${fromCol?.title ?? ""}" → "${toCol.title}"`);
-    }
-    if (laneChanged) {
-      summaryParts.push(`Status: "${fromLane?.title ?? ""}" → "${toLane.title}"`);
-    }
+    const nextColIds = [movingCard.id, ...targetColCards.map((c) => c.id)];
 
     const optimisticHistoryEntry = {
       id: `opt-${Date.now()}`,
       card_id: movingCard.id,
       action: "movido",
-      summary: summaryParts.join(" • "),
-      from_column_title: colChanged ? fromCol?.title ?? null : null,
-      to_column_title: colChanged ? toCol.title : null,
-      from_lane_title: laneChanged ? fromLane?.title ?? null : null,
-      to_lane_title: laneChanged ? toLane.title : null,
+      summary: `Coluna: "${fromCol?.title ?? ""}" → "${toCol.title}"`,
+      from_column_title: fromCol?.title ?? null,
+      to_column_title: toCol.title,
+      from_lane_title: null,
+      to_lane_title: null,
       developer_id: movingCard.developer_id,
       changed_by: "QA",
       created_at: new Date().toISOString(),
@@ -398,7 +349,6 @@ function BoardsWorkspaceInner() {
         ? {
             ...c,
             column_id: targetColumnId,
-            lane_id: targetLaneId,
             position: 1,
             history: [optimisticHistoryEntry, ...(c.history ?? [])],
           }
@@ -414,14 +364,11 @@ function BoardsWorkspaceInner() {
       await moveBoardCard({
         card: movingCard,
         targetColumnId,
-        targetLaneId,
         fromColumnTitle: fromCol?.title ?? "",
         toColumnTitle: toCol.title,
-        fromLaneTitle: fromLane?.title ?? "",
-        toLaneTitle: toLane.title,
-        targetCellCardIds: nextCellIds,
+        targetColumnCardIds: nextColIds,
       });
-      notify(`#${movingCard.code} → ${toCol.title} (${toLane.title})`);
+      notify(`#${movingCard.code} → ${toCol.title}`);
     } catch (err) {
       await loadBoard(true);
       notify(
@@ -431,17 +378,9 @@ function BoardsWorkspaceInner() {
     }
   };
 
-  // Grid fluido: adapta as colunas ao espaço disponível sem cortar na direita (scroll só em telas muito estreitas)
-  const gridTemplateStyle = useMemo(
-    () => ({
-      gridTemplateColumns: `repeat(${Math.max(columns.length, 1)}, minmax(205px, 1fr))`,
-    }),
-    [columns.length]
-  );
-
   return (
     <div className="flex h-full flex-col gap-4 pb-14">
-      {/* Cabeçalho estilo Azure DevOps */}
+      {/* Cabeçalho do Board Kanban */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-[var(--gmax-surface)] p-4 shadow-xs sm:p-5">
         <div className="flex items-center gap-3.5">
           <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
@@ -475,7 +414,7 @@ function BoardsWorkspaceInner() {
               )}
             </div>
             <p className="text-xs text-[var(--gmax-text-muted)] sm:text-sm">
-              Arraste cards entre colunas e linhas de status (A Desenvolver, Em Teste, Reprovado, Aprovado) com prints via Ctrl+V.
+              Arraste cards entre colunas para gerenciar bugs, alterações e acompanhar o status de progressão das telas.
             </p>
           </div>
         </div>
@@ -559,10 +498,10 @@ function BoardsWorkspaceInner() {
         <div className="lg:col-span-2">
           <CustomSelect
             size="sm"
-            value={laneFilter}
-            onChange={setLaneFilter}
-            options={laneFilterOptions}
-            placeholder="Status (Linha)"
+            value={progressionFilter}
+            onChange={setProgressionFilter}
+            options={progressionFilterOptions}
+            placeholder="Status de Progressão"
           />
         </div>
 
@@ -606,255 +545,148 @@ function BoardsWorkspaceInner() {
         </div>
       </div>
 
-      {/* Área Principal: Matriz Kanban 2D fluida ou Histórico */}
-      <AnimatePresence mode="wait">
-        {viewMode === "history" ? (
-          <motion.div
-            key="history-view"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.16 }}
-          >
-            <BoardHistoryView
-              cards={filteredCards}
-              onOpenCard={openExistingCard}
-            />
-          </motion.div>
-        ) : (
-          <motion.div
-            key="kanban-matrix"
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: -6 }}
-            transition={{ duration: 0.16 }}
-            className="qa-scroll flex-1 overflow-auto rounded-2xl border bg-[var(--gmax-surface-muted)]/40"
-          >
-            <div className="min-w-full w-fit">
-              {/* Cabeçalho fixo das Colunas em Grid fluido */}
-              <div
-                style={gridTemplateStyle}
-                className="sticky top-0 z-20 grid gap-3 border-b bg-[var(--gmax-surface)] px-4 py-3"
-              >
-                {columns.map((col) => {
-                  const colCardsCount = columnCounts.get(col.id) ?? 0;
-                  const wipExceeded =
-                    Boolean(col.wip_limit) &&
-                    colCardsCount > (col.wip_limit ?? 0);
+      {/* Área Principal: Quadro Kanban de Colunas ou Histórico */}
+      {viewMode === "history" ? (
+        <BoardHistoryView cards={filteredCards} onOpenCard={openExistingCard} />
+      ) : (
+        <div className="qa-scroll flex-1 overflow-x-auto pb-2">
+          <div className="grid min-w-full grid-flow-col auto-cols-[minmax(300px,1fr)] items-start gap-5">
+            {columns.map((col) => {
+              const colCards = cardsByColumn.get(col.id) ?? [];
+              const isDropTarget = dragOverColId === col.id;
+              const wipExceeded =
+                Boolean(col.wip_limit) &&
+                colCards.length > (col.wip_limit ?? 0);
 
-                  return (
-                    <div
-                      key={col.id}
-                      className="min-w-0 rounded-xl border bg-[var(--gmax-bg)]/70 px-3 py-2.5 transition-colors hover:border-[var(--gmax-blue)]/40"
-                    >
-                      <div
-                        className="mb-2 h-1 w-full rounded-full"
+              return (
+                <div
+                  key={col.id}
+                  onDragOver={(e) => {
+                    e.preventDefault();
+                    if (dragOverColId !== col.id) {
+                      setDragOverColId(col.id);
+                    }
+                  }}
+                  onDragLeave={(e) => {
+                    if (
+                      !e.currentTarget.contains(e.relatedTarget as Node)
+                    ) {
+                      setDragOverColId(null);
+                    }
+                  }}
+                  onDrop={(e) => void handleDropOnColumn(e, col.id)}
+                  className={cn(
+                    "group/col flex min-h-[460px] flex-col rounded-3xl border border-[var(--gmax-border)] bg-[var(--gmax-surface)]/85 p-4 transition-colors duration-150 sm:p-5 dark:bg-[var(--gmax-surface)]/75",
+                    isDropTarget &&
+                      "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)]/45 ring-2 ring-[var(--gmax-blue)]/25"
+                  )}
+                >
+                  {/* Cabeçalho da Coluna */}
+                  <div className="mb-4 flex items-center justify-between gap-2">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <span
+                        className="h-3.5 w-3.5 shrink-0 rounded-full"
                         style={{ backgroundColor: col.color }}
                       />
-                      <div className="flex items-center justify-between gap-2">
-                        <div className="flex min-w-0 items-center gap-1.5">
-                          <h3 className="truncate text-[13.5px] font-bold text-[var(--gmax-text)]">
-                            {col.title}
-                          </h3>
-                          <span
-                            className={cn(
-                              "shrink-0 rounded-full px-2 py-0.5 text-[11px] font-bold",
-                              wipExceeded
-                                ? "bg-rose-100 text-rose-700 dark:bg-rose-950 dark:text-rose-300"
-                                : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)]"
-                            )}
-                          >
-                            {colCardsCount}
-                            {col.wip_limit ? `/${col.wip_limit}` : ""}
-                          </span>
-                          {wipExceeded && (
-                            <span title="Limite WIP excedido">
-                              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-500" />
-                            </span>
-                          )}
-                        </div>
-                        <button
-                          type="button"
-                          onClick={() => openNewCard(col.id, firstLaneId)}
-                          title={`Adicionar card em ${col.title}`}
-                          className="shrink-0 rounded-lg p-1 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface)] hover:text-[var(--gmax-blue)]"
-                        >
-                          <Plus className="h-4 w-4" />
-                        </button>
-                      </div>
+                      <h3 className="truncate text-[15px] font-semibold text-[var(--gmax-text)]">
+                        {col.title}
+                      </h3>
+                      <Badge
+                        variant={wipExceeded ? "destructive" : "secondary"}
+                        className="shrink-0"
+                      >
+                        {colCards.length}
+                        {col.wip_limit ? `/${col.wip_limit}` : ""}
+                      </Badge>
+                      {wipExceeded && (
+                        <span title="Limite WIP excedido">
+                          <AlertTriangle className="h-4 w-4 shrink-0 text-rose-500" />
+                        </span>
+                      )}
                     </div>
-                  );
-                })}
-              </div>
 
-              {/* Linhas Horizontais de Status (Swimlanes) */}
-              <div className="divide-y">
-                {visibleLanes.map((lane) => {
-                  const isCollapsed = Boolean(collapsedLanes[lane.id]);
-                  const laneCardsCount = laneCounts.get(lane.id) ?? 0;
+                    <button
+                      type="button"
+                      onClick={() => openNewCard(col.id)}
+                      title={`Adicionar card em ${col.title}`}
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full border border-[var(--gmax-border)] bg-[var(--gmax-bg)] text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue-soft)] hover:text-[var(--gmax-blue)]"
+                    >
+                      <Plus className="h-4 w-4" />
+                    </button>
+                  </div>
 
-                  return (
-                    <div key={lane.id} className="bg-[var(--gmax-bg)]/30">
-                      {/* Barra da Linha de Status com ação à esquerda para nunca cortar */}
-                      <div className="flex items-center gap-3 px-4 py-2.5">
-                        <button
-                          type="button"
-                          onClick={() => toggleLaneCollapse(lane.id)}
-                          className="group flex items-center gap-2.5 text-left transition-colors hover:text-[var(--gmax-blue)]"
-                        >
-                          <ChevronDown
-                            className={cn(
-                              "h-4.5 w-4.5 text-[var(--gmax-text-muted)] transition-all duration-200 group-hover:text-[var(--gmax-blue)]",
-                              isCollapsed && "-rotate-90"
-                            )}
-                          />
-                          <span
-                            className="h-3.5 w-3.5 rounded-full ring-2 ring-white dark:ring-[#1b1e27]"
-                            style={{ backgroundColor: lane.color }}
-                          />
-                          <span className="text-sm font-extrabold text-[var(--gmax-text)] transition-colors group-hover:text-[var(--gmax-blue)]">
-                            {lane.title}
-                          </span>
-                          <span
-                            className="rounded-full px-2.5 py-0.5 text-xs font-bold text-white"
-                            style={{ backgroundColor: lane.color }}
-                          >
-                            {laneCardsCount}
-                          </span>
-                        </button>
+                  {/* Stack vertical de Cards */}
+                  <div className="flex flex-1 flex-col gap-3.5">
+                    {colCards.map((card) => (
+                      <BoardCardItem
+                        key={card.id}
+                        card={card}
+                        developer={
+                          card.developer_id
+                            ? devMap.get(card.developer_id)
+                            : null
+                        }
+                        progressionStatus={
+                          card.screen_key
+                            ? getScreenProgressionStatus(card.screen_key)
+                            : null
+                        }
+                        isDragging={dragCardId === card.id}
+                        onDragStart={handleDragStart}
+                        onDragEnd={handleDragEnd}
+                        onSelectCard={openExistingCard}
+                      />
+                    ))}
 
-                        <button
-                          type="button"
-                          onClick={() => openNewCard(columns[0]?.id, lane.id)}
-                          className="inline-flex items-center gap-1 rounded-lg border bg-[var(--gmax-surface)] px-2.5 py-1 text-xs font-semibold text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
-                        >
-                          <Plus className="h-3.5 w-3.5" />
-                          <span>Novo</span>
-                        </button>
-                      </div>
+                    {colCards.length === 0 ? (
+                      <button
+                        type="button"
+                        onClick={() => openNewCard(col.id)}
+                        className={cn(
+                          "flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed py-10 text-center text-xs transition-all",
+                          isDropTarget
+                            ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
+                            : "border-[var(--gmax-border)]/80 text-[var(--gmax-text-muted)]/75 hover:border-[var(--gmax-blue)]/60 hover:text-[var(--gmax-blue)]"
+                        )}
+                      >
+                        <Plus className="mb-1.5 h-5 w-5" />
+                        <span>
+                          {isDropTarget ? "Soltar card aqui" : "Adicionar card"}
+                        </span>
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        onClick={() => openNewCard(col.id)}
+                        className="flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold text-[var(--gmax-text-muted)] opacity-0 transition-opacity group-hover/col:opacity-100 hover:bg-[var(--gmax-bg)] hover:text-[var(--gmax-blue)]"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Adicionar card</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        </div>
+      )}
 
-                      {/* Grade de Células (Colunas × esta Linha) em Grid fluido */}
-                      <AnimatedCollapse open={!isCollapsed}>
-                        <div
-                          style={gridTemplateStyle}
-                          className="grid gap-3 px-4 pb-4"
-                        >
-                          {columns.map((col) => {
-                            const cellCards =
-                              cardsByCell.get(`${lane.id}:${col.id}`) ?? [];
-                            const isDropTarget =
-                              dragOverCell?.colId === col.id &&
-                              dragOverCell?.laneId === lane.id;
-
-                            return (
-                              <div
-                                key={`${lane.id}-${col.id}`}
-                                onDragOver={(e) => {
-                                  e.preventDefault();
-                                  if (
-                                    dragOverCell?.colId !== col.id ||
-                                    dragOverCell?.laneId !== lane.id
-                                  ) {
-                                    setDragOverCell({
-                                      colId: col.id,
-                                      laneId: lane.id,
-                                    });
-                                  }
-                                }}
-                                onDragLeave={(e) => {
-                                  if (
-                                    !e.currentTarget.contains(
-                                      e.relatedTarget as Node
-                                    )
-                                  ) {
-                                    setDragOverCell(null);
-                                  }
-                                }}
-                                onDrop={(e) =>
-                                  void handleDropOnCell(e, col.id, lane.id)
-                                }
-                                className={cn(
-                                  "group/cell flex min-h-[132px] min-w-0 flex-col gap-2.5 rounded-xl border bg-[var(--gmax-surface)]/75 p-2.5 transition-colors duration-150",
-                                  isDropTarget &&
-                                    "scale-[1.01] border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)]/55 ring-2 ring-[var(--gmax-blue)]/25"
-                                )}
-                              >
-                                {cellCards.map((card) => (
-                                  <BoardCardItem
-                                    key={card.id}
-                                    card={card}
-                                    developer={
-                                      card.developer_id
-                                        ? devMap.get(card.developer_id)
-                                        : null
-                                    }
-                                    isDragging={dragCardId === card.id}
-                                    onDragStart={handleDragStart}
-                                    onDragEnd={handleDragEnd}
-                                    onSelectCard={openExistingCard}
-                                  />
-                                ))}
-
-                                {cellCards.length === 0 ? (
-                                  <button
-                                    type="button"
-                                    onClick={() => openNewCard(col.id, lane.id)}
-                                    className={cn(
-                                      "flex flex-1 flex-col items-center justify-center rounded-lg border border-dashed py-4 text-center text-xs transition-all",
-                                      isDropTarget
-                                        ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
-                                        : "border-transparent text-[var(--gmax-text-muted)]/60 opacity-0 group-hover/cell:border-[var(--gmax-border)] group-hover/cell:opacity-100 hover:text-[var(--gmax-blue)]"
-                                    )}
-                                  >
-                                    <Plus className="mb-1 h-4 w-4" />
-                                    <span>
-                                      {isDropTarget
-                                        ? "Soltar aqui"
-                                        : "Adicionar aqui"}
-                                    </span>
-                                  </button>
-                                ) : (
-                                  <button
-                                    type="button"
-                                    onClick={() => openNewCard(col.id, lane.id)}
-                                    className="flex items-center justify-center gap-1 rounded-lg py-1 text-[11px] font-semibold text-[var(--gmax-text-muted)] opacity-0 transition-opacity group-hover/cell:opacity-100 hover:bg-[var(--gmax-bg)] hover:text-[var(--gmax-blue)]"
-                                  >
-                                    <Plus className="h-3.5 w-3.5" />
-                                    <span>Adicionar</span>
-                                  </button>
-                                )}
-                              </div>
-                            );
-                          })}
-                        </div>
-                      </AnimatedCollapse>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* Modal Criar / Editar Card (2 colunas) + Ctrl+V + Histórico */}
+      {/* Modal Criar / Editar Card */}
       <BoardCardDrawer
         open={cardModalOpen}
         card={editingCard}
         columns={columns}
-        lanes={lanes}
         defaultColumnId={defaultColForNew}
-        defaultLaneId={defaultLaneForNew}
         defaultScreenKey={screenFilter}
         onClose={handleCloseCardModal}
         onSaved={handleBoardReload}
       />
 
-      {/* Drawer Configuração das Colunas & Linhas de Status */}
+      {/* Drawer Configuração das Colunas */}
       <BoardColumnsConfigDrawer
         open={columnsDrawerOpen}
         columns={columns}
-        lanes={lanes}
         cards={cards}
         onClose={handleCloseColumnsDrawer}
         onUpdated={handleBoardReload}

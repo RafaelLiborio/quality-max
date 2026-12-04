@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowDown,
@@ -75,6 +75,7 @@ function ProgressionStatusManagerInner({ onClose }: { onClose: () => void }) {
   const [editIsDefault, setEditIsDefault] = useState(false);
   const [savingId, setSavingId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const backdropMouseDownRef = useRef(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -214,7 +215,24 @@ function ProgressionStatusManagerInner({ onClose }: { onClose: () => void }) {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        onClick={onClose}
+        onMouseDown={(e) => {
+          backdropMouseDownRef.current =
+            e.target === e.currentTarget &&
+            e.button === 0 &&
+            !e.ctrlKey &&
+            !e.metaKey;
+        }}
+        onClick={(e) => {
+          if (
+            backdropMouseDownRef.current &&
+            e.target === e.currentTarget &&
+            !e.ctrlKey &&
+            !e.metaKey
+          ) {
+            onClose();
+          }
+          backdropMouseDownRef.current = false;
+        }}
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
       >
         <motion.div

@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
@@ -76,6 +76,7 @@ function ProgressionScreensModalInner({
   const [visibleLimit, setVisibleLimit] = useState(PAGE_SIZE);
   const [editingScreenKey, setEditingScreenKey] = useState<string | null>(null);
   const [updatingKey, setUpdatingKey] = useState<string | null>(null);
+  const backdropMouseDownRef = useRef(false);
 
   useEffect(() => {
     setVisibleLimit(PAGE_SIZE);
@@ -271,7 +272,24 @@ function ProgressionScreensModalInner({
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        onClick={onClose}
+        onMouseDown={(e) => {
+          backdropMouseDownRef.current =
+            e.target === e.currentTarget &&
+            e.button === 0 &&
+            !e.ctrlKey &&
+            !e.metaKey;
+        }}
+        onClick={(e) => {
+          if (
+            backdropMouseDownRef.current &&
+            e.target === e.currentTarget &&
+            !e.ctrlKey &&
+            !e.metaKey
+          ) {
+            onClose();
+          }
+          backdropMouseDownRef.current = false;
+        }}
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
       >
         <motion.div
@@ -511,7 +529,18 @@ function ProgressionScreensModalInner({
                           href={`/tela?key=${encodeURIComponent(
                             scr.screenKey
                           )}`}
-                          onClick={onClose}
+                          onClick={(e) => {
+                            if (
+                              e.ctrlKey ||
+                              e.metaKey ||
+                              e.shiftKey ||
+                              e.altKey ||
+                              e.button !== 0
+                            ) {
+                              return;
+                            }
+                            onClose();
+                          }}
                           className="inline-flex min-h-[36px] items-center gap-1.5 rounded-xl border border-[var(--gmax-blue)]/30 bg-[var(--gmax-blue-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--gmax-blue)] hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue)] hover:text-white"
                         >
                           <span>Abrir</span>

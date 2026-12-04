@@ -27,13 +27,13 @@ import {
   deleteBoardCardAttachment,
   updateBoardCard,
 } from "@/lib/board-api";
+import { upsertScreenProgression } from "@/lib/qa-api";
 import { hasInlineDataImageHtml } from "@/lib/clipboard-html";
 import {
   BOARD_TYPE_META,
   type QaBoardCard,
   type QaBoardCardAttachment,
   type QaBoardColumn,
-  type QaBoardLane,
   type QaBoardWorkItemType,
 } from "@/lib/types";
 import { cn, formatDateTimeBr, formatShortDateBr } from "@/lib/utils";
@@ -42,9 +42,7 @@ interface BoardCardDrawerProps {
   open: boolean;
   card: QaBoardCard | null;
   columns: QaBoardColumn[];
-  lanes: QaBoardLane[];
   defaultColumnId: string;
-  defaultLaneId: string;
   defaultScreenKey?: string;
   onClose: () => void;
   onSaved: () => Promise<void>;
@@ -68,14 +66,22 @@ function BoardCardDrawerContent({
   open,
   card,
   columns,
-  lanes,
   defaultColumnId,
-  defaultLaneId,
   defaultScreenKey = "",
   onClose,
   onSaved,
 }: BoardCardDrawerProps) {
-  const { developers, allScreens, findScreenByKey, notify } = useQa();
+  const {
+    developers,
+    allScreens,
+    findScreenByKey,
+    progressionStatuses,
+    defaultProgressionStatus,
+    getScreenProgressionStatus,
+    reviewsByKey,
+    patchScreenReview,
+    notify,
+  } = useQa();
   const descEditorRef = useRef<RichDescriptionHandle | null>(null);
 
   const [title, setTitle] = useState("");
@@ -83,7 +89,7 @@ function BoardCardDrawerContent({
   const [workItemType, setWorkItemType] =
     useState<QaBoardWorkItemType>("bug");
   const [columnId, setColumnId] = useState("");
-  const [laneId, setLaneId] = useState("");
+  const [progressionStatusId, setProgressionStatusId] = useState("");
   const [screenKey, setScreenKey] = useState("");
   const [developerId, setDeveloperId] = useState("");
   const [occurredAt, setOccurredAt] = useState(toLocalDateTimeInput());
@@ -95,26 +101,41 @@ function BoardCardDrawerContent({
   const [addingNote, setAddingNote] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(true);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const backdropMouseDownRef = useRef(false);
 
   useEffect(() => {
     if (!open) return;
     if (card) {
+      const initialKey = card.screen_key ?? "";
       setTitle(card.title);
       setDescription(card.description);
       setWorkItemType(card.work_item_type);
       setColumnId(card.column_id);
-      setLaneId(card.lane_id ?? lanes[0]?.id ?? "");
-      setScreenKey(card.screen_key ?? "");
+      setScreenKey(initialKey);
+      setProgressionStatusId(
+        initialKey
+          ? getScreenProgressionStatus(initialKey)?.id ??
+              defaultProgressionStatus?.id ??
+              ""
+          : ""
+      );
       setDeveloperId(card.developer_id ?? "");
       setOccurredAt(toLocalDateTimeInput(card.occurred_at));
       setTagsText((card.tags ?? []).join(", "));
     } else {
+      const initialKey = defaultScreenKey;
       setTitle("");
       setDescription("");
       setWorkItemType("bug");
       setColumnId(defaultColumnId || columns[0]?.id || "");
-      setLaneId(defaultLaneId || lanes[0]?.id || "");
-      setScreenKey(defaultScreenKey);
+      setScreenKey(initialKey);
+      setProgressionStatusId(
+        initialKey
+          ? getScreenProgressionStatus(initialKey)?.id ??
+              defaultProgressionStatus?.id ??
+              ""
+          : ""
+      );
       setDeveloperId("");
       setOccurredAt(toLocalDateTimeInput());
       setTagsText("");
@@ -125,10 +146,10 @@ function BoardCardDrawerContent({
     open,
     card,
     defaultColumnId,
-    defaultLaneId,
     defaultScreenKey,
     columns,
-    lanes,
+    defaultProgressionStatus,
+    getScreenProgressionStatus,
   ]);
 
   // Se colar Ctrl+V com foco fora do textarea da descrição, encaminha direto para dentro da descrição
@@ -215,16 +236,29 @@ function BoardCardDrawerContent({
     [columns]
   );
 
-  const laneOptions: SelectOption[] = useMemo(
+  const progressionOptions: SelectOption[] = useMemo(
     () =>
-      lanes.map((l) => ({
-        value: l.id,
-        label: l.title,
-        avatarText: l.title.slice(0, 1).toUpperCase(),
-        avatarColor: l.color,
+      progressionStatuses.map((st) => ({
+        value: st.id,
+        label: st.name,
+        dotColor: st.color,
+        badge: st.is_ready ? "Pronta" : undefined,
       })),
-    [lanes]
+    [progressionStatuses]
   );
+
+  const handleScreenKeyChange = (nextKey: string) => {
+    setScreenKey(nextKey);
+    if (nextKey) {
+      setProgressionStatusId(
+        getScreenProgressionStatus(nextKey)?.id ??
+          defaultProgressionStatus?.id ??
+          ""
+      );
+    } else {
+      setProgressionStatusId("");
+    }
+  };
 
   const screenOptions: SelectOption[] = useMemo(
     () => [
@@ -275,7 +309,6 @@ function BoardCardDrawerContent({
       notify("Nenhuma coluna disponível no board.", "error");
       return;
     }
-    const targetLane = lanes.find((l) => l.id === laneId) ?? lanes[0];
 
     const screenMeta = screenKey ? findScreenByKey(screenKey) : undefined;
     const tags = tagsText
@@ -291,14 +324,10 @@ function BoardCardDrawerContent({
     try {
       if (card) {
         const oldCol = columns.find((c) => c.id === card.column_id);
-        const oldLane = lanes.find((l) => l.id === card.lane_id);
         await updateBoardCard(card, {
           column_id: targetCol.id,
           column_title: targetCol.title,
           old_column_title: oldCol?.title ?? "",
-          lane_id: targetLane?.id ?? null,
-          lane_title: targetLane?.title ?? "Sem status",
-          old_lane_title: oldLane?.title ?? "Sem status",
           title,
           description,
           work_item_type: workItemType,
@@ -317,8 +346,8 @@ function BoardCardDrawerContent({
         await createBoardCard({
           column_id: targetCol.id,
           column_title: targetCol.title,
-          lane_id: targetLane?.id ?? null,
-          lane_title: targetLane?.title ?? "Sem status",
+          lane_id: null,
+          lane_title: "",
           title,
           description,
           work_item_type: workItemType,
@@ -335,6 +364,21 @@ function BoardCardDrawerContent({
         });
         notify("Card criado no board!");
       }
+
+      if (screenKey && progressionStatusId) {
+        const existingReview = reviewsByKey.get(screenKey);
+        const existingProgId = getScreenProgressionStatus(screenKey)?.id ?? "";
+        if (!existingReview || existingProgId !== progressionStatusId) {
+          const savedReview = await upsertScreenProgression({
+            screen_key: screenKey,
+            screen_name: screenMeta?.label ?? card?.screen_name ?? screenKey,
+            module_name: screenMeta?.moduleName ?? card?.module_name ?? "",
+            progression_status_id: progressionStatusId,
+          });
+          patchScreenReview(savedReview);
+        }
+      }
+
       await onSaved();
       onClose();
     } catch (err) {
@@ -403,7 +447,24 @@ function BoardCardDrawerContent({
       animate={{ opacity: 1 }}
       exit={{ opacity: 0 }}
       transition={{ duration: 0.14 }}
-      onClick={onClose}
+      onMouseDown={(e) => {
+        backdropMouseDownRef.current =
+          e.target === e.currentTarget &&
+          e.button === 0 &&
+          !e.ctrlKey &&
+          !e.metaKey;
+      }}
+      onClick={(e) => {
+        if (
+          backdropMouseDownRef.current &&
+          e.target === e.currentTarget &&
+          !e.ctrlKey &&
+          !e.metaKey
+        ) {
+          onClose();
+        }
+        backdropMouseDownRef.current = false;
+      }}
       className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 sm:p-6"
     >
       <motion.div
@@ -555,13 +616,20 @@ function BoardCardDrawerContent({
 
                   <div>
                     <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
-                      Linha de Status (Swimlane)
+                      Status de Progressão da Tela
                     </label>
                     <CustomSelect
-                      value={laneId}
-                      onChange={setLaneId}
-                      options={laneOptions}
+                      value={progressionStatusId}
+                      onChange={setProgressionStatusId}
+                      options={progressionOptions}
+                      disabled={!screenKey}
+                      placeholder="Vincule uma tela do ERP abaixo..."
                     />
+                    {!screenKey && (
+                      <p className="mt-1 text-[11px] text-[var(--gmax-text-muted)]">
+                        Vincule uma tela do ERP para alterar o status de progressão.
+                      </p>
+                    )}
                   </div>
 
                   <div>
@@ -596,7 +664,7 @@ function BoardCardDrawerContent({
                     <CustomSelect
                       searchable
                       value={screenKey}
-                      onChange={setScreenKey}
+                      onChange={handleScreenKeyChange}
                       options={screenOptions}
                       placeholder="Vincular tela..."
                     />

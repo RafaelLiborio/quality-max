@@ -17,7 +17,6 @@ import { ErpIcon } from "@/components/ui/ErpIcon";
 import { HighlightText } from "@/components/ui/HighlightText";
 import { useQa } from "@/context/QaContext";
 import { isScreenReviewExpired } from "@/lib/retention";
-import { QA_STATUS_META } from "@/lib/types";
 import { cn, matchesSearchQuery } from "@/lib/utils";
 
 interface PanelCrumb {
@@ -89,6 +88,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
     allScreens,
     findScreenByKey,
     reviewsByKey,
+    getScreenProgressionStatus,
     retentionSettings,
     pinnedKeys,
     togglePin,
@@ -269,18 +269,13 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
   }, [railModules]);
 
   const getStatusDot = (screenKey: string) => {
-    const rev = reviewsByKey.get(screenKey);
-    if (!rev || isScreenReviewExpired(rev, retentionSettings)) return null;
-    const meta = QA_STATUS_META[rev.status];
+    const prog = getScreenProgressionStatus(screenKey);
+    if (!prog) return null;
     return (
       <span
-        title={`Status QA: ${meta.label}${
-          rev.has_changes ? " (Com alterações)" : ""
-        }`}
-        className={cn(
-          "h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white dark:ring-[#1b1e27]",
-          meta.dotClass
-        )}
+        title={`Status de Progressão: ${prog.name}`}
+        className="h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-white dark:ring-[#1b1e27]"
+        style={{ backgroundColor: prog.color }}
       />
     );
   };

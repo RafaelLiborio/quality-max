@@ -41,7 +41,6 @@ import {
   QA_STATUS_META,
   type QaBoardCard,
   type QaBoardColumn,
-  type QaBoardLane,
   type QaScreenReviewHistory,
 } from "@/lib/types";
 import { cn, formatDateTimeBr, matchesSearchQuery } from "@/lib/utils";
@@ -65,7 +64,6 @@ type UnifiedHistoryItem =
       description: string;
       card: QaBoardCard;
       columnTitle: string;
-      laneTitle: string;
     }
   | {
       kind: "screen";
@@ -95,6 +93,7 @@ function HistoricoGeralInner() {
     developers,
     screenReviews,
     allScreens,
+    getScreenProgressionStatus,
     retentionSettings,
     notify,
   } = useQa();
@@ -104,7 +103,6 @@ function HistoricoGeralInner() {
   const [columns, setColumns] = useState<QaBoardColumn[]>(
     cachedBoard?.columns ?? []
   );
-  const [lanes, setLanes] = useState<QaBoardLane[]>(cachedBoard?.lanes ?? []);
   const [cards, setCards] = useState<QaBoardCard[]>(cachedBoard?.cards ?? []);
   const [screenHistoryRows, setScreenHistoryRows] = useState<
     QaScreenReviewHistory[]
@@ -144,7 +142,6 @@ function HistoricoGeralInner() {
         ]);
         setBoardMemoryCache(boardData);
         setColumns(boardData.columns);
-        setLanes(boardData.lanes);
         setCards(boardData.cards);
         setScreenHistoryRows(revHistory);
       } catch (err) {
@@ -177,12 +174,6 @@ function HistoricoGeralInner() {
     for (const c of columns) map.set(c.id, c);
     return map;
   }, [columns]);
-
-  const laneMap = useMemo(() => {
-    const map = new Map<string, QaBoardLane>();
-    for (const l of lanes) map.set(l.id, l);
-    return map;
-  }, [lanes]);
 
   const reviewById = useMemo(() => {
     const map = new Map<string, (typeof screenReviews)[number]>();
@@ -221,7 +212,6 @@ function HistoricoGeralInner() {
         description: c.description,
         card: c,
         columnTitle: colMap.get(c.column_id)?.title ?? "",
-        laneTitle: (c.lane_id && laneMap.get(c.lane_id)?.title) || "",
       });
     }
 
@@ -254,7 +244,6 @@ function HistoricoGeralInner() {
     screenHistoryRows,
     retentionSettings,
     colMap,
-    laneMap,
     reviewById,
     latestHistoryIdByReview,
   ]);
@@ -648,6 +637,9 @@ function HistoricoGeralInner() {
               const typeMeta = BOARD_TYPE_META[item.card.work_item_type];
               const imgs = extractDescriptionImages(item.description);
               const plain = stripDescriptionImages(item.description);
+              const progStatus = item.screenKey
+                ? getScreenProgressionStatus(item.screenKey)
+                : null;
 
               return (
                 <div
@@ -686,7 +678,22 @@ function HistoricoGeralInner() {
                         {item.columnTitle && (
                           <span className="rounded-md bg-[var(--gmax-bg)] px-2 py-0.5 text-[11px] font-semibold text-[var(--gmax-text)]">
                             {item.columnTitle}
-                            {item.laneTitle ? ` • ${item.laneTitle}` : ""}
+                          </span>
+                        )}
+                        {progStatus && (
+                          <span
+                            className="inline-flex items-center gap-1.5 rounded-full border px-2 py-0.5 text-[10.5px] font-semibold"
+                            style={{
+                              borderColor: `color-mix(in oklab, ${progStatus.color} 35%, transparent)`,
+                              backgroundColor: `color-mix(in oklab, ${progStatus.color} 12%, transparent)`,
+                              color: progStatus.color,
+                            }}
+                          >
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: progStatus.color }}
+                            />
+                            <span>{progStatus.name}</span>
                           </span>
                         )}
                       </div>
@@ -903,9 +910,7 @@ function HistoricoGeralInner() {
         open={Boolean(drawerCard)}
         card={drawerCard}
         columns={columns}
-        lanes={lanes}
         defaultColumnId={columns[0]?.id ?? ""}
-        defaultLaneId={lanes[0]?.id ?? ""}
         onClose={() => setDrawerCardId(null)}
         onSaved={() => loadAllHistory(true)}
       />

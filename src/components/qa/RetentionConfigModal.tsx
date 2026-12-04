@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { CalendarClock, Clock, RotateCcw, Save, Sparkles, X } from "lucide-react";
 import { CustomDateTimePicker } from "@/components/ui/CustomDateTimePicker";
@@ -59,6 +59,7 @@ function RetentionConfigModalInner({ onClose }: { onClose: () => void }) {
       : ""
   );
   const [saving, setSaving] = useState(false);
+  const backdropMouseDownRef = useRef(false);
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
@@ -100,7 +101,24 @@ function RetentionConfigModalInner({ onClose }: { onClose: () => void }) {
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
-        onClick={onClose}
+        onMouseDown={(e) => {
+          backdropMouseDownRef.current =
+            e.target === e.currentTarget &&
+            e.button === 0 &&
+            !e.ctrlKey &&
+            !e.metaKey;
+        }}
+        onClick={(e) => {
+          if (
+            backdropMouseDownRef.current &&
+            e.target === e.currentTarget &&
+            !e.ctrlKey &&
+            !e.metaKey
+          ) {
+            onClose();
+          }
+          backdropMouseDownRef.current = false;
+        }}
         className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
       >
         <motion.div

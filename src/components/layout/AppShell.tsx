@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
@@ -179,6 +179,7 @@ function CommandPalette() {
   const { allScreens } = useQa();
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
+  const backdropMouseDownRef = useRef(false);
 
   const closePalette = () => {
     setCmdOpen(false);
@@ -241,7 +242,24 @@ function CommandPalette() {
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           transition={{ duration: 0.12 }}
-          onClick={closePalette}
+          onMouseDown={(e) => {
+            backdropMouseDownRef.current =
+              e.target === e.currentTarget &&
+              e.button === 0 &&
+              !e.ctrlKey &&
+              !e.metaKey;
+          }}
+          onClick={(e) => {
+            if (
+              backdropMouseDownRef.current &&
+              e.target === e.currentTarget &&
+              !e.ctrlKey &&
+              !e.metaKey
+            ) {
+              closePalette();
+            }
+            backdropMouseDownRef.current = false;
+          }}
           className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 p-4 pt-20"
         >
           <motion.div
@@ -305,14 +323,20 @@ function CommandPalette() {
               ) : (
                 <>
                   {cmdResults.screens.map((s) => (
-                    <button
+                    <Link
                       key={s.screenKey}
-                      type="button"
-                      onClick={() => {
+                      href={`/tela?key=${encodeURIComponent(s.screenKey)}`}
+                      onClick={(e) => {
+                        if (
+                          e.ctrlKey ||
+                          e.metaKey ||
+                          e.shiftKey ||
+                          e.altKey ||
+                          e.button !== 0
+                        ) {
+                          return;
+                        }
                         closePalette();
-                        router.push(
-                          `/tela?key=${encodeURIComponent(s.screenKey)}`
-                        );
                       }}
                       className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--gmax-surface-muted)]"
                     >
@@ -336,16 +360,24 @@ function CommandPalette() {
                       <code className="rounded-lg bg-[var(--gmax-bg)] px-2 py-1 text-xs text-[var(--gmax-text-muted)]">
                         {s.screenKey}
                       </code>
-                    </button>
+                    </Link>
                   ))}
 
                   {cmdResults.pages.map((p) => (
-                    <button
+                    <Link
                       key={p.href}
-                      type="button"
-                      onClick={() => {
+                      href={p.href}
+                      onClick={(e) => {
+                        if (
+                          e.ctrlKey ||
+                          e.metaKey ||
+                          e.shiftKey ||
+                          e.altKey ||
+                          e.button !== 0
+                        ) {
+                          return;
+                        }
                         closePalette();
-                        router.push(p.href);
                       }}
                       className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--gmax-surface-muted)]"
                     >
@@ -363,7 +395,7 @@ function CommandPalette() {
                       <code className="rounded-lg bg-[var(--gmax-bg)] px-2 py-1 text-xs text-[var(--gmax-text-muted)]">
                         {p.href}
                       </code>
-                    </button>
+                    </Link>
                   ))}
                 </>
               )}

@@ -127,6 +127,7 @@ function ScreenWorkspaceInner() {
   const [uploadingInline, setUploadingInline] = useState(false);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
   const [checklistModalOpen, setChecklistModalOpen] = useState(false);
+  const checklistBackdropMouseDownRef = useRef(false);
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [history, setHistory] = useState<QaScreenReviewHistory[]>([]);
   const [historyOpen, setHistoryOpen] = useState(true);
@@ -879,7 +880,24 @@ function ScreenWorkspaceInner() {
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             transition={{ duration: 0.14 }}
-            onClick={() => setChecklistModalOpen(false)}
+            onMouseDown={(e) => {
+              checklistBackdropMouseDownRef.current =
+                e.target === e.currentTarget &&
+                e.button === 0 &&
+                !e.ctrlKey &&
+                !e.metaKey;
+            }}
+            onClick={(e) => {
+              if (
+                checklistBackdropMouseDownRef.current &&
+                e.target === e.currentTarget &&
+                !e.ctrlKey &&
+                !e.metaKey
+              ) {
+                setChecklistModalOpen(false);
+              }
+              checklistBackdropMouseDownRef.current = false;
+            }}
             className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 sm:p-6"
           >
             <motion.div
