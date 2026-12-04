@@ -395,12 +395,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
           aria-controls="sidebar-panel"
           aria-expanded={panelOpen}
           title={panelOpen ? "Fechar menu" : "Abrir menu"}
-          className={cn(
-            "mb-3 flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl bg-white p-1 shadow-md transition-all sm:h-16 sm:w-16",
-            panelOpen && selectedRailId === "todo"
-              ? "ring-2 ring-white/85 ring-offset-2 ring-offset-[var(--gmax-rail-bg)]"
-              : "opacity-95 hover:opacity-100"
-          )}
+          className="mb-3 flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl bg-white p-1 shadow-md transition-opacity hover:opacity-100 focus:outline-none sm:h-16 sm:w-16"
         >
           <QualityMaxMark variant="color" className="h-full w-full" />
         </motion.button>
