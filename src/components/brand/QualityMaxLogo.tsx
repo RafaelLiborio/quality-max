@@ -5,22 +5,23 @@ import { useQa } from "@/context/QaContext";
 import { cn } from "@/lib/utils";
 
 interface LogoMarkProps {
-  variant?: "on-blue" | "color";
+  variant?: "on-blue" | "color" | "dark";
   className?: string;
 }
 
 /**
- * Ícone compacto oficial QA Max.
+ * Emblema compacto oficial GMax QA.
  */
 export function QualityMaxMark({
+  variant = "color",
   className,
 }: LogoMarkProps) {
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src="/qamax-icon.png"
-      alt="QA Max"
-      className={cn("h-10 w-10 shrink-0 rounded-lg object-contain", className)}
+      src={variant === "dark" ? "/gmax-qa-logo-dark.png" : "/gmax-qa-logo.png"}
+      alt="GMax QA"
+      className={cn("h-12 w-12 shrink-0 object-contain", className)}
     />
   );
 }
@@ -31,7 +32,7 @@ interface WordmarkProps {
 }
 
 /**
- * Logo principal oficial enviada pelo usuário (tema claro e tema escuro).
+ * Logo principal oficial GMax QA + wordmark QualityMax (tema claro e escuro).
  */
 export function QualityMaxWordmark({
   className,
@@ -39,20 +40,56 @@ export function QualityMaxWordmark({
 }: WordmarkProps) {
   const { darkMode } = useQa();
 
-  const heightClass = {
-    sm: "h-8 sm:h-9",
-    md: "h-12 sm:h-14",
-    lg: "h-16 sm:h-20",
+  const imgSizeClass = {
+    sm: "h-12 w-12 sm:h-13 sm:w-13",
+    md: "h-16 w-16 sm:h-20 sm:w-20",
+    lg: "h-20 w-20 sm:h-24 sm:w-24",
+  }[size];
+
+  const titleClass = {
+    sm: "text-lg sm:text-xl font-extrabold tracking-tight leading-none",
+    md: "text-2xl sm:text-3xl font-extrabold tracking-tight leading-none",
+    lg: "text-3xl sm:text-4xl font-extrabold tracking-tight leading-none",
+  }[size];
+
+  const subtitleClass = {
+    sm: "text-[9.5px] font-bold tracking-[0.22em] uppercase text-[var(--gmax-text-muted)]",
+    md: "text-[10.5px] sm:text-[11px] font-bold tracking-[0.22em] uppercase text-[var(--gmax-text-muted)]",
+    lg: "text-[11px] sm:text-xs font-bold tracking-[0.24em] uppercase text-[var(--gmax-text-muted)]",
+  }[size];
+
+  const gapClass = {
+    sm: "gap-2.5",
+    md: "gap-3.5",
+    lg: "gap-4 sm:gap-5",
   }[size];
 
   return (
-    <div className={cn("inline-flex items-center select-none", className)}>
+    <div
+      className={cn(
+        "inline-flex items-center select-none",
+        gapClass,
+        className
+      )}
+    >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={darkMode ? "/qualitymax-logo-dark.png" : "/qualitymax-logo.png"}
-        alt="QualityMax — Quality Assurance"
-        className={cn("w-auto object-contain", heightClass)}
+        src={darkMode ? "/gmax-qa-logo-dark.png" : "/gmax-qa-logo.png"}
+        alt="GMax QA"
+        className={cn("shrink-0 object-contain", imgSizeClass)}
       />
+      <div className="flex flex-col justify-center gap-0.5">
+        <span className={cn("text-[var(--gmax-text)]", titleClass)}>
+          Quality
+          <span
+            className="italic"
+            style={{ color: "var(--gmax-blue)" }}
+          >
+            Max
+          </span>
+        </span>
+        <span className={subtitleClass}>QUALITY ASSURANCE</span>
+      </div>
     </div>
   );
 }

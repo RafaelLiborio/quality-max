@@ -47,6 +47,45 @@ export interface ToastMessage {
   durationMs: number;
 }
 
+export type QaAccentColor = "purple" | "blue" | "emerald" | "slate";
+
+export const QA_ACCENT_THEMES: {
+  id: QaAccentColor;
+  label: string;
+  color: string;
+  darkColor: string;
+  description: string;
+}[] = [
+  {
+    id: "purple",
+    label: "Roxo GMax",
+    color: "#4c38ab",
+    darkColor: "#8b78f6",
+    description: "Padrão da marca QA GMax",
+  },
+  {
+    id: "blue",
+    label: "Azul GerenteMax",
+    color: "#0052a5",
+    darkColor: "#3b93ec",
+    description: "Azul clássico do ERP",
+  },
+  {
+    id: "emerald",
+    label: "Esmeralda",
+    color: "#059669",
+    darkColor: "#34d399",
+    description: "Verde QA focado em aprovação",
+  },
+  {
+    id: "slate",
+    label: "Grafite",
+    color: "#334155",
+    darkColor: "#94a3b8",
+    description: "Neutro discreto",
+  },
+];
+
 interface ToastContextValue {
   toasts: ToastMessage[];
   dismissToast: (id: string) => void;
@@ -78,6 +117,8 @@ interface QaContextValue {
   togglePin: (screenKey: string) => void;
   darkMode: boolean;
   toggleDarkMode: () => void;
+  accentColor: QaAccentColor;
+  setAccentColor: (next: QaAccentColor) => void;
   reportOpen: boolean;
   setReportOpen: (open: boolean) => void;
   refreshAll: () => Promise<void>;
@@ -89,6 +130,7 @@ const ToastContext = createContext<ToastContextValue | null>(null);
 
 const PINNED_STORAGE_KEY = "qualitymax_pinned_screens_v1";
 const THEME_STORAGE_KEY = "qualitymax_theme_v1";
+const ACCENT_STORAGE_KEY = "qualitymax_accent_v1";
 const QA_SESSION_CACHE_KEY = "qualitymax_qa_cache_v1";
 
 interface QaSessionSnapshot {
@@ -134,6 +176,7 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
     DEFAULT_PINNED_SCREEN_KEYS
   );
   const [darkMode, setDarkMode] = useState(false);
+  const [accentColor, setAccentColorState] = useState<QaAccentColor>("purple");
   // Relatório vem fechado por padrão
   const [reportOpen, setReportOpen] = useState(false);
   const [toasts, setToasts] = useState<ToastMessage[]>([]);
@@ -276,6 +319,18 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
         setDarkMode(true);
         document.documentElement.classList.add("dark");
       }
+      const savedAccent = localStorage.getItem(ACCENT_STORAGE_KEY);
+      if (
+        savedAccent === "purple" ||
+        savedAccent === "blue" ||
+        savedAccent === "emerald" ||
+        savedAccent === "slate"
+      ) {
+        setAccentColorState(savedAccent);
+        document.documentElement.dataset.accent = savedAccent;
+      } else {
+        document.documentElement.dataset.accent = "purple";
+      }
     } catch {
       // ignore storage errors
     }
@@ -311,6 +366,16 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       }
       return next;
     });
+  }, []);
+
+  const setAccentColor = useCallback((next: QaAccentColor) => {
+    setAccentColorState(next);
+    document.documentElement.dataset.accent = next;
+    try {
+      localStorage.setItem(ACCENT_STORAGE_KEY, next);
+    } catch {
+      // ignore
+    }
   }, []);
 
   const reviewsByKey = useMemo(() => {
@@ -396,6 +461,8 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       togglePin,
       darkMode,
       toggleDarkMode,
+      accentColor,
+      setAccentColor,
       reportOpen,
       setReportOpen,
       refreshAll,
@@ -425,6 +492,8 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       togglePin,
       darkMode,
       toggleDarkMode,
+      accentColor,
+      setAccentColor,
       reportOpen,
       refreshAll,
       notify,

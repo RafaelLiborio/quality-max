@@ -116,7 +116,7 @@ export default function DashboardHomePage() {
       >
         <div className="pointer-events-none absolute -right-12 -top-12 h-56 w-56 rounded-full bg-[var(--gmax-blue-soft)] blur-2xl" />
         <div className="relative">
-          <QualityMaxWordmark size="md" />
+          <QualityMaxWordmark size="lg" />
           <h1 className="mt-4 text-xl font-extrabold text-[var(--gmax-text)] sm:text-2xl">
             Central de Quality Assurance do ERP GerenteMax
           </h1>

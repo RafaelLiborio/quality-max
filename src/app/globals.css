@@ -8,12 +8,12 @@
   --gmax-border: #e2e7f0;
   --gmax-text: #181a20;
   --gmax-text-muted: #646e82;
-  --gmax-blue: #0052a5;
-  --gmax-blue-hover: #004387;
-  --gmax-blue-soft: color-mix(in oklab, #0052a5 10%, transparent);
-  --gmax-rail-bg: #0052a5;
+  --gmax-blue: #4c38ab;
+  --gmax-blue-hover: #3d2b8f;
+  --gmax-blue-soft: color-mix(in oklab, #4c38ab 11%, transparent);
+  --gmax-rail-bg: #4c38ab;
   --gmax-rail-active-bg: #ffffff;
-  --gmax-rail-active-fg: #0052a5;
+  --gmax-rail-active-fg: #4c38ab;
 }
 
 html.dark {
@@ -23,12 +23,66 @@ html.dark {
   --gmax-border: #2e3445;
   --gmax-text: #f3f5f9;
   --gmax-text-muted: #98a2b3;
+  --gmax-blue: #8b78f6;
+  --gmax-blue-hover: #a293f9;
+  --gmax-blue-soft: color-mix(in oklab, #8b78f6 16%, transparent);
+  --gmax-rail-bg: #271d54;
+  --gmax-rail-active-bg: #1b1e27;
+  --gmax-rail-active-fg: #a293f9;
+}
+
+html[data-accent="blue"] {
+  --gmax-blue: #0052a5;
+  --gmax-blue-hover: #004387;
+  --gmax-blue-soft: color-mix(in oklab, #0052a5 10%, transparent);
+  --gmax-rail-bg: #0052a5;
+  --gmax-rail-active-bg: #ffffff;
+  --gmax-rail-active-fg: #0052a5;
+}
+
+html.dark[data-accent="blue"] {
   --gmax-blue: #3b93ec;
   --gmax-blue-hover: #5aa5f2;
   --gmax-blue-soft: color-mix(in oklab, #3b93ec 14%, transparent);
   --gmax-rail-bg: #182a45;
   --gmax-rail-active-bg: #1b1e27;
   --gmax-rail-active-fg: #5aa5f2;
+}
+
+html[data-accent="emerald"] {
+  --gmax-blue: #059669;
+  --gmax-blue-hover: #047857;
+  --gmax-blue-soft: color-mix(in oklab, #059669 11%, transparent);
+  --gmax-rail-bg: #047857;
+  --gmax-rail-active-bg: #ffffff;
+  --gmax-rail-active-fg: #047857;
+}
+
+html.dark[data-accent="emerald"] {
+  --gmax-blue: #34d399;
+  --gmax-blue-hover: #6ee7b7;
+  --gmax-blue-soft: color-mix(in oklab, #34d399 15%, transparent);
+  --gmax-rail-bg: #13382c;
+  --gmax-rail-active-bg: #1b1e27;
+  --gmax-rail-active-fg: #6ee7b7;
+}
+
+html[data-accent="slate"] {
+  --gmax-blue: #334155;
+  --gmax-blue-hover: #1e293b;
+  --gmax-blue-soft: color-mix(in oklab, #334155 11%, transparent);
+  --gmax-rail-bg: #1e293b;
+  --gmax-rail-active-bg: #ffffff;
+  --gmax-rail-active-fg: #1e293b;
+}
+
+html.dark[data-accent="slate"] {
+  --gmax-blue: #94a3b8;
+  --gmax-blue-hover: #cbd5e1;
+  --gmax-blue-soft: color-mix(in oklab, #94a3b8 16%, transparent);
+  --gmax-rail-bg: #1e2430;
+  --gmax-rail-active-bg: #1b1e27;
+  --gmax-rail-active-fg: #cbd5e1;
 }
 
 @layer base {
