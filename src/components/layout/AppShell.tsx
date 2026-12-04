@@ -551,10 +551,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 aria-haspopup="menu"
                 title={`Cor do sistema: ${activeAccentMeta.label}`}
                 className={cn(
-                  "flex h-9 items-center gap-1.5 rounded-xl border px-2 text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-text)]",
+                  "flex h-9 items-center gap-1.5 rounded-xl px-2 text-[var(--gmax-text-muted)] transition-colors hover:text-[var(--gmax-text)] focus:outline-none active:scale-95",
                   accentMenuOpen
-                    ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
-                    : "border-transparent hover:bg-[var(--gmax-surface-muted)]"
+                    ? "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
+                    : "hover:bg-[var(--gmax-surface-muted)]"
                 )}
               >
                 <Palette className="h-4 w-4 shrink-0" />
