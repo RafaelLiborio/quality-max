@@ -25,6 +25,7 @@ import {
   X,
 } from "lucide-react";
 import { ErpSidebar } from "./ErpSidebar";
+import { QaSplashLoader } from "./QaSplashLoader";
 import { ReportCornerPanel } from "./ReportCornerPanel";
 import { QualityMaxWordmark } from "@/components/brand/QualityMaxLogo";
 import { ErpIcon } from "@/components/ui/ErpIcon";
@@ -717,6 +718,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       <CommandPalette />
 
       <ToastViewport />
+
+      <QaSplashLoader />
     </div>
   );
 }
