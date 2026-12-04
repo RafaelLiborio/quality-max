@@ -10,16 +10,19 @@ interface LogoMarkProps {
 }
 
 /**
- * Emblema compacto oficial GMax QA.
+ * Emblema compacto oficial GMax QA adaptado à cor do sistema.
  */
 export function QualityMaxMark({
   variant = "color",
   className,
 }: LogoMarkProps) {
+  const { accentColor } = useQa();
+  const suffix = variant === "dark" ? "-dark" : "";
+
   return (
     // eslint-disable-next-line @next/next/no-img-element
     <img
-      src={variant === "dark" ? "/gmax-qa-logo-dark.png" : "/gmax-qa-logo.png"}
+      src={`/logos/gmax-${accentColor}${suffix}.png`}
       alt="GMax QA"
       className={cn("h-12 w-12 shrink-0 object-contain", className)}
     />
@@ -32,13 +35,13 @@ interface WordmarkProps {
 }
 
 /**
- * Logo principal oficial GMax QA + wordmark QualityMax (tema claro e escuro).
+ * Logo principal oficial GMax QA + wordmark QualityMax (tema claro, escuro e cor do sistema).
  */
 export function QualityMaxWordmark({
   className,
   size = "lg",
 }: WordmarkProps) {
-  const { darkMode } = useQa();
+  const { darkMode, accentColor } = useQa();
 
   const imgSizeClass = {
     sm: "h-12 w-12 sm:h-13 sm:w-13",
@@ -74,7 +77,7 @@ export function QualityMaxWordmark({
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={darkMode ? "/gmax-qa-logo-dark.png" : "/gmax-qa-logo.png"}
+        src={`/logos/gmax-${accentColor}${darkMode ? "-dark" : ""}.png`}
         alt="GMax QA"
         className={cn("shrink-0 object-contain", imgSizeClass)}
       />

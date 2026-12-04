@@ -307,6 +307,27 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
     void refreshAll();
   }, [refreshAll]);
 
+function applyDynamicFavicon(accent: QaAccentColor) {
+  if (typeof document === "undefined") return;
+  const href = `/logos/favicon-${accent}.png`;
+  const existing = document.querySelectorAll<HTMLLinkElement>(
+    'link[rel="icon"], link[rel="shortcut icon"]'
+  );
+  if (existing.length > 0) {
+    existing.forEach((link) => {
+      link.type = "image/png";
+      link.href = href;
+    });
+  } else {
+    const link = document.createElement("link");
+    link.rel = "icon";
+    link.type = "image/png";
+    link.href = href;
+    link.setAttribute("data-gmax-dynamic-favicon", "true");
+    document.head.appendChild(link);
+  }
+}
+
   useEffect(() => {
     try {
       const savedPins = localStorage.getItem(PINNED_STORAGE_KEY);
@@ -328,8 +349,10 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       ) {
         setAccentColorState(savedAccent);
         document.documentElement.dataset.accent = savedAccent;
+        applyDynamicFavicon(savedAccent);
       } else {
         document.documentElement.dataset.accent = "purple";
+        applyDynamicFavicon("purple");
       }
     } catch {
       // ignore storage errors
@@ -371,6 +394,7 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
   const setAccentColor = useCallback((next: QaAccentColor) => {
     setAccentColorState(next);
     document.documentElement.dataset.accent = next;
+    applyDynamicFavicon(next);
     try {
       localStorage.setItem(ACCENT_STORAGE_KEY, next);
     } catch {
