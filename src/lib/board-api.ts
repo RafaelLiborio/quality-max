@@ -1,8 +1,13 @@
 import { QA_ATTACHMENTS_BUCKET, supabase } from "./supabase";
 import {
+  checklistRunToCardSnapshot,
+  syncQaAutoBlockIntoDescription,
+} from "./board-card-template";
+import {
   BOARD_PRIORITY_META,
   BOARD_TYPE_META,
   QA_STATUS_META,
+  type QaAzureDevOpsSettingsPublic,
   type QaBoardCard,
   type QaBoardCardAttachment,
   type QaBoardCardHistory,
@@ -10,6 +15,8 @@ import {
   type QaBoardLane,
   type QaBoardPriority,
   type QaBoardWorkItemType,
+  type QaCardChecklistSnapshot,
+  type QaChecklistRun,
   type QaScreenReview,
   type QaScreenStatus,
 } from "./types";
@@ -339,6 +346,11 @@ export async function createBoardCard(payload: {
   occurred_at: string;
   due_date: string | null;
   tags: string[];
+  screen_types?: string[];
+  browsers?: string[];
+  tested_system?: string;
+  linked_checklist_run_ids?: string[];
+  card_checklists?: QaCardChecklistSnapshot[];
   position: number;
   pendingFiles?: File[];
 }): Promise<QaBoardCard> {
@@ -359,6 +371,11 @@ export async function createBoardCard(payload: {
       occurred_at: payload.occurred_at || new Date().toISOString(),
       due_date: payload.due_date || null,
       tags: payload.tags,
+      screen_types: payload.screen_types ?? [],
+      browsers: payload.browsers ?? [],
+      tested_system: payload.tested_system ?? "",
+      linked_checklist_run_ids: payload.linked_checklist_run_ids ?? [],
+      card_checklists: payload.card_checklists ?? [],
       position: payload.position,
     })
     .select("*")
@@ -415,6 +432,11 @@ export async function updateBoardCard(
     occurred_at: string;
     due_date: string | null;
     tags: string[];
+    screen_types?: string[];
+    browsers?: string[];
+    tested_system?: string;
+    linked_checklist_run_ids?: string[];
+    card_checklists?: QaCardChecklistSnapshot[];
   }
 ): Promise<QaBoardCard> {
   const now = new Date().toISOString();
@@ -435,6 +457,21 @@ export async function updateBoardCard(
   };
   if (payload.lane_id !== undefined) {
     updateBody.lane_id = payload.lane_id;
+  }
+  if (payload.screen_types !== undefined) {
+    updateBody.screen_types = payload.screen_types;
+  }
+  if (payload.browsers !== undefined) {
+    updateBody.browsers = payload.browsers;
+  }
+  if (payload.tested_system !== undefined) {
+    updateBody.tested_system = payload.tested_system;
+  }
+  if (payload.linked_checklist_run_ids !== undefined) {
+    updateBody.linked_checklist_run_ids = payload.linked_checklist_run_ids;
+  }
+  if (payload.card_checklists !== undefined) {
+    updateBody.card_checklists = payload.card_checklists;
   }
 
   const { data, error } = await supabase
@@ -907,6 +944,187 @@ export async function syncScreenReviewToBoardCard(params: {
     tags: baseTags,
     position: (count ?? 0) + 1,
   });
+
+  // Se a integração com Azure DevOps estiver ativa, lança o novo card automaticamente lá também
+  try {
+    const cfg = await fetchAzureDevOpsConfig();
+    if (cfg.enabled && cfg.auto_push_new_cards && cfg.has_token) {
+      await pushBoardCardToAzureDevOps(created.id);
+    }
+  } catch {
+    // Falha na integração externa não impede o salvamento local
+  }
+
   clearBoardMemoryCache();
   return created;
+}
+
+// ============================================================================
+// CHECKLIST RUN -> BOARD CARDS AUTO-SYNC
+// ============================================================================
+
+export async function syncChecklistRunToLinkedBoardCards(
+  run: QaChecklistRun
+): Promise<number> {
+  const { data, error } = await supabase
+    .from("qa_board_cards")
+    .select("*")
+    .contains("linked_checklist_run_ids", [run.id]);
+  if (error || !data || data.length === 0) return 0;
+
+  const snap = checklistRunToCardSnapshot(run);
+  const now = new Date().toISOString();
+  let updatedCount = 0;
+
+  for (const card of data as QaBoardCard[]) {
+    if (card.azure_origin === "azure") continue;
+
+    const currentList = Array.isArray(card.card_checklists)
+      ? [...card.card_checklists]
+      : [];
+    const idx = currentList.findIndex(
+      (c) => c.run_id === run.id || c.id === snap.id
+    );
+    if (idx >= 0) {
+      currentList[idx] = snap;
+    } else {
+      currentList.push(snap);
+    }
+
+    const nextDescription = syncQaAutoBlockIntoDescription(
+      card.description || "",
+      {
+        screenTypes: card.screen_types ?? [],
+        browsers: card.browsers ?? [],
+        testedSystem: card.tested_system ?? "",
+        checklists: currentList,
+      }
+    );
+
+    const { error: updErr } = await supabase
+      .from("qa_board_cards")
+      .update({
+        card_checklists: currentList,
+        description: nextDescription,
+        updated_at: now,
+      })
+      .eq("id", card.id);
+    if (!updErr) updatedCount++;
+  }
+
+  if (updatedCount > 0) {
+    clearBoardMemoryCache();
+  }
+  return updatedCount;
+}
+
+// ============================================================================
+// AZURE DEVOPS CLIENT WRAPPERS
+// ============================================================================
+
+export async function fetchAzureDevOpsConfig(): Promise<QaAzureDevOpsSettingsPublic> {
+  const res = await fetch("/api/azure-devops/config", { cache: "no-store" });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || "Erro ao carregar config do Azure DevOps.");
+  }
+  return data as QaAzureDevOpsSettingsPublic;
+}
+
+export async function saveAzureDevOpsConfig(payload: {
+  enabled?: boolean;
+  organization?: string;
+  project?: string;
+  team?: string;
+  board_name?: string;
+  default_work_item_type?: string;
+  bug_work_item_type?: string;
+  pat_token?: string;
+  clear_pat?: boolean;
+  auto_push_new_cards?: boolean;
+}): Promise<QaAzureDevOpsSettingsPublic> {
+  const res = await fetch("/api/azure-devops/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || "Erro ao salvar config do Azure DevOps.");
+  }
+  return data as QaAzureDevOpsSettingsPublic;
+}
+
+export async function testAzureDevOpsConnection(payload?: {
+  organization?: string;
+  project?: string;
+  team?: string;
+  board_name?: string;
+  pat_token?: string;
+}): Promise<{
+  ok: boolean;
+  boardName?: string;
+  columns?: string[];
+  workItemTypes?: string[];
+  areaPath?: string;
+  iterationPath?: string;
+  error?: string;
+}> {
+  const res = await fetch("/api/azure-devops/test", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload ?? {}),
+  });
+  return res.json();
+}
+
+export async function syncAzureDevOpsBoardClient(opts?: {
+  pushLocalPending?: boolean;
+}): Promise<{
+  ok: boolean;
+  boardName: string;
+  columnsSynced: number;
+  columnsCreated: number;
+  cardsImported: number;
+  cardsUpdated: number;
+  cardsPushed: number;
+}> {
+  const res = await fetch("/api/azure-devops/sync", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(opts ?? {}),
+  });
+  const data = await res.json();
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || "Erro ao sincronizar Azure DevOps.");
+  }
+  clearBoardMemoryCache();
+  return data;
+}
+
+export async function pushBoardCardToAzureDevOps(
+  cardId: string,
+  force = false
+): Promise<{
+  ok: boolean;
+  skipped?: boolean;
+  reason?: string;
+  azure_work_item_id?: number;
+  azure_work_item_url?: string;
+  azure_work_item_type?: string;
+  azure_state?: string;
+  azure_board_column?: string;
+  error?: string;
+}> {
+  const res = await fetch("/api/azure-devops/push-card", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ cardId, force }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || "Erro ao lançar card no Azure DevOps.");
+  }
+  clearBoardMemoryCache();
+  return data;
 }

@@ -17,6 +17,7 @@ import {
   updateChecklistRunItem,
   updateChecklistRunMeta,
 } from "@/lib/qa-api";
+import { syncChecklistRunToLinkedBoardCards } from "@/lib/board-api";
 import type {
   QaChecklistRun,
   QaChecklistRunItem,
@@ -151,6 +152,20 @@ export function ScreenChecklistRunCard({
         status: nextItemStatus,
       });
       await syncAutoRunStatus(item.id, nextChecked.length, opts.length);
+      const updatedItems: QaChecklistRunItem[] = items.map((it) =>
+        it.id === item.id
+          ? { ...it, checked_options: nextChecked, status: nextItemStatus }
+          : {
+              ...it,
+              checked_options:
+                localCheckedById[it.id] ??
+                getInitialChecked(it, getAnswerOptions(it).length),
+            }
+      );
+      void syncChecklistRunToLinkedBoardCards({
+        ...run,
+        items: updatedItems,
+      }).catch(() => {});
       await refreshAll();
     } catch (err) {
       setLocalCheckedById((prev) => ({ ...prev, [item.id]: prevChecked }));

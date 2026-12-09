@@ -140,6 +140,42 @@ export interface QaCustomNode {
 
 export type QaBoardWorkItemType = "bug" | "alteracao" | "melhoria" | "tarefa";
 export type QaBoardPriority = "critica" | "alta" | "media" | "baixa";
+export type QaAzureOrigin = "local" | "azure" | "qualitymax";
+
+export interface QaCardChecklistItemSnapshot {
+  id: string;
+  title: string;
+  options: string[];
+  checked_options: number[];
+  note?: string;
+}
+
+export interface QaCardChecklistSnapshot {
+  id: string;
+  checklist_id?: string | null;
+  run_id?: string | null;
+  title: string;
+  items: QaCardChecklistItemSnapshot[];
+}
+
+export interface QaAzureDevOpsSettingsPublic {
+  id: string;
+  enabled: boolean;
+  organization: string;
+  project: string;
+  team: string;
+  board_name: string;
+  default_work_item_type: string;
+  bug_work_item_type: string;
+  auto_push_new_cards: boolean;
+  has_token: boolean;
+  token_source: "env" | "db" | "none";
+  pat_masked: string;
+  last_synced_at: string | null;
+  last_sync_status: string | null;
+  last_sync_error: string | null;
+  updated_at: string;
+}
 
 export interface QaBoardColumn {
   id: string;
@@ -149,6 +185,10 @@ export interface QaBoardColumn {
   wip_limit: number | null;
   position: number;
   is_done: boolean;
+  azure_column_id?: string | null;
+  azure_column_name?: string | null;
+  azure_column_type?: string | null;
+  azure_state_mappings?: Record<string, string> | null;
   created_at: string;
   updated_at: string;
 }
@@ -206,6 +246,19 @@ export interface QaBoardCard {
   occurred_at: string;
   due_date: string | null;
   tags: string[];
+  screen_types?: string[];
+  browsers?: string[];
+  tested_system?: string;
+  linked_checklist_run_ids?: string[];
+  card_checklists?: QaCardChecklistSnapshot[];
+  azure_work_item_id?: number | null;
+  azure_work_item_url?: string | null;
+  azure_work_item_type?: string | null;
+  azure_origin?: QaAzureOrigin;
+  azure_state?: string | null;
+  azure_board_column?: string | null;
+  azure_rev?: number | null;
+  azure_synced_at?: string | null;
   position: number;
   created_at: string;
   updated_at: string;

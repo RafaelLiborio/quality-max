@@ -4,10 +4,14 @@ import React, { useMemo } from "react";
 import {
   Bug,
   Calendar,
+  ClipboardCheck,
+  ExternalLink,
   GitCommitHorizontal,
+  Globe,
   GripVertical,
   Layers,
   MessageCircle,
+  Monitor,
   Paperclip,
   Sparkles,
   Wrench,
@@ -19,6 +23,10 @@ import {
   extractDescriptionImages,
   stripDescriptionImages,
 } from "@/lib/board-api";
+import {
+  QA_AUTO_BLOCK_END,
+  QA_AUTO_BLOCK_START,
+} from "@/lib/board-card-template";
 import {
   BOARD_TYPE_META,
   type QaBoardCard,
@@ -65,10 +73,34 @@ export const BoardCardItem = React.memo(function BoardCardItem({
     () => extractDescriptionImages(card.description),
     [card.description]
   );
-  const plainDescription = useMemo(
-    () => stripDescriptionImages(card.description),
-    [card.description]
-  );
+  const plainDescription = useMemo(() => {
+    const raw = stripDescriptionImages(card.description);
+    return raw
+      .replaceAll(QA_AUTO_BLOCK_START, "")
+      .replaceAll(QA_AUTO_BLOCK_END, "")
+      .replace(/\n{2,}/g, "\n")
+      .trim();
+  }, [card.description]);
+
+  const checklistProgress = useMemo(() => {
+    const lists = card.card_checklists ?? [];
+    if (lists.length === 0) return null;
+    let total = 0;
+    let done = 0;
+    for (const ck of lists) {
+      for (const it of ck.items ?? []) {
+        const optLen = it.options?.length ?? 0;
+        if (optLen > 0) {
+          total += optLen;
+          done += (it.checked_options ?? []).length;
+        } else {
+          total += 1;
+          if ((it.checked_options ?? []).includes(0)) done += 1;
+        }
+      }
+    }
+    return total > 0 ? { done, total } : null;
+  }, [card.card_checklists]);
 
   const firstImageUrl =
     inlineImages[0] ?? attachments.find((a) => a.file_type === "image")?.public_url;
@@ -85,6 +117,11 @@ export const BoardCardItem = React.memo(function BoardCardItem({
       : card.work_item_type === "melhoria"
       ? Sparkles
       : Wrench;
+
+  const hasQaMeta =
+    (card.screen_types?.length ?? 0) > 0 ||
+    (card.browsers?.length ?? 0) > 0 ||
+    Boolean(checklistProgress);
 
   return (
     <Card
@@ -108,7 +145,7 @@ export const BoardCardItem = React.memo(function BoardCardItem({
     >
       <CardContent className="p-4">
         <div className="space-y-3">
-          {/* Top row: work item badge + #code + GripVertical */}
+          {/* Top row: work item badge + #code + DevOps badge + GripVertical */}
           <div className="flex items-start justify-between gap-2">
             <div className="flex flex-wrap items-center gap-1.5">
               <Badge
@@ -124,6 +161,24 @@ export const BoardCardItem = React.memo(function BoardCardItem({
               <span className="font-mono text-xs font-semibold text-[var(--gmax-text-muted)]">
                 #{card.code}
               </span>
+              {card.azure_work_item_id != null &&
+                (card.azure_work_item_url ? (
+                  <a
+                    href={card.azure_work_item_url}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    onClick={(e) => e.stopPropagation()}
+                    title="Abrir Work Item no Azure DevOps"
+                    className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300"
+                  >
+                    <span>DevOps #{card.azure_work_item_id}</span>
+                    <ExternalLink className="h-2.5 w-2.5" />
+                  </a>
+                ) : (
+                  <span className="inline-flex items-center gap-1 rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
+                    DevOps #{card.azure_work_item_id}
+                  </span>
+                ))}
             </div>
             <GripVertical className="h-4 w-4 shrink-0 text-[var(--gmax-text-muted)]/60 transition-colors group-hover:text-[var(--gmax-text-muted)]" />
           </div>
@@ -158,8 +213,36 @@ export const BoardCardItem = React.memo(function BoardCardItem({
             </div>
           )}
 
+          {/* Ambiente de Teste & Checklist pills */}
+          {hasQaMeta && (
+            <div className="flex flex-wrap items-center gap-1.5 text-[10.5px]">
+              {(card.screen_types?.length ?? 0) > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-[var(--gmax-surface-muted)] px-1.5 py-0.5 font-medium text-[var(--gmax-text)]">
+                  <Monitor className="h-3 w-3 text-[var(--gmax-blue)]" />
+                  <span>{card.screen_types?.join(", ")}</span>
+                </span>
+              )}
+              {(card.browsers?.length ?? 0) > 0 && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-[var(--gmax-surface-muted)] px-1.5 py-0.5 font-medium text-[var(--gmax-text)]">
+                  <Globe className="h-3 w-3 text-[var(--gmax-blue)]" />
+                  <span>{card.browsers?.join(", ")}</span>
+                </span>
+              )}
+              {checklistProgress && (
+                <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/12 px-1.5 py-0.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                  <ClipboardCheck className="h-3 w-3" />
+                  <span>
+                    {checklistProgress.done}/{checklistProgress.total}
+                  </span>
+                </span>
+              )}
+            </div>
+          )}
+
           {/* Linked screen pill, Progression Status badge & tags */}
-          {(card.screen_name || progressionStatus || (card.tags && card.tags.length > 0)) && (
+          {(card.screen_name ||
+            progressionStatus ||
+            (card.tags && card.tags.length > 0)) && (
             <div className="flex flex-wrap items-center gap-1.5">
               {card.screen_name && (
                 <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-[var(--gmax-border)] bg-[var(--gmax-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--gmax-text)]">

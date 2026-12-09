@@ -103,8 +103,15 @@ export function getBoardCutoffTimestamp(
 export function isBoardCardExpired(
   card: QaBoardCard,
   settings: QaRetentionSettings,
-  now: Date = new Date()
+  now: Date = new Date(),
+  options?: { doneColumnIds?: Set<string> }
 ): boolean {
+  if (
+    card.azure_work_item_id != null &&
+    !options?.doneColumnIds?.has(card.column_id)
+  ) {
+    return false;
+  }
   const cutoff = getBoardCutoffTimestamp(settings, now);
   if (cutoff === null) return false;
   const refMs = parseValidTimestamp(card.occurred_at || card.created_at);

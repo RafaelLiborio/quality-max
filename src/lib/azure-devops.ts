@@ -1,0 +1,1100 @@
+import { supabase } from "./supabase";
+import { QA_AUTO_BLOCK_END, QA_AUTO_BLOCK_START } from "./board-card-template";
+import type {
+  QaAzureDevOpsSettingsPublic,
+  QaBoardCard,
+  QaBoardColumn,
+  QaBoardPriority,
+  QaBoardWorkItemType,
+  QaDeveloper,
+} from "./types";
+
+export interface QaAzureDevOpsSettingsRow {
+  id: string;
+  enabled: boolean;
+  organization: string;
+  project: string;
+  team: string;
+  board_name: string;
+  default_work_item_type: string;
+  bug_work_item_type: string;
+  pat_token: string;
+  auto_push_new_cards: boolean;
+  last_synced_at: string | null;
+  last_sync_status: string | null;
+  last_sync_error: string | null;
+  updated_at: string;
+}
+
+export interface AzureBoardColumnMeta {
+  id: string;
+  name: string;
+  columnType: "incoming" | "inProgress" | "outgoing";
+  itemLimit: number | null;
+  stateMappings: Record<string, string>;
+}
+
+export interface AzureBoardMetadata {
+  boardId: string;
+  boardName: string;
+  columnFieldRef: string;
+  columns: AzureBoardColumnMeta[];
+  workItemTypes: string[];
+  defaultAreaPath: string;
+  areaValues: { value: string; includeChildren: boolean }[];
+  defaultIterationPath: string;
+}
+
+export interface AzureWorkItemParsed {
+  id: number;
+  rev: number;
+  url: string;
+  workItemType: string;
+  title: string;
+  description: string;
+  state: string;
+  boardColumn: string;
+  tags: string[];
+  priority: QaBoardPriority;
+  assignedName: string;
+  assignedEmail: string;
+  createdDate: string;
+  changedDate: string;
+}
+
+function normalizeMatch(val: string): string {
+  return (val || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .trim();
+}
+
+function slugifyColumn(title: string): string {
+  const base = normalizeMatch(title)
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  return `${base || "az-col"}-${Date.now().toString(36).slice(-4)}`;
+}
+
+export function resolveEffectivePat(row: QaAzureDevOpsSettingsRow): {
+  pat: string;
+  source: "env" | "db" | "none";
+} {
+  const envPat = process.env.AZURE_DEVOPS_PAT?.trim();
+  if (envPat) return { pat: envPat, source: "env" };
+  const dbPat = row.pat_token?.trim();
+  if (dbPat) return { pat: dbPat, source: "db" };
+  return { pat: "", source: "none" };
+}
+
+export function toPublicAzureSettings(
+  row: QaAzureDevOpsSettingsRow
+): QaAzureDevOpsSettingsPublic {
+  const { pat, source } = resolveEffectivePat(row);
+  const patMasked =
+    pat.length > 8
+      ? `${pat.slice(0, 4)}••••••${pat.slice(-4)}`
+      : pat
+      ? "••••••••"
+      : "";
+
+  return {
+    id: row.id,
+    enabled: row.enabled,
+    organization: row.organization,
+    project: row.project,
+    team: row.team,
+    board_name: row.board_name,
+    default_work_item_type: row.default_work_item_type,
+    bug_work_item_type: row.bug_work_item_type,
+    auto_push_new_cards: row.auto_push_new_cards,
+    has_token: Boolean(pat),
+    token_source: source,
+    pat_masked: patMasked,
+    last_synced_at: row.last_synced_at,
+    last_sync_status: row.last_sync_status,
+    last_sync_error: row.last_sync_error,
+    updated_at: row.updated_at,
+  };
+}
+
+export async function loadAzureSettingsRow(): Promise<QaAzureDevOpsSettingsRow> {
+  const { data, error } = await supabase
+    .from("qa_azure_devops_settings")
+    .select("*")
+    .eq("id", "default")
+    .maybeSingle();
+  if (error) throw error;
+
+  if (data) return data as QaAzureDevOpsSettingsRow;
+
+  const { data: created, error: insertErr } = await supabase
+    .from("qa_azure_devops_settings")
+    .insert({ id: "default" })
+    .select("*")
+    .single();
+  if (insertErr) throw insertErr;
+  return created as QaAzureDevOpsSettingsRow;
+}
+
+async function azureFetch<T>(
+  url: string,
+  pat: string,
+  init: RequestInit = {}
+): Promise<T> {
+  const auth = Buffer.from(`:${pat}`).toString("base64");
+  const headers = new Headers(init.headers);
+  headers.set("Authorization", `Basic ${auth}`);
+  if (!headers.has("Accept")) {
+    headers.set("Accept", "application/json");
+  }
+
+  const res = await fetch(url, {
+    ...init,
+    headers,
+    cache: "no-store",
+  });
+
+  if (!res.ok) {
+    const raw = await res.text().catch(() => "");
+    let detail = raw.slice(0, 300);
+    try {
+      const parsed = JSON.parse(raw) as { message?: string };
+      if (parsed?.message) detail = parsed.message;
+    } catch {
+      // ignore non-json
+    }
+    if (res.status === 401 || res.status === 203) {
+      throw new Error(
+        "Token PAT do Azure DevOps inválido ou expirado (401). Gere um novo PAT com permissão Work Items (Read & Write) e Work (Read)."
+      );
+    }
+    if (res.status === 403) {
+      throw new Error(
+        `Sem permissão no Azure DevOps (403): ${detail || "Verifique os escopos do PAT."}`
+      );
+    }
+    if (res.status === 404) {
+      throw new Error(
+        `Recurso não encontrado no Azure DevOps (404): verifique Organização, Projeto, Time e Board. (${detail})`
+      );
+    }
+    throw new Error(`Azure DevOps retornou HTTP ${res.status}: ${detail}`);
+  }
+
+  return (await res.json()) as T;
+}
+
+export async function fetchAzureBoardMetadata(
+  config: Pick<
+    QaAzureDevOpsSettingsRow,
+    "organization" | "project" | "team" | "board_name"
+  >,
+  pat: string
+): Promise<AzureBoardMetadata> {
+  const org = encodeURIComponent(config.organization.trim());
+  const project = encodeURIComponent(config.project.trim());
+  const team = encodeURIComponent(config.team.trim());
+
+  const listUrl = `https://dev.azure.com/${org}/${project}/${team}/_apis/work/boards?api-version=7.1`;
+  const boardsList = await azureFetch<{
+    value: { id: string; name: string }[];
+  }>(listUrl, pat);
+
+  if (!boardsList.value || boardsList.value.length === 0) {
+    throw new Error(
+      `Nenhum board encontrado para o time "${config.team}" no projeto "${config.project}".`
+    );
+  }
+
+  const targetBoard =
+    boardsList.value.find(
+      (b) => normalizeMatch(b.name) === normalizeMatch(config.board_name)
+    ) ?? boardsList.value[0];
+
+  const boardDetailUrl = `https://dev.azure.com/${org}/${project}/${team}/_apis/work/boards/${encodeURIComponent(
+    targetBoard.id
+  )}?api-version=7.1`;
+  const detail = await azureFetch<{
+    id: string;
+    name: string;
+    columns?: {
+      id: string;
+      name: string;
+      itemLimit?: number;
+      stateMappings?: Record<string, string>;
+      columnType?: "incoming" | "inProgress" | "outgoing";
+    }[];
+    fields?: {
+      columnField?: { referenceName?: string };
+    };
+  }>(boardDetailUrl, pat);
+
+  const columns: AzureBoardColumnMeta[] = (detail.columns ?? []).map((c) => ({
+    id: c.id,
+    name: c.name,
+    columnType: c.columnType ?? "inProgress",
+    itemLimit: c.itemLimit && c.itemLimit > 0 ? c.itemLimit : null,
+    stateMappings: c.stateMappings ?? {},
+  }));
+
+  const wiTypeSet = new Set<string>();
+  for (const col of columns) {
+    for (const k of Object.keys(col.stateMappings)) {
+      if (k) wiTypeSet.add(k);
+    }
+  }
+
+  // Fetch team Area Path settings
+  let defaultAreaPath = config.project.trim();
+  let areaValues: { value: string; includeChildren: boolean }[] = [];
+  try {
+    const tfvUrl = `https://dev.azure.com/${org}/${project}/${team}/_apis/work/teamsettings/teamfieldvalues?api-version=7.1`;
+    const tfv = await azureFetch<{
+      defaultValue?: string;
+      values?: { value: string; includeChildren?: boolean }[];
+    }>(tfvUrl, pat);
+    if (tfv.defaultValue) defaultAreaPath = tfv.defaultValue;
+    if (Array.isArray(tfv.values)) {
+      areaValues = tfv.values.map((v) => ({
+        value: v.value,
+        includeChildren: Boolean(v.includeChildren),
+      }));
+    }
+  } catch {
+    areaValues = [{ value: config.project.trim(), includeChildren: true }];
+  }
+
+  // Fetch current or backlog Iteration Path
+  let defaultIterationPath = config.project.trim();
+  try {
+    const iterUrl = `https://dev.azure.com/${org}/${project}/${team}/_apis/work/teamsettings/iterations?$timeframe=current&api-version=7.1`;
+    const iterRes = await azureFetch<{
+      value?: { path?: string }[];
+    }>(iterUrl, pat);
+    if (iterRes.value?.[0]?.path) {
+      defaultIterationPath = iterRes.value[0].path;
+    } else {
+      const tsUrl = `https://dev.azure.com/${org}/${project}/${team}/_apis/work/teamsettings?api-version=7.1`;
+      const tsRes = await azureFetch<{
+        backlogIteration?: { path?: string };
+        defaultIteration?: { path?: string };
+      }>(tsUrl, pat);
+      defaultIterationPath =
+        tsRes.defaultIteration?.path ||
+        tsRes.backlogIteration?.path ||
+        defaultIterationPath;
+    }
+  } catch {
+    // keep project root fallback
+  }
+
+  return {
+    boardId: detail.id,
+    boardName: detail.name,
+    columnFieldRef:
+      detail.fields?.columnField?.referenceName || "System.BoardColumn",
+    columns,
+    workItemTypes: Array.from(wiTypeSet),
+    defaultAreaPath,
+    areaValues,
+    defaultIterationPath,
+  };
+}
+
+function decodeHtmlEntities(str: string): string {
+  return str
+    .replace(/&nbsp;/gi, " ")
+    .replace(/&amp;/gi, "&")
+    .replace(/&lt;/gi, "<")
+    .replace(/&gt;/gi, ">")
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;|&apos;/gi, "'");
+}
+
+export function azureHtmlToMarkdown(html?: string | null): string {
+  if (!html) return "";
+  let text = html;
+
+  // Preserve external HTTPS images (ignore Azure auth-protected internal attachment URLs)
+  text = text.replace(/<img\b[^>]*src=["']([^"']+)["'][^>]*>/gi, (_, src) => {
+    const cleanSrc = decodeHtmlEntities(src).trim();
+    if (
+      cleanSrc.startsWith("http") &&
+      !cleanSrc.includes("_apis/wit/attachments")
+    ) {
+      return `\n![Print](${cleanSrc})\n`;
+    }
+    return "";
+  });
+
+  text = text
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n")
+    .replace(/<li[^>]*>/gi, "- ")
+    .replace(/<hr\s*\/?>/gi, "\n---\n")
+    .replace(/<[^>]+>/g, "");
+
+  return decodeHtmlEntities(text)
+    .replace(/\r\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+function escapeHtml(str: string): string {
+  return str
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+export function markdownToAzureHtml(markdown?: string | null): string {
+  if (!markdown?.trim()) return "";
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+  const htmlParts: string[] = [];
+
+  for (const rawLine of lines) {
+    const trimmed = rawLine.trim();
+    const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
+    if (imgMatch) {
+      const alt = escapeHtml(imgMatch[1] || "Print QA");
+      const url = escapeHtml(imgMatch[2]);
+      htmlParts.push(
+        `<p><img src="${url}" alt="${alt}" style="max-width:100%;border-radius:8px;" /></p>`
+      );
+      continue;
+    }
+
+    if (trimmed === QA_AUTO_BLOCK_START) {
+      htmlParts.push(
+        `<hr /><p><strong>Dados do Teste &amp; Checklist QA</strong></p>`
+      );
+      continue;
+    }
+    if (trimmed === QA_AUTO_BLOCK_END) {
+      htmlParts.push(`<hr />`);
+      continue;
+    }
+    if (!trimmed) {
+      htmlParts.push(`<br />`);
+      continue;
+    }
+    if (
+      trimmed.startsWith("Tipo de tela:") ||
+      trimmed.startsWith("Navegador:") ||
+      trimmed.startsWith("Sistema testado:") ||
+      trimmed.startsWith("Checklist:")
+    ) {
+      const colonIdx = trimmed.indexOf(":");
+      const label = escapeHtml(trimmed.slice(0, colonIdx + 1));
+      const rest = escapeHtml(trimmed.slice(colonIdx + 1));
+      htmlParts.push(`<div><strong>${label}</strong>${rest}</div>`);
+      continue;
+    }
+    htmlParts.push(`<div>${escapeHtml(rawLine)}</div>`);
+  }
+
+  return htmlParts.join("");
+}
+
+function mapAzurePriority(val: unknown): QaBoardPriority {
+  const num = Number(val);
+  if (num === 1) return "critica";
+  if (num === 2) return "alta";
+  if (num === 4) return "baixa";
+  return "media";
+}
+
+function mapLocalPriorityToAzure(p: QaBoardPriority): number {
+  if (p === "critica") return 1;
+  if (p === "alta") return 2;
+  if (p === "baixa") return 4;
+  return 3;
+}
+
+function mapAzureTypeToLocal(wiType: string): QaBoardWorkItemType {
+  const n = normalizeMatch(wiType);
+  if (n.includes("bug")) return "bug";
+  if (n.includes("feature") || n.includes("melhoria")) return "melhoria";
+  if (n.includes("change") || n.includes("alterac")) return "alteracao";
+  return "tarefa";
+}
+
+function escapeWiqlLiteral(val: string): string {
+  return val.replace(/'/g, "''");
+}
+
+export async function fetchAzureBoardWorkItems(
+  config: Pick<QaAzureDevOpsSettingsRow, "organization" | "project" | "team">,
+  pat: string,
+  boardMeta: AzureBoardMetadata
+): Promise<AzureWorkItemParsed[]> {
+  const org = encodeURIComponent(config.organization.trim());
+  const project = encodeURIComponent(config.project.trim());
+  const team = encodeURIComponent(config.team.trim());
+
+  const conditions: string[] = [
+    `[System.TeamProject] = @project`,
+    `[System.State] <> 'Removed'`,
+  ];
+
+  if (boardMeta.workItemTypes.length > 0) {
+    const typesIn = boardMeta.workItemTypes
+      .map((t) => `'${escapeWiqlLiteral(t)}'`)
+      .join(", ");
+    conditions.push(`[System.WorkItemType] IN (${typesIn})`);
+  }
+
+  if (boardMeta.areaValues.length > 0) {
+    const areaClauses = boardMeta.areaValues.map((a) =>
+      a.includeChildren
+        ? `[System.AreaPath] UNDER '${escapeWiqlLiteral(a.value)}'`
+        : `[System.AreaPath] = '${escapeWiqlLiteral(a.value)}'`
+    );
+    conditions.push(`(${areaClauses.join(" OR ")})`);
+  }
+
+  const wiql = `SELECT [System.Id] FROM WorkItems WHERE ${conditions.join(
+    " AND "
+  )} ORDER BY [System.ChangedDate] DESC`;
+
+  const wiqlUrl = `https://dev.azure.com/${org}/${project}/${team}/_apis/wit/wiql?api-version=7.1`;
+  const wiqlRes = await azureFetch<{
+    workItems?: { id: number }[];
+  }>(wiqlUrl, pat, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ query: wiql }),
+  });
+
+  const ids = (wiqlRes.workItems ?? []).map((w) => w.id).slice(0, 200);
+  if (ids.length === 0) return [];
+
+  const parsedItems: AzureWorkItemParsed[] = [];
+  for (let i = 0; i < ids.length; i += 100) {
+    const chunk = ids.slice(i, i + 100);
+    const batchUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems?ids=${chunk.join(
+      ","
+    )}&$expand=links&api-version=7.1`;
+    const batch = await azureFetch<{
+      value?: {
+        id: number;
+        rev?: number;
+        _links?: { html?: { href?: string } };
+        fields?: Record<string, unknown>;
+      }[];
+    }>(batchUrl, pat);
+
+    for (const wi of batch.value ?? []) {
+      const f = wi.fields ?? {};
+      const wiType = String(f["System.WorkItemType"] ?? "User Story");
+      const rawDesc =
+        normalizeMatch(wiType).includes("bug") &&
+        typeof f["Microsoft.VSTS.TCM.ReproSteps"] === "string" &&
+        String(f["Microsoft.VSTS.TCM.ReproSteps"]).trim()
+          ? String(f["Microsoft.VSTS.TCM.ReproSteps"])
+          : typeof f["System.Description"] === "string"
+          ? String(f["System.Description"])
+          : "";
+
+      const assigned = f["System.AssignedTo"] as
+        | { displayName?: string; uniqueName?: string }
+        | string
+        | undefined;
+      const assignedName =
+        typeof assigned === "string"
+          ? assigned
+          : assigned?.displayName ?? "";
+      const assignedEmail =
+        typeof assigned === "object" && assigned?.uniqueName
+          ? assigned.uniqueName
+          : "";
+
+      const rawTags = typeof f["System.Tags"] === "string" ? f["System.Tags"] : "";
+      const tags = rawTags
+        .split(";")
+        .map((t) => t.trim())
+        .filter(Boolean);
+
+      const boardColVal =
+        (typeof f[boardMeta.columnFieldRef] === "string"
+          ? String(f[boardMeta.columnFieldRef])
+          : "") ||
+        (typeof f["System.BoardColumn"] === "string"
+          ? String(f["System.BoardColumn"])
+          : "");
+
+      const htmlUrl =
+        wi._links?.html?.href ||
+        `https://dev.azure.com/${org}/${project}/_workitems/edit/${wi.id}`;
+
+      parsedItems.push({
+        id: wi.id,
+        rev: wi.rev ?? 1,
+        url: htmlUrl,
+        workItemType: wiType,
+        title: String(f["System.Title"] ?? `Item #${wi.id}`),
+        description: azureHtmlToMarkdown(rawDesc),
+        state: String(f["System.State"] ?? ""),
+        boardColumn: boardColVal,
+        tags,
+        priority: mapAzurePriority(f["Microsoft.VSTS.Common.Priority"]),
+        assignedName,
+        assignedEmail,
+        createdDate: String(f["System.CreatedDate"] ?? new Date().toISOString()),
+        changedDate: String(f["System.ChangedDate"] ?? new Date().toISOString()),
+      });
+    }
+  }
+
+  return parsedItems;
+}
+
+function pickColorForAzureColumn(azCol: AzureBoardColumnMeta): string {
+  const n = normalizeMatch(azCol.name);
+  if (azCol.columnType === "outgoing" || /done|closed|resolvid|concluid/.test(n)) {
+    return "#059669";
+  }
+  if (azCol.columnType === "incoming" || /new|todo|backlog|bug/.test(n)) {
+    return "#64748B";
+  }
+  if (/test|qa|review|homolog/.test(n)) {
+    return "#7C3AED";
+  }
+  return "#0052A5";
+}
+
+function matchDeveloperId(
+  assignedName: string,
+  assignedEmail: string,
+  developers: QaDeveloper[]
+): string | null {
+  if (!assignedName && !assignedEmail) return null;
+  const emailNorm = normalizeMatch(assignedEmail);
+  const nameNorm = normalizeMatch(assignedName);
+
+  if (emailNorm) {
+    const byEmail = developers.find(
+      (d) => d.email && normalizeMatch(d.email) === emailNorm
+    );
+    if (byEmail) return byEmail.id;
+  }
+  if (nameNorm) {
+    const byExact = developers.find((d) => normalizeMatch(d.name) === nameNorm);
+    if (byExact) return byExact.id;
+    const byPartial = developers.find(
+      (d) =>
+        nameNorm.includes(normalizeMatch(d.name)) ||
+        normalizeMatch(d.name).includes(nameNorm)
+    );
+    if (byPartial) return byPartial.id;
+  }
+  return null;
+}
+
+function resolveLocalColumnForAzureItem(
+  item: AzureWorkItemParsed,
+  columns: QaBoardColumn[]
+): QaBoardColumn {
+  if (item.boardColumn) {
+    const colNorm = normalizeMatch(item.boardColumn);
+    const byAzName = columns.find(
+      (c) =>
+        (c.azure_column_name &&
+          normalizeMatch(c.azure_column_name) === colNorm) ||
+        normalizeMatch(c.title) === colNorm
+    );
+    if (byAzName) return byAzName;
+  }
+
+  if (item.state) {
+    const stateNorm = normalizeMatch(item.state);
+    const byMapping = columns.find((c) => {
+      const mappings = c.azure_state_mappings ?? {};
+      const mapped =
+        mappings[item.workItemType] ??
+        Object.entries(mappings).find(
+          ([k]) => normalizeMatch(k) === normalizeMatch(item.workItemType)
+        )?.[1];
+      return mapped && normalizeMatch(mapped) === stateNorm;
+    });
+    if (byMapping) return byMapping;
+
+    const byAnyMapping = columns.find((c) =>
+      Object.values(c.azure_state_mappings ?? {}).some(
+        (v) => normalizeMatch(v) === stateNorm
+      )
+    );
+    if (byAnyMapping) return byAnyMapping;
+  }
+
+  return columns[0];
+}
+
+export async function createAzureWorkItemFromCard(params: {
+  config: QaAzureDevOpsSettingsRow;
+  pat: string;
+  boardMeta: AzureBoardMetadata;
+  card: QaBoardCard;
+  targetColumn?: QaBoardColumn | null;
+}): Promise<{
+  id: number;
+  rev: number;
+  url: string;
+  workItemType: string;
+  state: string;
+  boardColumn: string;
+}> {
+  const { config, pat, boardMeta, card, targetColumn } = params;
+  // REGRA DE SEGURANÇA: nunca recria nem altera um card que veio do Azure DevOps ou já possui azure_work_item_id
+  if (card.azure_origin === "azure" || card.azure_work_item_id != null) {
+    throw new Error(
+      "Este card já está vinculado ou originado no Azure DevOps e não pode ser alterado lá."
+    );
+  }
+
+  const org = encodeURIComponent(config.organization.trim());
+  const project = encodeURIComponent(config.project.trim());
+
+  const desiredType =
+    card.work_item_type === "bug"
+      ? config.bug_work_item_type || "Bug"
+      : config.default_work_item_type || "User Story";
+
+  const matchedBoardType =
+    boardMeta.workItemTypes.find(
+      (t) => normalizeMatch(t) === normalizeMatch(desiredType)
+    ) ??
+    (card.work_item_type === "bug"
+      ? desiredType
+      : boardMeta.workItemTypes[0] ?? desiredType);
+
+  const htmlBody = markdownToAzureHtml(card.description);
+  const isBug = normalizeMatch(matchedBoardType).includes("bug");
+  const descFieldPath = isBug
+    ? "/fields/Microsoft.VSTS.TCM.ReproSteps"
+    : "/fields/System.Description";
+
+  const buildOps = (includePriority: boolean, descPath: string) => {
+    const ops: { op: "add"; path: string; value: unknown }[] = [
+      { op: "add", path: "/fields/System.Title", value: card.title.trim() },
+    ];
+    if (htmlBody) {
+      ops.push({ op: "add", path: descPath, value: htmlBody });
+    }
+    if (boardMeta.defaultAreaPath) {
+      ops.push({
+        op: "add",
+        path: "/fields/System.AreaPath",
+        value: boardMeta.defaultAreaPath,
+      });
+    }
+    if (boardMeta.defaultIterationPath) {
+      ops.push({
+        op: "add",
+        path: "/fields/System.IterationPath",
+        value: boardMeta.defaultIterationPath,
+      });
+    }
+    const cleanTags = Array.from(
+      new Set([...(card.tags ?? []), "QualityMax QA"].filter(Boolean))
+    );
+    if (cleanTags.length > 0) {
+      ops.push({
+        op: "add",
+        path: "/fields/System.Tags",
+        value: cleanTags.join("; "),
+      });
+    }
+    if (includePriority) {
+      ops.push({
+        op: "add",
+        path: "/fields/Microsoft.VSTS.Common.Priority",
+        value: mapLocalPriorityToAzure(card.priority),
+      });
+    }
+    return ops;
+  };
+
+  const createUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems/$${encodeURIComponent(
+    matchedBoardType
+  )}?api-version=7.1`;
+
+  let createdWi: {
+    id: number;
+    rev?: number;
+    _links?: { html?: { href?: string } };
+    fields?: Record<string, unknown>;
+  };
+
+  try {
+    createdWi = await azureFetch(createUrl, pat, {
+      method: "POST",
+      headers: { "Content-Type": "application/json-patch+json" },
+      body: JSON.stringify(buildOps(true, descFieldPath)),
+    });
+  } catch {
+    createdWi = await azureFetch(createUrl, pat, {
+      method: "POST",
+      headers: { "Content-Type": "application/json-patch+json" },
+      body: JSON.stringify(buildOps(false, "/fields/System.Description")),
+    });
+  }
+
+  // Posiciona apenas o item recém-criado na coluna/estado correspondente, se aplicável (best-effort)
+  let finalRev = createdWi.rev ?? 1;
+  let finalState = String(createdWi.fields?.["System.State"] ?? "");
+  let finalBoardCol = String(
+    createdWi.fields?.[boardMeta.columnFieldRef] ??
+      createdWi.fields?.["System.BoardColumn"] ??
+      ""
+  );
+
+  if (targetColumn) {
+    const azCol =
+      boardMeta.columns.find(
+        (c) =>
+          (targetColumn.azure_column_id && c.id === targetColumn.azure_column_id) ||
+          normalizeMatch(c.name) === normalizeMatch(targetColumn.title)
+      ) ?? null;
+
+    if (azCol) {
+      const targetState =
+        azCol.stateMappings[matchedBoardType] ??
+        Object.entries(azCol.stateMappings).find(
+          ([k]) => normalizeMatch(k) === normalizeMatch(matchedBoardType)
+        )?.[1];
+
+      const patchOps: { op: "add" | "replace"; path: string; value: unknown }[] = [];
+      if (targetState && normalizeMatch(targetState) !== normalizeMatch(finalState)) {
+        patchOps.push({
+          op: "replace",
+          path: "/fields/System.State",
+          value: targetState,
+        });
+      }
+      if (
+        boardMeta.columnFieldRef &&
+        normalizeMatch(azCol.name) !== normalizeMatch(finalBoardCol)
+      ) {
+        patchOps.push({
+          op: "add",
+          path: `/fields/${boardMeta.columnFieldRef}`,
+          value: azCol.name,
+        });
+      }
+
+      if (patchOps.length > 0) {
+        try {
+          const patchUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems/${createdWi.id}?api-version=7.1`;
+          const patched = await azureFetch<{
+            rev?: number;
+            fields?: Record<string, unknown>;
+          }>(patchUrl, pat, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json-patch+json" },
+            body: JSON.stringify(patchOps),
+          });
+          finalRev = patched.rev ?? finalRev;
+          finalState = String(patched.fields?.["System.State"] ?? finalState);
+          finalBoardCol = String(
+            patched.fields?.[boardMeta.columnFieldRef] ??
+              patched.fields?.["System.BoardColumn"] ??
+              azCol.name
+          );
+        } catch {
+          // If the column state/column patch is disallowed by DevOps workflow, keep the created work item cleanly
+        }
+      }
+    }
+  }
+
+  const htmlUrl =
+    createdWi._links?.html?.href ||
+    `https://dev.azure.com/${org}/${project}/_workitems/edit/${createdWi.id}`;
+
+  return {
+    id: createdWi.id,
+    rev: finalRev,
+    url: htmlUrl,
+    workItemType: matchedBoardType,
+    state: finalState,
+    boardColumn: finalBoardCol,
+  };
+}
+
+export async function syncAzureDevOpsBoard(options?: {
+  pushLocalPending?: boolean;
+}): Promise<{
+  boardName: string;
+  columnsSynced: number;
+  columnsCreated: number;
+  cardsImported: number;
+  cardsUpdated: number;
+  cardsPushed: number;
+}> {
+  const config = await loadAzureSettingsRow();
+  const { pat } = resolveEffectivePat(config);
+  if (!pat) {
+    throw new Error(
+      "Token PAT do Azure DevOps não configurado. Abra 'Azure DevOps' no Board para informar seu PAT."
+    );
+  }
+
+  const now = new Date().toISOString();
+
+  try {
+    const boardMeta = await fetchAzureBoardMetadata(config, pat);
+
+    const [colsRes, cardsRes, devsRes] = await Promise.all([
+      supabase
+        .from("qa_board_columns")
+        .select("*")
+        .order("position", { ascending: true }),
+      supabase.from("qa_board_cards").select("*"),
+      supabase.from("qa_developers").select("*"),
+    ]);
+
+    if (colsRes.error) throw colsRes.error;
+    if (cardsRes.error) throw cardsRes.error;
+    if (devsRes.error) throw devsRes.error;
+
+    const existingCols = (colsRes.data ?? []) as QaBoardColumn[];
+    const existingCards = (cardsRes.data ?? []) as QaBoardCard[];
+    const developers = (devsRes.data ?? []) as QaDeveloper[];
+
+    let columnsCreated = 0;
+    let columnsSynced = 0;
+    let maxPos = existingCols.reduce((m, c) => Math.max(m, c.position), 0);
+
+    for (const azCol of boardMeta.columns) {
+      const matched =
+        existingCols.find((c) => c.azure_column_id === azCol.id) ??
+        existingCols.find(
+          (c) => normalizeMatch(c.title) === normalizeMatch(azCol.name)
+        );
+
+      if (matched) {
+        const { error: updColErr } = await supabase
+          .from("qa_board_columns")
+          .update({
+            azure_column_id: azCol.id,
+            azure_column_name: azCol.name,
+            azure_column_type: azCol.columnType,
+            azure_state_mappings: azCol.stateMappings,
+            updated_at: now,
+          })
+          .eq("id", matched.id);
+        if (updColErr) throw updColErr;
+        columnsSynced++;
+      } else {
+        maxPos += 1;
+        const { data: newCol, error: insColErr } = await supabase
+          .from("qa_board_columns")
+          .insert({
+            title: azCol.name,
+            slug: slugifyColumn(azCol.name),
+            color: pickColorForAzureColumn(azCol),
+            wip_limit: azCol.itemLimit,
+            position: maxPos,
+            is_done: azCol.columnType === "outgoing",
+            azure_column_id: azCol.id,
+            azure_column_name: azCol.name,
+            azure_column_type: azCol.columnType,
+            azure_state_mappings: azCol.stateMappings,
+          })
+          .select("*")
+          .single();
+        if (insColErr) throw insColErr;
+        existingCols.push(newCol as QaBoardColumn);
+        columnsCreated++;
+      }
+    }
+
+    // Re-fetch columns so we have full up-to-date metadata
+    const { data: freshColsData, error: freshColsErr } = await supabase
+      .from("qa_board_columns")
+      .select("*")
+      .order("position", { ascending: true });
+    if (freshColsErr) throw freshColsErr;
+    const allCols = (freshColsData ?? []) as QaBoardColumn[];
+
+    const workItems = await fetchAzureBoardWorkItems(config, pat, boardMeta);
+    const cardByAzureId = new Map<number, QaBoardCard>();
+    for (const c of existingCards) {
+      if (c.azure_work_item_id != null) {
+        cardByAzureId.set(c.azure_work_item_id, c);
+      }
+    }
+
+    let cardsImported = 0;
+    let cardsUpdated = 0;
+
+    for (const wi of workItems) {
+      const targetCol = resolveLocalColumnForAzureItem(wi, allCols);
+      const devId = matchDeveloperId(
+        wi.assignedName,
+        wi.assignedEmail,
+        developers
+      );
+      const existing = cardByAzureId.get(wi.id);
+
+      if (!existing) {
+        const { data: insertedCard, error: insCardErr } = await supabase
+          .from("qa_board_cards")
+          .insert({
+            column_id: targetCol.id,
+            lane_id: null,
+            title: wi.title,
+            description: wi.description,
+            work_item_type: mapAzureTypeToLocal(wi.workItemType),
+            priority: wi.priority,
+            screen_key: null,
+            screen_name: "",
+            module_name: "",
+            developer_id: devId,
+            occurred_at: wi.changedDate || wi.createdDate || now,
+            due_date: null,
+            tags: Array.from(new Set([...wi.tags, "Azure DevOps"])),
+            position: 1,
+            azure_work_item_id: wi.id,
+            azure_work_item_url: wi.url,
+            azure_work_item_type: wi.workItemType,
+            azure_origin: "azure",
+            azure_state: wi.state,
+            azure_board_column: wi.boardColumn,
+            azure_rev: wi.rev,
+            azure_synced_at: now,
+          })
+          .select("*")
+          .single();
+        if (insCardErr) throw insCardErr;
+
+        await supabase.from("qa_board_card_history").insert({
+          card_id: (insertedCard as QaBoardCard).id,
+          action: "importado",
+          summary: `Importado do Azure DevOps #${wi.id} (${wi.workItemType}) em "${targetCol.title}"`,
+          to_column_title: targetCol.title,
+          developer_id: devId,
+        });
+        cardsImported++;
+      } else if (existing.azure_origin === "azure") {
+        const revChanged = existing.azure_rev !== wi.rev;
+        const colChanged =
+          existing.column_id !== targetCol.id && Boolean(wi.boardColumn);
+
+        if (revChanged || colChanged) {
+          const { error: updCardErr } = await supabase
+            .from("qa_board_cards")
+            .update({
+              column_id: targetCol.id,
+              title: wi.title,
+              description: existing.description?.includes(QA_AUTO_BLOCK_START)
+                ? existing.description
+                : wi.description,
+              work_item_type: mapAzureTypeToLocal(wi.workItemType),
+              priority: wi.priority,
+              developer_id: devId ?? existing.developer_id,
+              tags: Array.from(new Set([...wi.tags, "Azure DevOps"])),
+              azure_work_item_url: wi.url,
+              azure_work_item_type: wi.workItemType,
+              azure_state: wi.state,
+              azure_board_column: wi.boardColumn,
+              azure_rev: wi.rev,
+              azure_synced_at: now,
+              updated_at: now,
+            })
+            .eq("id", existing.id);
+          if (updCardErr) throw updCardErr;
+          cardsUpdated++;
+        }
+      } else {
+        // Card originado no Quality Max: atualiza apenas metadados de leitura do DevOps sem sobrescrever texto local
+        await supabase
+          .from("qa_board_cards")
+          .update({
+            azure_state: wi.state,
+            azure_board_column: wi.boardColumn,
+            azure_rev: wi.rev,
+            azure_synced_at: now,
+          })
+          .eq("id", existing.id);
+      }
+    }
+
+    let cardsPushed = 0;
+    if (options?.pushLocalPending) {
+      const colById = new Map(allCols.map((c) => [c.id, c]));
+      const pendingLocal = existingCards.filter(
+        (c) => c.azure_work_item_id == null && c.azure_origin !== "azure"
+      );
+
+      for (const localCard of pendingLocal) {
+        const targetCol = colById.get(localCard.column_id) ?? null;
+        const created = await createAzureWorkItemFromCard({
+          config,
+          pat,
+          boardMeta,
+          card: localCard,
+          targetColumn: targetCol,
+        });
+
+        await supabase
+          .from("qa_board_cards")
+          .update({
+            azure_work_item_id: created.id,
+            azure_work_item_url: created.url,
+            azure_work_item_type: created.workItemType,
+            azure_origin: "qualitymax",
+            azure_state: created.state,
+            azure_board_column: created.boardColumn,
+            azure_rev: created.rev,
+            azure_synced_at: now,
+          })
+          .eq("id", localCard.id);
+
+        await supabase.from("qa_board_card_history").insert({
+          card_id: localCard.id,
+          action: "devops",
+          summary: `Lançado automaticamente no Azure DevOps (#${created.id} - ${created.workItemType})`,
+          developer_id: localCard.developer_id,
+        });
+
+        cardsPushed++;
+      }
+    }
+
+    await supabase
+      .from("qa_azure_devops_settings")
+      .update({
+        last_synced_at: now,
+        last_sync_status: "ok",
+        last_sync_error: null,
+        updated_at: now,
+      })
+      .eq("id", "default");
+
+    return {
+      boardName: boardMeta.boardName,
+      columnsSynced,
+      columnsCreated,
+      cardsImported,
+      cardsUpdated,
+      cardsPushed,
+    };
+  } catch (err) {
+    const msg =
+      err instanceof Error ? err.message : "Erro desconhecido na sincronização.";
+    await supabase
+      .from("qa_azure_devops_settings")
+      .update({
+        last_sync_status: "error",
+        last_sync_error: msg,
+        updated_at: new Date().toISOString(),
+      })
+      .eq("id", "default");
+    throw err;
+  }
+}
