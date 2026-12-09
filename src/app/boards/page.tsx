@@ -30,6 +30,7 @@ import {
   getBoardMemoryCache,
   isBoardCacheFresh,
   moveBoardCard,
+  pushBoardCardToAzureDevOps,
   setBoardMemoryCache,
   syncAzureDevOpsBoardClient,
 } from "@/lib/board-api";
@@ -50,6 +51,7 @@ function BoardsWorkspaceInner() {
   const {
     developers,
     allScreens,
+    findScreenByKey,
     progressionStatuses,
     getScreenProgressionStatus,
     retentionSettings,
@@ -72,6 +74,7 @@ function BoardsWorkspaceInner() {
 
   // Filtros
   const [searchQuery, setSearchQuery] = useState("");
+  const [moduleFilter, setModuleFilter] = useState("all");
   const [screenFilter, setScreenFilter] = useState(initialScreenParam);
   const [progressionFilter, setProgressionFilter] = useState("all");
   const [devFilter, setDevFilter] = useState("all");
@@ -90,8 +93,12 @@ function BoardsWorkspaceInner() {
   useEffect(() => {
     if (initialScreenParam) {
       setScreenFilter(initialScreenParam);
+      const found = findScreenByKey(initialScreenParam);
+      if (found?.moduleName) {
+        setModuleFilter(found.moduleName);
+      }
     }
-  }, [initialScreenParam]);
+  }, [initialScreenParam, findScreenByKey]);
 
   const loadBoard = useCallback(
     async (silent = false) => {
@@ -130,62 +137,57 @@ function BoardsWorkspaceInner() {
     return map;
   }, [developers]);
 
+  const getCardModuleName = useCallback(
+    (card: QaBoardCard) =>
+      card.module_name ||
+      (card.screen_key ? findScreenByKey(card.screen_key)?.moduleName ?? "" : ""),
+    [findScreenByKey]
+  );
+
+  const handleModuleFilterChange = useCallback(
+    (nextMod: string) => {
+      setModuleFilter(nextMod);
+      if (nextMod === "__none__") {
+        setScreenFilter("");
+        return;
+      }
+      if (nextMod !== "all" && screenFilter && screenFilter !== "__none__") {
+        const meta = findScreenByKey(screenFilter);
+        if (meta && meta.moduleName !== nextMod) {
+          setScreenFilter("");
+        }
+      }
+    },
+    [screenFilter, findScreenByKey]
+  );
+
+  const handleScreenFilterChange = useCallback(
+    (nextScreen: string) => {
+      setScreenFilter(nextScreen);
+      if (nextScreen === "__none__") {
+        if (moduleFilter !== "all" && moduleFilter !== "__none__") {
+          setModuleFilter("all");
+        }
+        return;
+      }
+      if (nextScreen) {
+        const meta = findScreenByKey(nextScreen);
+        if (
+          meta?.moduleName &&
+          (moduleFilter === "__none__" ||
+            (moduleFilter !== "all" && moduleFilter !== meta.moduleName))
+        ) {
+          setModuleFilter(meta.moduleName);
+        }
+      }
+    },
+    [moduleFilter, findScreenByKey]
+  );
+
   const editingCard = useMemo(
     () =>
       editingCardId ? cards.find((c) => c.id === editingCardId) ?? null : null,
     [cards, editingCardId]
-  );
-
-  const screenOptions: SelectOption[] = useMemo(
-    () => [
-      { value: "", label: "Todas as telas" },
-      ...allScreens.map((s) => ({
-        value: s.screenKey,
-        label: s.label,
-        description: s.moduleName,
-      })),
-    ],
-    [allScreens]
-  );
-
-  const progressionFilterOptions: SelectOption[] = useMemo(
-    () => [
-      { value: "all", label: "Todos Status de Progressão" },
-      ...progressionStatuses.map((st) => ({
-        value: st.id,
-        label: st.name,
-        dotColor: st.color,
-        badge: st.is_ready ? "Pronta" : undefined,
-      })),
-      { value: "__none__", label: "Sem tela vinculada" },
-    ],
-    [progressionStatuses]
-  );
-
-  const devOptions: SelectOption[] = useMemo(
-    () => [
-      { value: "all", label: "Todos os Devs" },
-      ...developers.map((d) => ({
-        value: d.id,
-        label: d.name,
-        avatarText: d.name.slice(0, 2).toUpperCase(),
-        avatarColor: d.avatar_color,
-      })),
-      { value: "none", label: "Sem Dev" },
-    ],
-    [developers]
-  );
-
-  const typeOptions: SelectOption[] = useMemo(
-    () => [
-      { value: "all", label: "Todos os Tipos" },
-      ...(Object.keys(BOARD_TYPE_META) as QaBoardWorkItemType[]).map((k) => ({
-        value: k,
-        label: BOARD_TYPE_META[k].label,
-        dotColor: BOARD_TYPE_META[k].dotClass,
-      })),
-    ],
-    []
   );
 
   const doneColumnIds = useMemo(() => {
@@ -209,6 +211,279 @@ function BoardsWorkspaceInner() {
     };
   }, [cards, retentionSettings, doneColumnIds]);
 
+  const matchesFilters = useCallback(
+    (
+      c: QaBoardCard,
+      ignoreKey?: "module" | "screen" | "progression" | "dev" | "type"
+    ) => {
+      if (searchQuery.trim()) {
+        const devName = c.developer_id
+          ? devMap.get(c.developer_id)?.name ?? ""
+          : "";
+        const devopsQueryStr =
+          c.azure_work_item_id != null
+            ? `#${c.azure_work_item_id} ${c.azure_work_item_id}`
+            : "";
+        const ok = matchesSearchQuery(
+          searchQuery,
+          c.title,
+          c.description,
+          c.screen_name,
+          getCardModuleName(c),
+          `#${c.code}`,
+          devopsQueryStr,
+          devName,
+          (c.tags ?? []).join(" ")
+        );
+        if (!ok) return false;
+      }
+
+      if (ignoreKey !== "module" && moduleFilter !== "all") {
+        if (moduleFilter === "__none__") {
+          if (c.screen_key) return false;
+        } else if (getCardModuleName(c) !== moduleFilter) {
+          return false;
+        }
+      }
+
+      if (ignoreKey !== "screen" && screenFilter) {
+        if (screenFilter === "__none__") {
+          if (c.screen_key) return false;
+        } else if (c.screen_key !== screenFilter) {
+          return false;
+        }
+      }
+
+      if (ignoreKey !== "progression" && progressionFilter !== "all") {
+        const progId = c.screen_key
+          ? getScreenProgressionStatus(c.screen_key)?.id ?? null
+          : null;
+        if (progressionFilter === "__none__") {
+          if (progId !== null) return false;
+        } else if (progId !== progressionFilter) {
+          return false;
+        }
+      }
+
+      if (ignoreKey !== "dev" && devFilter !== "all") {
+        if (devFilter === "none") {
+          if (c.developer_id !== null) return false;
+        } else if (c.developer_id !== devFilter) {
+          return false;
+        }
+      }
+
+      if (ignoreKey !== "type" && typeFilter !== "all") {
+        if (c.work_item_type !== typeFilter) return false;
+      }
+
+      return true;
+    },
+    [
+      searchQuery,
+      moduleFilter,
+      screenFilter,
+      progressionFilter,
+      devFilter,
+      typeFilter,
+      devMap,
+      getCardModuleName,
+      getScreenProgressionStatus,
+    ]
+  );
+
+  const moduleOptions: SelectOption[] = useMemo(() => {
+    const counts = new Map<string, number>();
+    let noneCount = 0;
+    let total = 0;
+    for (const c of activeBoardCards) {
+      if (!matchesFilters(c, "module")) continue;
+      total++;
+      const mod = getCardModuleName(c);
+      if (!c.screen_key || !mod) {
+        noneCount++;
+      } else {
+        counts.set(mod, (counts.get(mod) ?? 0) + 1);
+      }
+    }
+
+    const moduleNames = new Set<string>();
+    for (const s of allScreens) {
+      if (s.moduleName) moduleNames.add(s.moduleName);
+    }
+    for (const m of counts.keys()) {
+      moduleNames.add(m);
+    }
+
+    const sortedModules = Array.from(moduleNames).sort((a, b) => {
+      const diff = (counts.get(b) ?? 0) - (counts.get(a) ?? 0);
+      if (diff !== 0) return diff;
+      return a.localeCompare(b, "pt-BR");
+    });
+
+    return [
+      { value: "all", label: "Todos os módulos", badge: String(total) },
+      ...sortedModules.map((m) => {
+        const cnt = counts.get(m) ?? 0;
+        return {
+          value: m,
+          label: m,
+          badge: cnt > 0 ? String(cnt) : undefined,
+        };
+      }),
+      {
+        value: "__none__",
+        label: "Sem tela / Geral",
+        badge: String(noneCount),
+      },
+    ];
+  }, [activeBoardCards, allScreens, matchesFilters, getCardModuleName]);
+
+  const screenOptions: SelectOption[] = useMemo(() => {
+    const counts = new Map<string, number>();
+    let noneCount = 0;
+    let total = 0;
+    for (const c of activeBoardCards) {
+      if (!matchesFilters(c, "screen")) continue;
+      total++;
+      if (!c.screen_key) {
+        noneCount++;
+      } else {
+        counts.set(c.screen_key, (counts.get(c.screen_key) ?? 0) + 1);
+      }
+    }
+
+    const scopedScreens =
+      moduleFilter !== "all" && moduleFilter !== "__none__"
+        ? allScreens.filter((s) => s.moduleName === moduleFilter)
+        : allScreens;
+
+    const sortedScreens = [...scopedScreens].sort((a, b) => {
+      const ca = counts.get(a.screenKey) ?? 0;
+      const cb = counts.get(b.screenKey) ?? 0;
+      if (ca > 0 && cb === 0) return -1;
+      if (ca === 0 && cb > 0) return 1;
+      if (cb !== ca) return cb - ca;
+      return a.label.localeCompare(b.label, "pt-BR");
+    });
+
+    const opts: SelectOption[] = [
+      { value: "", label: "Todas as telas", badge: String(total) },
+    ];
+    if (moduleFilter === "all" || moduleFilter === "__none__") {
+      opts.push({
+        value: "__none__",
+        label: "Sem tela vinculada (Geral)",
+        badge: String(noneCount),
+      });
+    }
+    for (const s of sortedScreens) {
+      const cnt = counts.get(s.screenKey) ?? 0;
+      opts.push({
+        value: s.screenKey,
+        label: s.label,
+        description: s.moduleName,
+        badge: cnt > 0 ? String(cnt) : undefined,
+      });
+    }
+    return opts;
+  }, [activeBoardCards, allScreens, moduleFilter, matchesFilters]);
+
+  const progressionFilterOptions: SelectOption[] = useMemo(() => {
+    const counts = new Map<string, number>();
+    let noneCount = 0;
+    let total = 0;
+    for (const c of activeBoardCards) {
+      if (!matchesFilters(c, "progression")) continue;
+      total++;
+      const progId = c.screen_key
+        ? getScreenProgressionStatus(c.screen_key)?.id ?? null
+        : null;
+      if (!progId) {
+        noneCount++;
+      } else {
+        counts.set(progId, (counts.get(progId) ?? 0) + 1);
+      }
+    }
+
+    return [
+      {
+        value: "all",
+        label: "Todos Status de Progressão",
+        badge: String(total),
+      },
+      ...progressionStatuses.map((st) => ({
+        value: st.id,
+        label: st.name,
+        dotColor: st.color,
+        badge: String(counts.get(st.id) ?? 0),
+      })),
+      {
+        value: "__none__",
+        label: "Sem tela vinculada",
+        badge: String(noneCount),
+      },
+    ];
+  }, [
+    activeBoardCards,
+    progressionStatuses,
+    matchesFilters,
+    getScreenProgressionStatus,
+  ]);
+
+  const devOptions: SelectOption[] = useMemo(() => {
+    const counts = new Map<string, number>();
+    let noneCount = 0;
+    let total = 0;
+    for (const c of activeBoardCards) {
+      if (!matchesFilters(c, "dev")) continue;
+      total++;
+      if (!c.developer_id) {
+        noneCount++;
+      } else {
+        counts.set(c.developer_id, (counts.get(c.developer_id) ?? 0) + 1);
+      }
+    }
+
+    const sortedDevs = [...developers].sort((a, b) => {
+      const diff = (counts.get(b.id) ?? 0) - (counts.get(a.id) ?? 0);
+      if (diff !== 0) return diff;
+      return a.name.localeCompare(b.name, "pt-BR");
+    });
+
+    return [
+      { value: "all", label: "Todos os Devs", badge: String(total) },
+      ...sortedDevs.map((d) => ({
+        value: d.id,
+        label: d.name,
+        avatarText: d.name.slice(0, 2).toUpperCase(),
+        avatarColor: d.avatar_color,
+        badge: String(counts.get(d.id) ?? 0),
+      })),
+      { value: "none", label: "Sem Dev", badge: String(noneCount) },
+    ];
+  }, [activeBoardCards, developers, matchesFilters]);
+
+  const typeOptions: SelectOption[] = useMemo(() => {
+    const counts = new Map<string, number>();
+    let total = 0;
+    for (const c of activeBoardCards) {
+      if (!matchesFilters(c, "type")) continue;
+      total++;
+      counts.set(c.work_item_type, (counts.get(c.work_item_type) ?? 0) + 1);
+    }
+
+    return [
+      { value: "all", label: "Todos os Tipos", badge: String(total) },
+      ...(Object.keys(BOARD_TYPE_META) as QaBoardWorkItemType[]).map((k) => ({
+        value: k,
+        label: BOARD_TYPE_META[k].label,
+        dotColor: BOARD_TYPE_META[k].dotClass,
+        badge: String(counts.get(k) ?? 0),
+      })),
+    ];
+  }, [activeBoardCards, matchesFilters]);
+
   const pendingLocalForAzureCount = useMemo(
     () =>
       cards.filter(
@@ -224,7 +499,15 @@ function BoardsWorkspaceInner() {
       await loadBoard(true);
       fetchAzureDevOpsConfig().then(setAzureConfig).catch(() => {});
       notify(
-        `DevOps "${res.boardName}": ${res.cardsImported} novo(s), ${res.cardsUpdated} atualizado(s).`
+        `DevOps "${res.boardName}": ${res.cardsImported} novo(s), ${res.cardsUpdated} atualizado(s)${
+          (res.screensLinked ?? 0) > 0
+            ? `, ${res.screensLinked} tela(s) vinculada(s)`
+            : ""
+        }${
+          res.cardsPushed > 0
+            ? `, ${res.cardsPushed} enviado(s)/atualizado(s) no DevOps`
+            : ""
+        }.`
       );
     } catch (err) {
       notify(
@@ -238,48 +521,10 @@ function BoardsWorkspaceInner() {
     }
   };
 
-  const filteredCards = useMemo(() => {
-    return activeBoardCards.filter((c) => {
-      if (screenFilter && c.screen_key !== screenFilter) return false;
-      if (progressionFilter !== "all") {
-        const progId = c.screen_key
-          ? getScreenProgressionStatus(c.screen_key)?.id ?? null
-          : null;
-        if (progressionFilter === "__none__") {
-          if (progId !== null) return false;
-        } else if (progId !== progressionFilter) {
-          return false;
-        }
-      }
-      if (devFilter === "none" && c.developer_id !== null) return false;
-      if (devFilter !== "all" && devFilter !== "none" && c.developer_id !== devFilter)
-        return false;
-      if (typeFilter !== "all" && c.work_item_type !== typeFilter) return false;
-      if (searchQuery.trim()) {
-        const devName = c.developer_id
-          ? devMap.get(c.developer_id)?.name ?? ""
-          : "";
-        return matchesSearchQuery(
-          searchQuery,
-          c.title,
-          c.description,
-          c.screen_name,
-          `#${c.code}`,
-          devName
-        );
-      }
-      return true;
-    });
-  }, [
-    activeBoardCards,
-    screenFilter,
-    progressionFilter,
-    devFilter,
-    typeFilter,
-    searchQuery,
-    devMap,
-    getScreenProgressionStatus,
-  ]);
+  const filteredCards = useMemo(
+    () => activeBoardCards.filter((c) => matchesFilters(c)),
+    [activeBoardCards, matchesFilters]
+  );
 
   const cardsByColumn = useMemo(() => {
     const map = new Map<string, QaBoardCard[]>();
@@ -305,6 +550,7 @@ function BoardsWorkspaceInner() {
 
   const hasActiveFilters =
     Boolean(searchQuery) ||
+    moduleFilter !== "all" ||
     Boolean(screenFilter) ||
     progressionFilter !== "all" ||
     devFilter !== "all" ||
@@ -312,6 +558,7 @@ function BoardsWorkspaceInner() {
 
   const clearFilters = () => {
     setSearchQuery("");
+    setModuleFilter("all");
     setScreenFilter("");
     setProgressionFilter("all");
     setDevFilter("all");
@@ -421,6 +668,24 @@ function BoardsWorkspaceInner() {
         targetColumnCardIds: nextColIds,
       });
       notify(`#${movingCard.code} → ${toCol.title}`);
+
+      if (
+        movingCard.azure_origin === "qualitymax" &&
+        movingCard.azure_work_item_id != null &&
+        azureConfig?.enabled &&
+        azureConfig?.has_token
+      ) {
+        pushBoardCardToAzureDevOps(movingCard.id)
+          .then(() => loadBoard(true))
+          .catch((pushErr) => {
+            notify(
+              `Card movido aqui, mas não foi possível atualizar no DevOps: ${
+                pushErr instanceof Error ? pushErr.message : "Erro"
+              }`,
+              "error"
+            );
+          });
+      }
     } catch (err) {
       await loadBoard(true);
       notify(
@@ -556,77 +821,192 @@ function BoardsWorkspaceInner() {
       </div>
 
       {/* Barra de Filtros */}
-      <div className="grid grid-cols-1 gap-2.5 rounded-2xl border bg-[var(--gmax-surface)] p-3.5 shadow-xs sm:grid-cols-2 lg:grid-cols-12">
-        <div className="relative flex items-center lg:col-span-3">
-          <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--gmax-text-muted)]" />
-          <input
-            type="text"
-            value={searchQuery}
-            onChange={(e) => setSearchQuery(e.target.value)}
-            placeholder="Buscar bug, #ID, tela ou dev..."
-            className="min-h-[38px] w-full rounded-xl border bg-[var(--gmax-bg)] py-1.5 pr-3 pl-9 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
-          />
+      <div className="space-y-2.5 rounded-2xl border bg-[var(--gmax-surface)] p-3.5 shadow-xs">
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:flex xl:items-center">
+          <div className="relative flex items-center xl:w-[235px] xl:shrink-0">
+            <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--gmax-text-muted)]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar card, #ID, DevOps #, tag, tela ou dev..."
+              className="min-h-[36px] w-full rounded-xl border bg-[var(--gmax-bg)] py-1.5 pr-3 pl-9 text-[13px] text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+            />
+          </div>
+
+          <div className="xl:min-w-[140px] xl:flex-1">
+            <CustomSelect
+              size="sm"
+              value={moduleFilter}
+              onChange={handleModuleFilterChange}
+              options={moduleOptions}
+              placeholder="Todos os módulos"
+              menuMinWidth={220}
+            />
+          </div>
+
+          <div className="xl:min-w-[165px] xl:flex-1">
+            <CustomSelect
+              searchable
+              size="sm"
+              value={screenFilter}
+              onChange={handleScreenFilterChange}
+              options={screenOptions}
+              placeholder="Todas as telas"
+              menuMinWidth={260}
+            />
+          </div>
+
+          <div className="xl:min-w-[175px] xl:flex-1">
+            <CustomSelect
+              size="sm"
+              value={progressionFilter}
+              onChange={setProgressionFilter}
+              options={progressionFilterOptions}
+              placeholder="Status de Progressão"
+              menuMinWidth={240}
+            />
+          </div>
+
+          <div className="xl:min-w-[135px] xl:flex-1">
+            <CustomSelect
+              size="sm"
+              value={devFilter}
+              onChange={setDevFilter}
+              options={devOptions}
+              placeholder="Todos os Devs"
+              menuMinWidth={210}
+            />
+          </div>
+
+          <div className="flex items-center gap-2 xl:min-w-[165px] xl:flex-1">
+            <CustomSelect
+              size="sm"
+              value={typeFilter}
+              onChange={setTypeFilter}
+              options={typeOptions}
+              placeholder="Todos os Tipos"
+              className="min-w-0 flex-1"
+              menuMinWidth={190}
+            />
+            <button
+              type="button"
+              onClick={() => void loadBoard(false)}
+              title="Atualizar board"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+            >
+              <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
+            </button>
+          </div>
         </div>
 
-        <div className="lg:col-span-2">
-          <CustomSelect
-            searchable
-            size="sm"
-            value={screenFilter}
-            onChange={setScreenFilter}
-            options={screenOptions}
-            placeholder="Todas as telas"
-          />
-        </div>
+        {hasActiveFilters && (
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--gmax-border)]/70 pt-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-1.5">
+              <span className="font-semibold text-[var(--gmax-text-muted)]">
+                Exibindo {filteredCards.length} de {activeBoardCards.length}{" "}
+                card(s):
+              </span>
 
-        <div className="lg:col-span-2">
-          <CustomSelect
-            size="sm"
-            value={progressionFilter}
-            onChange={setProgressionFilter}
-            options={progressionFilterOptions}
-            placeholder="Status de Progressão"
-          />
-        </div>
+              {searchQuery.trim() && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--gmax-blue-soft)] px-2.5 py-0.5 font-semibold text-[var(--gmax-blue)] hover:opacity-85"
+                >
+                  <span>Busca: &ldquo;{searchQuery.trim()}&rdquo;</span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
 
-        <div className="lg:col-span-2">
-          <CustomSelect
-            size="sm"
-            value={devFilter}
-            onChange={setDevFilter}
-            options={devOptions}
-            placeholder="Dev"
-          />
-        </div>
+              {moduleFilter !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => handleModuleFilterChange("all")}
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--gmax-blue-soft)] px-2.5 py-0.5 font-semibold text-[var(--gmax-blue)] hover:opacity-85"
+                >
+                  <span>
+                    Módulo:{" "}
+                    {moduleFilter === "__none__"
+                      ? "Sem tela / Geral"
+                      : moduleFilter}
+                  </span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
 
-        <div className="flex items-center gap-2 lg:col-span-3">
-          <CustomSelect
-            size="sm"
-            value={typeFilter}
-            onChange={setTypeFilter}
-            options={typeOptions}
-            placeholder="Tipo"
-            className="flex-1"
-          />
-          {hasActiveFilters && (
+              {screenFilter && (
+                <button
+                  type="button"
+                  onClick={() => handleScreenFilterChange("")}
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--gmax-blue-soft)] px-2.5 py-0.5 font-semibold text-[var(--gmax-blue)] hover:opacity-85"
+                >
+                  <span>
+                    Tela:{" "}
+                    {screenFilter === "__none__"
+                      ? "Sem tela vinculada"
+                      : findScreenByKey(screenFilter)?.label ?? screenFilter}
+                  </span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+
+              {progressionFilter !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setProgressionFilter("all")}
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--gmax-blue-soft)] px-2.5 py-0.5 font-semibold text-[var(--gmax-blue)] hover:opacity-85"
+                >
+                  <span>
+                    Progressão:{" "}
+                    {progressionFilter === "__none__"
+                      ? "Sem tela vinculada"
+                      : progressionStatuses.find(
+                          (s) => s.id === progressionFilter
+                        )?.name ?? progressionFilter}
+                  </span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+
+              {devFilter !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setDevFilter("all")}
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--gmax-blue-soft)] px-2.5 py-0.5 font-semibold text-[var(--gmax-blue)] hover:opacity-85"
+                >
+                  <span>
+                    Dev:{" "}
+                    {devFilter === "none"
+                      ? "Sem Dev"
+                      : devMap.get(devFilter)?.name ?? devFilter}
+                  </span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+
+              {typeFilter !== "all" && (
+                <button
+                  type="button"
+                  onClick={() => setTypeFilter("all")}
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--gmax-blue-soft)] px-2.5 py-0.5 font-semibold text-[var(--gmax-blue)] hover:opacity-85"
+                >
+                  <span>Tipo: {BOARD_TYPE_META[typeFilter as QaBoardWorkItemType]?.label ?? typeFilter}</span>
+                  <X className="h-3 w-3" />
+                </button>
+              )}
+            </div>
+
             <button
               type="button"
               onClick={clearFilters}
-              title="Limpar filtros"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-[var(--gmax-text-muted)] hover:border-rose-300 hover:text-rose-600"
+              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-[11px] font-semibold text-[var(--gmax-text-muted)] hover:border-rose-300 hover:text-rose-600"
             >
-              <X className="h-4 w-4" />
+              <X className="h-3 w-3" />
+              <span>Limpar filtros</span>
             </button>
-          )}
-          <button
-            type="button"
-            onClick={() => void loadBoard(false)}
-            title="Atualizar board"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
-          >
-            <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
-          </button>
-        </div>
+          </div>
+        )}
       </div>
 
       {/* Área Principal: Quadro Kanban de Colunas ou Histórico */}

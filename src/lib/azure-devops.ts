@@ -1,3 +1,5 @@
+import { buildMergedNavigation } from "@/data/erp-navigation";
+import { detectScreenForCard } from "./screen-matcher";
 import { supabase } from "./supabase";
 import { QA_AUTO_BLOCK_END, QA_AUTO_BLOCK_START } from "./board-card-template";
 import type {
@@ -6,6 +8,7 @@ import type {
   QaBoardColumn,
   QaBoardPriority,
   QaBoardWorkItemType,
+  QaCustomNode,
   QaDeveloper,
 } from "./types";
 
@@ -962,6 +965,175 @@ export async function createAzureWorkItemFromCard(params: {
   };
 }
 
+export async function updateAzureWorkItemFromQualityMaxCard(params: {
+  config: QaAzureDevOpsSettingsRow;
+  pat: string;
+  boardMeta: AzureBoardMetadata;
+  card: QaBoardCard;
+  targetColumn?: QaBoardColumn | null;
+}): Promise<{
+  id: number;
+  rev: number;
+  url: string;
+  workItemType: string;
+  state: string;
+  boardColumn: string;
+}> {
+  const { config, pat, boardMeta, card, targetColumn } = params;
+  // REGRA DE SEGURANÇA ABSOLUTA: nunca modifica ou apaga um card originado no Azure DevOps
+  if (card.azure_origin !== "qualitymax" || card.azure_work_item_id == null) {
+    throw new Error(
+      "Apenas cards criados pelo Quality Max podem ser atualizados no Azure DevOps."
+    );
+  }
+
+  const org = encodeURIComponent(config.organization.trim());
+  const project = encodeURIComponent(config.project.trim());
+  const wiType =
+    card.azure_work_item_type ||
+    (card.work_item_type === "bug"
+      ? config.bug_work_item_type || "Bug"
+      : config.default_work_item_type || "User Story");
+
+  const isBug = normalizeMatch(wiType).includes("bug");
+  const descFieldPath = isBug
+    ? "/fields/Microsoft.VSTS.TCM.ReproSteps"
+    : "/fields/System.Description";
+  const htmlBody = markdownToAzureHtml(card.description);
+
+  const buildOps = (includePriority: boolean, descPath: string) => {
+    const ops: { op: "add" | "replace"; path: string; value: unknown }[] = [
+      { op: "replace", path: "/fields/System.Title", value: card.title.trim() },
+      { op: "add", path: descPath, value: htmlBody },
+    ];
+    const cleanTags = Array.from(
+      new Set([...(card.tags ?? []), "QualityMax QA"].filter(Boolean))
+    );
+    if (cleanTags.length > 0) {
+      ops.push({
+        op: "add",
+        path: "/fields/System.Tags",
+        value: cleanTags.join("; "),
+      });
+    }
+    if (includePriority) {
+      ops.push({
+        op: "add",
+        path: "/fields/Microsoft.VSTS.Common.Priority",
+        value: mapLocalPriorityToAzure(card.priority),
+      });
+    }
+    return ops;
+  };
+
+  const patchUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems/${card.azure_work_item_id}?api-version=7.1`;
+
+  let patchedWi: {
+    id: number;
+    rev?: number;
+    _links?: { html?: { href?: string } };
+    fields?: Record<string, unknown>;
+  };
+
+  try {
+    patchedWi = await azureFetch(patchUrl, pat, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json-patch+json" },
+      body: JSON.stringify(buildOps(true, descFieldPath)),
+    });
+  } catch {
+    patchedWi = await azureFetch(patchUrl, pat, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json-patch+json" },
+      body: JSON.stringify(buildOps(false, "/fields/System.Description")),
+    });
+  }
+
+  let finalRev = patchedWi.rev ?? card.azure_rev ?? 1;
+  let finalState = String(
+    patchedWi.fields?.["System.State"] ?? card.azure_state ?? ""
+  );
+  let finalBoardCol = String(
+    patchedWi.fields?.[boardMeta.columnFieldRef] ??
+      patchedWi.fields?.["System.BoardColumn"] ??
+      card.azure_board_column ??
+      ""
+  );
+
+  if (targetColumn) {
+    const azCol =
+      boardMeta.columns.find(
+        (c) =>
+          (targetColumn.azure_column_id && c.id === targetColumn.azure_column_id) ||
+          normalizeMatch(c.name) === normalizeMatch(targetColumn.title)
+      ) ?? null;
+
+    if (azCol) {
+      const targetState =
+        azCol.stateMappings[wiType] ??
+        Object.entries(azCol.stateMappings).find(
+          ([k]) => normalizeMatch(k) === normalizeMatch(wiType)
+        )?.[1];
+
+      const moveOps: { op: "add" | "replace"; path: string; value: unknown }[] =
+        [];
+      if (targetState && normalizeMatch(targetState) !== normalizeMatch(finalState)) {
+        moveOps.push({
+          op: "replace",
+          path: "/fields/System.State",
+          value: targetState,
+        });
+      }
+      if (
+        boardMeta.columnFieldRef &&
+        normalizeMatch(azCol.name) !== normalizeMatch(finalBoardCol)
+      ) {
+        moveOps.push({
+          op: "add",
+          path: `/fields/${boardMeta.columnFieldRef}`,
+          value: azCol.name,
+        });
+      }
+
+      if (moveOps.length > 0) {
+        try {
+          const moved = await azureFetch<{
+            rev?: number;
+            fields?: Record<string, unknown>;
+          }>(patchUrl, pat, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json-patch+json" },
+            body: JSON.stringify(moveOps),
+          });
+          finalRev = moved.rev ?? finalRev;
+          finalState = String(moved.fields?.["System.State"] ?? finalState);
+          finalBoardCol = String(
+            moved.fields?.[boardMeta.columnFieldRef] ??
+              moved.fields?.["System.BoardColumn"] ??
+              azCol.name
+          );
+        } catch {
+          // Mantém atualização de conteúdo caso a regra de workflow bloqueie mudança direta de coluna/estado
+        }
+      }
+    }
+  }
+
+  const htmlUrl =
+    card.azure_work_item_url ||
+    patchedWi._links?.html?.href ||
+    `https://dev.azure.com/${org}/${project}/_workitems/edit/${card.azure_work_item_id}`;
+
+  return {
+    id: card.azure_work_item_id,
+    rev: finalRev,
+    url: htmlUrl,
+    workItemType: wiType,
+    state: finalState,
+    boardColumn: finalBoardCol,
+  };
+}
+
 export async function syncAzureDevOpsBoard(options?: {
   pushLocalPending?: boolean;
 }): Promise<{
@@ -972,6 +1144,7 @@ export async function syncAzureDevOpsBoard(options?: {
   cardsUpdated: number;
   cardsPushed: number;
   attachmentsImported: number;
+  screensLinked: number;
 }> {
   const config = await loadAzureSettingsRow();
   const { pat } = resolveEffectivePat(config);
@@ -986,26 +1159,32 @@ export async function syncAzureDevOpsBoard(options?: {
   try {
     const boardMeta = await fetchAzureBoardMetadata(config, pat);
 
-    const [colsRes, cardsRes, devsRes, attsRes] = await Promise.all([
-      supabase
-        .from("qa_board_columns")
-        .select("*")
-        .order("position", { ascending: true }),
-      supabase.from("qa_board_cards").select("*"),
-      supabase.from("qa_developers").select("*"),
-      supabase
-        .from("qa_board_card_attachments")
-        .select("id, card_id, storage_path"),
-    ]);
+    const [colsRes, cardsRes, devsRes, attsRes, customNodesRes] =
+      await Promise.all([
+        supabase
+          .from("qa_board_columns")
+          .select("*")
+          .order("position", { ascending: true }),
+        supabase.from("qa_board_cards").select("*"),
+        supabase.from("qa_developers").select("*"),
+        supabase
+          .from("qa_board_card_attachments")
+          .select("id, card_id, storage_path"),
+        supabase.from("qa_custom_nodes").select("*"),
+      ]);
 
     if (colsRes.error) throw colsRes.error;
     if (cardsRes.error) throw cardsRes.error;
     if (devsRes.error) throw devsRes.error;
     if (attsRes.error) throw attsRes.error;
+    if (customNodesRes.error) throw customNodesRes.error;
 
     const existingCols = (colsRes.data ?? []) as QaBoardColumn[];
     const existingCards = (cardsRes.data ?? []) as QaBoardCard[];
     const developers = (devsRes.data ?? []) as QaDeveloper[];
+    const { allScreens } = buildMergedNavigation(
+      (customNodesRes.data ?? []) as QaCustomNode[]
+    );
     const existingAttKeys = new Set<string>(
       (attsRes.data ?? []).map(
         (r: { card_id: string; storage_path: string }) =>
@@ -1093,6 +1272,7 @@ export async function syncAzureDevOpsBoard(options?: {
     const allCols = (freshColsData ?? []) as QaBoardColumn[];
 
     const workItems = await fetchAzureBoardWorkItems(config, pat, boardMeta);
+    const colById = new Map(allCols.map((c) => [c.id, c]));
     const cardByAzureId = new Map<number, QaBoardCard>();
     for (const c of existingCards) {
       if (c.azure_work_item_id != null) {
@@ -1102,6 +1282,9 @@ export async function syncAzureDevOpsBoard(options?: {
 
     let cardsImported = 0;
     let cardsUpdated = 0;
+    let cardsPushed = 0;
+    let screensLinked = 0;
+    const handledQualityMaxIds = new Set<string>();
     const attachmentsToInsert: {
       card_id: string;
       file_name: string;
@@ -1143,6 +1326,12 @@ export async function syncAzureDevOpsBoard(options?: {
       const existing = cardByAzureId.get(wi.id);
 
       if (!existing) {
+        const detectedScreen = detectScreenForCard(
+          { title: wi.title, description: wi.description, tags: wi.tags },
+          allScreens
+        );
+        if (detectedScreen) screensLinked++;
+
         const { data: insertedCard, error: insCardErr } = await supabase
           .from("qa_board_cards")
           .insert({
@@ -1152,9 +1341,9 @@ export async function syncAzureDevOpsBoard(options?: {
             description: wi.description,
             work_item_type: mapAzureTypeToLocal(wi.workItemType),
             priority: wi.priority,
-            screen_key: null,
-            screen_name: "",
-            module_name: "",
+            screen_key: detectedScreen?.screenKey ?? null,
+            screen_name: detectedScreen?.label ?? "",
+            module_name: detectedScreen?.moduleName ?? "",
             developer_id: devId,
             occurred_at: wi.changedDate || wi.createdDate || now,
             due_date: null,
@@ -1187,6 +1376,13 @@ export async function syncAzureDevOpsBoard(options?: {
       } else if (existing.azure_origin === "azure") {
         queueMissingAttachments(existing.id, wi.attachments);
 
+        const detectedScreen = !existing.screen_key
+          ? detectScreenForCard(
+              { title: wi.title, description: wi.description, tags: wi.tags },
+              allScreens
+            )
+          : null;
+
         const revChanged = existing.azure_rev !== wi.rev;
         const colChanged =
           existing.column_id !== targetCol.id && Boolean(wi.boardColumn);
@@ -1196,6 +1392,7 @@ export async function syncAzureDevOpsBoard(options?: {
           existing.description !== wi.description;
 
         if (revChanged || colChanged || descMissingMedia) {
+          if (detectedScreen) screensLinked++;
           const { error: updCardErr } = await supabase
             .from("qa_board_cards")
             .update({
@@ -1206,6 +1403,15 @@ export async function syncAzureDevOpsBoard(options?: {
                 : wi.description,
               work_item_type: mapAzureTypeToLocal(wi.workItemType),
               priority: wi.priority,
+              screen_key: detectedScreen
+                ? detectedScreen.screenKey
+                : existing.screen_key,
+              screen_name: detectedScreen
+                ? detectedScreen.label
+                : existing.screen_name,
+              module_name: detectedScreen
+                ? detectedScreen.moduleName
+                : existing.module_name,
               developer_id: devId ?? existing.developer_id,
               tags: Array.from(new Set([...wi.tags, "Azure DevOps"])),
               azure_work_item_url: wi.url,
@@ -1219,20 +1425,122 @@ export async function syncAzureDevOpsBoard(options?: {
             .eq("id", existing.id);
           if (updCardErr) throw updCardErr;
           cardsUpdated++;
+        } else if (detectedScreen) {
+          screensLinked++;
+          const { error: screenUpdErr } = await supabase
+            .from("qa_board_cards")
+            .update({
+              screen_key: detectedScreen.screenKey,
+              screen_name: detectedScreen.label,
+              module_name: detectedScreen.moduleName,
+            })
+            .eq("id", existing.id);
+          if (screenUpdErr) throw screenUpdErr;
         }
       } else {
-        // Card originado no Quality Max: atualiza apenas metadados de leitura do DevOps sem sobrescrever texto local
+        // Card originado no Quality Max: preenche tela se ausente e sincroniza edições locais de volta ao DevOps
+        handledQualityMaxIds.add(existing.id);
         queueMissingAttachments(existing.id, wi.attachments);
-        await supabase
-          .from("qa_board_cards")
-          .update({
-            azure_state: wi.state,
-            azure_board_column: wi.boardColumn,
-            azure_rev: wi.rev,
-            azure_synced_at: now,
-          })
-          .eq("id", existing.id);
+
+        const detectedScreen = !existing.screen_key
+          ? detectScreenForCard(
+              {
+                title: existing.title,
+                description: existing.description,
+                tags: existing.tags,
+              },
+              allScreens
+            )
+          : null;
+        if (detectedScreen) screensLinked++;
+
+        const hasLocalEdits =
+          existing.azure_origin === "qualitymax" &&
+          (!existing.azure_synced_at ||
+            new Date(existing.updated_at).getTime() >
+              new Date(existing.azure_synced_at).getTime() + 1500);
+
+        if (hasLocalEdits) {
+          const pushed = await updateAzureWorkItemFromQualityMaxCard({
+            config,
+            pat,
+            boardMeta,
+            card: existing,
+            targetColumn: colById.get(existing.column_id) ?? null,
+          });
+
+          await supabase
+            .from("qa_board_cards")
+            .update({
+              ...(detectedScreen
+                ? {
+                    screen_key: detectedScreen.screenKey,
+                    screen_name: detectedScreen.label,
+                    module_name: detectedScreen.moduleName,
+                  }
+                : {}),
+              azure_state: pushed.state,
+              azure_board_column: pushed.boardColumn,
+              azure_rev: pushed.rev,
+              azure_synced_at: now,
+              updated_at: now,
+            })
+            .eq("id", existing.id);
+          cardsPushed++;
+        } else {
+          await supabase
+            .from("qa_board_cards")
+            .update({
+              ...(detectedScreen
+                ? {
+                    screen_key: detectedScreen.screenKey,
+                    screen_name: detectedScreen.label,
+                    module_name: detectedScreen.moduleName,
+                  }
+                : {}),
+              azure_state: wi.state,
+              azure_board_column: wi.boardColumn,
+              azure_rev: wi.rev,
+              azure_synced_at: now,
+            })
+            .eq("id", existing.id);
+        }
       }
+    }
+
+    // Garante envio de edições locais pendentes de cards qualitymax mesmo que tenham saído da query WIQL
+    for (const c of existingCards) {
+      if (
+        c.azure_origin !== "qualitymax" ||
+        c.azure_work_item_id == null ||
+        handledQualityMaxIds.has(c.id)
+      ) {
+        continue;
+      }
+      const hasLocalEdits =
+        !c.azure_synced_at ||
+        new Date(c.updated_at).getTime() >
+          new Date(c.azure_synced_at).getTime() + 1500;
+      if (!hasLocalEdits) continue;
+
+      const pushed = await updateAzureWorkItemFromQualityMaxCard({
+        config,
+        pat,
+        boardMeta,
+        card: c,
+        targetColumn: colById.get(c.column_id) ?? null,
+      });
+      await supabase
+        .from("qa_board_cards")
+        .update({
+          azure_state: pushed.state,
+          azure_board_column: pushed.boardColumn,
+          azure_rev: pushed.rev,
+          azure_synced_at: now,
+          updated_at: now,
+        })
+        .eq("id", c.id);
+      cardsPushed++;
     }
 
     let attachmentsImported = 0;
@@ -1245,9 +1553,7 @@ export async function syncAzureDevOpsBoard(options?: {
       attachmentsImported += batch.length;
     }
 
-    let cardsPushed = 0;
     if (options?.pushLocalPending) {
-      const colById = new Map(allCols.map((c) => [c.id, c]));
       const pendingLocal = existingCards.filter(
         (c) => c.azure_work_item_id == null && c.azure_origin !== "azure"
       );
@@ -1305,6 +1611,7 @@ export async function syncAzureDevOpsBoard(options?: {
       cardsUpdated,
       cardsPushed,
       attachmentsImported,
+      screensLinked,
     };
   } catch (err) {
     const msg =

@@ -71,6 +71,7 @@ import {
 } from "@/lib/board-card-template";
 import { upsertScreenProgression } from "@/lib/qa-api";
 import { hasInlineDataImageHtml } from "@/lib/clipboard-html";
+import { detectScreenForCard } from "@/lib/screen-matcher";
 import {
   BOARD_TYPE_META,
   type QaAzureDevOpsSettingsPublic,
@@ -590,6 +591,12 @@ function BoardCardDrawerContent({
     return map;
   }, [developers]);
 
+  const suggestedScreen = useMemo(
+    () =>
+      !screenKey ? detectScreenForCard({ title, description }, allScreens) : null,
+    [screenKey, title, description, allScreens]
+  );
+
   const saveCardCore = async () => {
     if (uploadingInline) {
       notify("Aguarde o envio do print terminar antes de salvar.", "info");
@@ -704,6 +711,25 @@ function BoardCardDrawerContent({
         } catch (pushErr) {
           notify(
             `Card salvo aqui, mas houve erro ao lançar no DevOps: ${
+              pushErr instanceof Error ? pushErr.message : "Erro"
+            }`,
+            "error"
+          );
+        }
+      } else if (
+        card &&
+        card.azure_origin === "qualitymax" &&
+        card.azure_work_item_id != null &&
+        azureCanPush
+      ) {
+        try {
+          await pushBoardCardToAzureDevOps(savedCard.id);
+          notify(
+            `Card #${card.code} salvo e atualizado no Azure DevOps (#${card.azure_work_item_id})!`
+          );
+        } catch (pushErr) {
+          notify(
+            `Card #${card.code} salvo localmente, mas houve erro ao atualizar no DevOps: ${
               pushErr instanceof Error ? pushErr.message : "Erro"
             }`,
             "error"
@@ -1574,6 +1600,21 @@ function BoardCardDrawerContent({
                   options={screenOptions}
                   placeholder="Vincular tela..."
                 />
+                {!screenKey && suggestedScreen && (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      handleScreenKeyChange(suggestedScreen.screenKey)
+                    }
+                    className="mt-1.5 inline-flex max-w-full items-center gap-1.5 rounded-lg border border-[var(--gmax-blue)]/30 bg-[var(--gmax-blue-soft)] px-2.5 py-1 text-left text-[11px] font-semibold text-[var(--gmax-blue)] transition-colors hover:bg-[var(--gmax-blue)] hover:text-white"
+                  >
+                    <Sparkles className="h-3 w-3 shrink-0" />
+                    <span className="truncate">
+                      Tela identificada: {suggestedScreen.label} (
+                      {suggestedScreen.moduleName}) — Vincular
+                    </span>
+                  </button>
+                )}
               </div>
 
               <div>
@@ -1785,6 +1826,17 @@ function BoardCardDrawerContent({
                 <span>Lançar automaticamente no Azure DevOps</span>
               </button>
             )}
+            {card?.azure_origin === "qualitymax" &&
+              card?.azure_work_item_id != null &&
+              azureCanPush && (
+                <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                  <UploadCloud className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    Sincroniza alterações automaticamente no DevOps #
+                    {card.azure_work_item_id}
+                  </span>
+                </span>
+              )}
           </div>
 
           <div className="flex items-center gap-3">

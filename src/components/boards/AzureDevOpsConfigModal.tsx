@@ -184,7 +184,13 @@ export function AzureDevOpsConfigModal({
       fetchAzureDevOpsConfig().then(onConfigUpdated).catch(() => {});
       notify(
         `Sincronizado "${result.boardName}": ${result.cardsImported} importado(s), ${result.cardsUpdated} atualizado(s)${
-          result.cardsPushed > 0 ? `, ${result.cardsPushed} enviado(s) ao DevOps` : ""
+          (result.screensLinked ?? 0) > 0
+            ? `, ${result.screensLinked} tela(s) vinculada(s)`
+            : ""
+        }${
+          result.cardsPushed > 0
+            ? `, ${result.cardsPushed} enviado(s)/atualizado(s) no DevOps`
+            : ""
         }.`
       );
     } catch (err) {

@@ -1091,6 +1091,8 @@ export async function syncAzureDevOpsBoardClient(opts?: {
   cardsImported: number;
   cardsUpdated: number;
   cardsPushed: number;
+  attachmentsImported?: number;
+  screensLinked?: number;
 }> {
   const res = await fetch("/api/azure-devops/sync", {
     method: "POST",
@@ -1111,6 +1113,7 @@ export async function pushBoardCardToAzureDevOps(
 ): Promise<{
   ok: boolean;
   skipped?: boolean;
+  updated?: boolean;
   reason?: string;
   azure_work_item_id?: number;
   azure_work_item_url?: string;
