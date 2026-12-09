@@ -5,24 +5,40 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Calendar,
+  Check,
   CheckCircle2,
   ChevronDown,
   ClipboardCheck,
   ClipboardList,
   Clock,
+  Columns3,
+  ExternalLink,
   GitCommitHorizontal,
+  Hash,
   History,
   ImagePlus,
+  Kanban,
+  Layers,
+  Plus,
   Save,
   SlidersHorizontal,
   SquareKanban,
   Star,
+  UploadCloud,
+  User,
   UserPlus,
   X,
 } from "lucide-react";
 import { ErpIcon } from "@/components/ui/ErpIcon";
 import { AnimatedCollapse } from "@/components/ui/AnimatedCollapse";
+import { CustomDateTimePicker } from "@/components/ui/CustomDateTimePicker";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
+import { BoardCardDrawer } from "@/components/boards/BoardCardDrawer";
+import {
+  QaEnvironmentPanel,
+  QaEnvironmentSummaryCard,
+} from "@/components/boards/QaEnvironmentPanel";
 import {
   RichDescriptionEditor,
   type RichDescriptionHandle,
@@ -33,9 +49,18 @@ import { RetentionConfigModal } from "@/components/qa/RetentionConfigModal";
 import { useQa } from "@/context/QaContext";
 import {
   extractDescriptionImages,
+  fetchAzureDevOpsConfig,
+  fetchScreenBoardContext,
+  pushBoardCardToAzureDevOps,
+  resolveTargetColumnForStatus,
   stripDescriptionImages,
   syncScreenReviewToBoardCard,
 } from "@/lib/board-api";
+import {
+  checklistRunToCardSnapshot,
+  checklistTemplateToCardSnapshot,
+  syncQaAutoBlockIntoDescription,
+} from "@/lib/board-card-template";
 import { hasInlineDataImageHtml } from "@/lib/clipboard-html";
 import {
   fetchScreenReviewHistory,
@@ -48,12 +73,18 @@ import {
   isScreenReviewExpired,
 } from "@/lib/retention";
 import {
+  BOARD_TYPE_META,
   QA_STATUS_META,
+  type QaAzureDevOpsSettingsPublic,
+  type QaBoardCard,
+  type QaBoardColumn,
+  type QaBoardWorkItemType,
+  type QaCardChecklistSnapshot,
   type QaChecklistRun,
   type QaScreenReviewHistory,
   type QaScreenStatus,
 } from "@/lib/types";
-import { cn, formatDateTimeBr } from "@/lib/utils";
+import { cn, formatDateTimeBr, formatShortDateBr } from "@/lib/utils";
 
 const screenHistoryCache = new Map<
   string,
@@ -79,6 +110,21 @@ function getRunAnswerProgress(run: QaChecklistRun): {
   return { done, total };
 }
 
+function toLocalDateTimeInput(iso?: string | null): string {
+  const date = iso ? new Date(iso) : new Date();
+  const offsetMs = date.getTimezoneOffset() * 60000;
+  return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
+}
+
+function suggestTypeForStatus(
+  st: QaScreenStatus,
+  changed: boolean
+): QaBoardWorkItemType {
+  if (st === "reprovada") return "bug";
+  if (st === "com_alteracao" || changed) return "alteracao";
+  return "tarefa";
+}
+
 function ScreenWorkspaceInner() {
   const searchParams = useSearchParams();
   const screenKey = searchParams.get("key") || "/inicio";
@@ -87,6 +133,7 @@ function ScreenWorkspaceInner() {
     developers,
     reviewsByKey,
     runs,
+    checklists,
     progressionStatuses,
     defaultProgressionStatus,
     getScreenProgressionStatus,
@@ -131,6 +178,55 @@ function ScreenWorkspaceInner() {
   const [activeRunId, setActiveRunId] = useState<string | null>(null);
   const [history, setHistory] = useState<QaScreenReviewHistory[]>([]);
   const [historyOpen, setHistoryOpen] = useState(true);
+
+  // Estado integrado com o Board Kanban & Azure DevOps
+  const [boardColumns, setBoardColumns] = useState<QaBoardColumn[]>([]);
+  const [screenCards, setScreenCards] = useState<QaBoardCard[]>([]);
+  const [linkedReviewCard, setLinkedReviewCard] = useState<QaBoardCard | null>(
+    null
+  );
+  const [azureConfig, setAzureConfig] =
+    useState<QaAzureDevOpsSettingsPublic | null>(null);
+  const [cardTitle, setCardTitle] = useState("");
+  const [columnId, setColumnId] = useState("");
+  const [columnManuallyPicked, setColumnManuallyPicked] = useState(false);
+  const [workItemType, setWorkItemType] =
+    useState<QaBoardWorkItemType>("tarefa");
+  const [typeManuallyPicked, setTypeManuallyPicked] = useState(false);
+  const [occurredAt, setOccurredAt] = useState(() => toLocalDateTimeInput());
+  const [tagsText, setTagsText] = useState("");
+
+  // Campos de Ambiente de Teste & Checklists (auto-inscrição no topo das observações)
+  const [screenTypes, setScreenTypes] = useState<string[]>([]);
+  const [customScreenType, setCustomScreenType] = useState("");
+  const [browsers, setBrowsers] = useState<string[]>([]);
+  const [customBrowser, setCustomBrowser] = useState("");
+  const [testedSystem, setTestedSystem] = useState("");
+  const [linkedRunIds, setLinkedRunIds] = useState<string[]>([]);
+  const [cardChecklists, setCardChecklists] = useState<
+    QaCardChecklistSnapshot[]
+  >([]);
+  const [qaPanelOpen, setQaPanelOpen] = useState(true);
+
+  const [pushToAzureOnCreate, setPushToAzureOnCreate] = useState(true);
+  const [pushingToAzure, setPushingToAzure] = useState(false);
+  const [cardDrawerOpen, setCardDrawerOpen] = useState(false);
+  const [drawerEditingCardId, setDrawerEditingCardId] = useState<string | null>(
+    null
+  );
+  const drawerEditingCard = useMemo(
+    () =>
+      drawerEditingCardId
+        ? screenCards.find((c) => c.id === drawerEditingCardId) ?? null
+        : null,
+    [screenCards, drawerEditingCardId]
+  );
+  const [screenCardsOpen, setScreenCardsOpen] = useState(true);
+  const hydratedCardMarkerRef = useRef<string>("");
+
+  const azureCanPush = Boolean(
+    azureConfig?.enabled && azureConfig?.has_token
+  );
 
   const visibleModalRuns = useMemo(
     () =>
@@ -212,6 +308,56 @@ function ScreenWorkspaceInner() {
     [existingReview, retentionSettings]
   );
 
+  const loadScreenBoard = React.useCallback(async () => {
+    try {
+      const ctx = await fetchScreenBoardContext(screenKey, existingReview?.id);
+      setBoardColumns(ctx.columns);
+      setScreenCards(ctx.cards);
+      setLinkedReviewCard(ctx.linkedReviewCard);
+    } catch {
+      // mantém estado atual em falha transitória
+    }
+  }, [screenKey, existingReview?.id]);
+
+  useEffect(() => {
+    void loadScreenBoard();
+  }, [loadScreenBoard]);
+
+  useEffect(() => {
+    fetchAzureDevOpsConfig().then(setAzureConfig).catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (azureConfig) {
+      setPushToAzureOnCreate(
+        Boolean(
+          azureConfig.enabled &&
+            azureConfig.auto_push_new_cards &&
+            azureConfig.has_token
+        )
+      );
+    }
+  }, [azureConfig]);
+
+  useEffect(() => {
+    hydratedCardMarkerRef.current = "";
+    setLinkedReviewCard(null);
+    setCardTitle("");
+    setColumnId("");
+    setColumnManuallyPicked(false);
+    setWorkItemType("tarefa");
+    setTypeManuallyPicked(false);
+    setOccurredAt(toLocalDateTimeInput());
+    setTagsText("");
+    setScreenTypes([]);
+    setCustomScreenType("");
+    setBrowsers([]);
+    setCustomBrowser("");
+    setTestedSystem("");
+    setLinkedRunIds([]);
+    setCardChecklists([]);
+  }, [screenKey]);
+
   useEffect(() => {
     if (existingReview && !reviewExpired) {
       setStatus(existingReview.status);
@@ -244,6 +390,214 @@ function ScreenWorkspaceInner() {
       setHistory([]);
     }
   }, [existingReview, screenKey, reviewExpired]);
+
+  useEffect(() => {
+    if (
+      existingReview &&
+      !reviewExpired &&
+      linkedReviewCard &&
+      linkedReviewCard.screen_review_id === existingReview.id
+    ) {
+      const marker = `${linkedReviewCard.id}:${linkedReviewCard.updated_at}`;
+      if (hydratedCardMarkerRef.current === marker) return;
+      hydratedCardMarkerRef.current = marker;
+
+      setCardTitle(linkedReviewCard.title);
+      setColumnId(linkedReviewCard.column_id);
+      setColumnManuallyPicked(true);
+      setWorkItemType(linkedReviewCard.work_item_type);
+      setTypeManuallyPicked(true);
+      setOccurredAt(toLocalDateTimeInput(linkedReviewCard.occurred_at));
+      setTagsText((linkedReviewCard.tags ?? []).join(", "));
+      setScreenTypes(linkedReviewCard.screen_types ?? []);
+      setBrowsers(linkedReviewCard.browsers ?? []);
+      setTestedSystem(linkedReviewCard.tested_system ?? "");
+      setLinkedRunIds(linkedReviewCard.linked_checklist_run_ids ?? []);
+      setCardChecklists(linkedReviewCard.card_checklists ?? []);
+      if (linkedReviewCard.description) {
+        setNotes((prev) => prev || linkedReviewCard.description);
+      }
+    } else if (!columnManuallyPicked && boardColumns.length > 0 && !columnId) {
+      setColumnId(resolveTargetColumnForStatus(boardColumns, status).id);
+      setWorkItemType(suggestTypeForStatus(status, hasChanges));
+    }
+  }, [
+    existingReview,
+    reviewExpired,
+    linkedReviewCard,
+    boardColumns,
+    columnId,
+    columnManuallyPicked,
+    status,
+    hasChanges,
+  ]);
+
+  const boardColumnOptions: SelectOption[] = useMemo(
+    () =>
+      boardColumns.map((c) => ({
+        value: c.id,
+        label: c.title,
+        avatarText: c.title.slice(0, 1).toUpperCase(),
+        avatarColor: c.color,
+      })),
+    [boardColumns]
+  );
+
+  const boardColumnMap = useMemo(() => {
+    const map = new Map<string, QaBoardColumn>();
+    for (const c of boardColumns) map.set(c.id, c);
+    return map;
+  }, [boardColumns]);
+
+  const workItemTypeOptions: SelectOption[] = useMemo(
+    () =>
+      (Object.keys(BOARD_TYPE_META) as QaBoardWorkItemType[]).map((k) => ({
+        value: k,
+        label: BOARD_TYPE_META[k].label,
+        dotColor: BOARD_TYPE_META[k].dotClass,
+      })),
+    []
+  );
+
+  const checklistTemplateOptions: SelectOption[] = useMemo(
+    () => [
+      { value: "", label: "Adicionar checklist no card..." },
+      ...checklists.map((c) => ({
+        value: c.id,
+        label: c.title,
+        description: `${c.items?.length ?? 0} pergunta(s) • ${c.category}`,
+      })),
+    ],
+    [checklists]
+  );
+
+  const applyQaFieldsToNotes = (
+    nextScreenTypes: string[],
+    nextBrowsers: string[],
+    nextTestedSystem: string,
+    nextChecklists: QaCardChecklistSnapshot[]
+  ) => {
+    setNotes((prev) =>
+      syncQaAutoBlockIntoDescription(prev, {
+        screenTypes: nextScreenTypes,
+        browsers: nextBrowsers,
+        testedSystem: nextTestedSystem,
+        checklists: nextChecklists,
+      })
+    );
+  };
+
+  const handleToggleScreenType = (label: string) => {
+    const next = screenTypes.includes(label)
+      ? screenTypes.filter((t) => t !== label)
+      : [...screenTypes, label];
+    setScreenTypes(next);
+    applyQaFieldsToNotes(next, browsers, testedSystem, cardChecklists);
+  };
+
+  const handleAddCustomScreenType = () => {
+    const trimmed = customScreenType.trim();
+    if (!trimmed) return;
+    const next = screenTypes.includes(trimmed)
+      ? screenTypes
+      : [...screenTypes, trimmed];
+    setScreenTypes(next);
+    setCustomScreenType("");
+    applyQaFieldsToNotes(next, browsers, testedSystem, cardChecklists);
+  };
+
+  const handleToggleBrowser = (label: string) => {
+    const next = browsers.includes(label)
+      ? browsers.filter((b) => b !== label)
+      : [...browsers, label];
+    setBrowsers(next);
+    applyQaFieldsToNotes(screenTypes, next, testedSystem, cardChecklists);
+  };
+
+  const handleAddCustomBrowser = () => {
+    const trimmed = customBrowser.trim();
+    if (!trimmed) return;
+    const next = browsers.includes(trimmed)
+      ? browsers
+      : [...browsers, trimmed];
+    setBrowsers(next);
+    setCustomBrowser("");
+    applyQaFieldsToNotes(screenTypes, next, testedSystem, cardChecklists);
+  };
+
+  const handleTestedSystemChange = (nextSystem: string) => {
+    setTestedSystem(nextSystem);
+    applyQaFieldsToNotes(screenTypes, browsers, nextSystem, cardChecklists);
+  };
+
+  const handleToggleRunLink = (runId: string) => {
+    const run = runs.find((r) => r.id === runId);
+    if (!run) return;
+    const exists = linkedRunIds.includes(runId);
+    const nextRunIds = exists
+      ? linkedRunIds.filter((id) => id !== runId)
+      : [...linkedRunIds, runId];
+
+    let nextChecklists: QaCardChecklistSnapshot[];
+    if (exists) {
+      nextChecklists = cardChecklists.filter((c) => c.run_id !== runId);
+    } else {
+      const snap = checklistRunToCardSnapshot(run);
+      const alreadyIdx = cardChecklists.findIndex((c) => c.run_id === runId);
+      nextChecklists =
+        alreadyIdx >= 0
+          ? cardChecklists.map((c, idx) => (idx === alreadyIdx ? snap : c))
+          : [snap, ...cardChecklists];
+    }
+
+    setLinkedRunIds(nextRunIds);
+    setCardChecklists(nextChecklists);
+    applyQaFieldsToNotes(screenTypes, browsers, testedSystem, nextChecklists);
+  };
+
+  const handleAddChecklistTemplate = (checklistId: string) => {
+    if (!checklistId) return;
+    const tpl = checklists.find((c) => c.id === checklistId);
+    if (!tpl) return;
+    const snap = checklistTemplateToCardSnapshot(tpl);
+    const nextChecklists = [snap, ...cardChecklists];
+    setCardChecklists(nextChecklists);
+    applyQaFieldsToNotes(screenTypes, browsers, testedSystem, nextChecklists);
+  };
+
+  const handleRemoveCardChecklist = (snapshotId: string) => {
+    const removed = cardChecklists.find((c) => c.id === snapshotId);
+    const nextChecklists = cardChecklists.filter((c) => c.id !== snapshotId);
+    const nextRunIds = removed?.run_id
+      ? linkedRunIds.filter((id) => id !== removed.run_id)
+      : linkedRunIds;
+    setCardChecklists(nextChecklists);
+    setLinkedRunIds(nextRunIds);
+    applyQaFieldsToNotes(screenTypes, browsers, testedSystem, nextChecklists);
+  };
+
+  const handleToggleCardChecklistOption = (
+    snapshotId: string,
+    itemId: string,
+    optIdx: number
+  ) => {
+    const nextChecklists = cardChecklists.map((ck) => {
+      if (ck.id !== snapshotId) return ck;
+      return {
+        ...ck,
+        items: ck.items.map((it) => {
+          if (it.id !== itemId) return it;
+          const prev = it.checked_options ?? [];
+          const next = prev.includes(optIdx)
+            ? prev.filter((i) => i !== optIdx)
+            : [...prev, optIdx].sort((a, b) => a - b);
+          return { ...it, checked_options: next };
+        }),
+      };
+    });
+    setCardChecklists(nextChecklists);
+    applyQaFieldsToNotes(screenTypes, browsers, testedSystem, nextChecklists);
+  };
 
   const statusSelectOptions: SelectOption[] = useMemo(
     () => [
@@ -346,14 +700,71 @@ function ScreenWorkspaceInner() {
       });
 
       const devName = developerId ? devMap.get(developerId) : undefined;
+      const parsedTags = tagsText
+        .split(",")
+        .map((t) => t.trim())
+        .filter(Boolean);
+      const isoOccurred = occurredAt
+        ? new Date(occurredAt).toISOString()
+        : undefined;
+
+      const isCreatingCard = reviewExpired || !linkedReviewCard;
+      let syncedCard: QaBoardCard | null = null;
       let boardSyncError: string | null = null;
+      let azureSyncMsg: string | null = null;
+      let azureSyncError: string | null = null;
+
       try {
-        await syncScreenReviewToBoardCard({
+        syncedCard = await syncScreenReviewToBoardCard({
           review: saved,
           previousStatus,
           developerName: devName,
           createNewCard: reviewExpired,
+          customTitle: cardTitle,
+          columnId: columnId || undefined,
+          workItemType,
+          occurredAt: isoOccurred,
+          tags: parsedTags.length > 0 ? parsedTags : undefined,
+          screenTypes,
+          browsers,
+          testedSystem,
+          linkedChecklistRunIds: linkedRunIds,
+          cardChecklists,
+          skipAutoAzurePush: true,
         });
+
+        if (syncedCard && azureCanPush) {
+          if (
+            isCreatingCard &&
+            pushToAzureOnCreate &&
+            syncedCard.azure_work_item_id == null
+          ) {
+            try {
+              const pushRes = await pushBoardCardToAzureDevOps(syncedCard.id);
+              if (pushRes.azure_work_item_id) {
+                azureSyncMsg = `Verificação salva e card #${syncedCard.code} lançado no Azure DevOps (#${pushRes.azure_work_item_id})!`;
+              }
+            } catch (pushErr) {
+              azureSyncError =
+                pushErr instanceof Error
+                  ? pushErr.message
+                  : "Erro ao lançar no Azure DevOps.";
+            }
+          } else if (
+            syncedCard.azure_origin === "qualitymax" &&
+            syncedCard.azure_work_item_id != null
+          ) {
+            try {
+              await pushBoardCardToAzureDevOps(syncedCard.id);
+              azureSyncMsg = `Verificação salva e card #${syncedCard.code} atualizado no Azure DevOps (#${syncedCard.azure_work_item_id})!`;
+            } catch (pushErr) {
+              azureSyncError =
+                pushErr instanceof Error
+                  ? pushErr.message
+                  : "Erro ao atualizar no Azure DevOps.";
+            }
+          }
+        }
       } catch (syncErr) {
         boardSyncError =
           syncErr instanceof Error
@@ -362,17 +773,28 @@ function ScreenWorkspaceInner() {
       }
 
       patchScreenReview(saved);
-      const hist = await fetchScreenReviewHistory(saved.id);
+      const [hist] = await Promise.all([
+        fetchScreenReviewHistory(saved.id),
+        loadScreenBoard(),
+      ]);
       screenHistoryCache.set(saved.id, {
         updatedAt: saved.updated_at,
         items: hist,
       });
       setHistory(hist);
+
       if (boardSyncError) {
         notify(
           `Verificação salva, mas não foi possível sincronizar no Board: ${boardSyncError}`,
           "error"
         );
+      } else if (azureSyncError) {
+        notify(
+          `Salvo no Board local, mas houve erro no Azure DevOps: ${azureSyncError}`,
+          "error"
+        );
+      } else if (azureSyncMsg) {
+        notify(azureSyncMsg);
       } else {
         notify(
           `Verificação de "${screenMeta.label}" salva e sincronizada no Board!`
@@ -388,6 +810,29 @@ function ScreenWorkspaceInner() {
     }
   };
 
+  const handlePushLinkedCardToAzure = async () => {
+    if (!linkedReviewCard || linkedReviewCard.azure_work_item_id != null) return;
+    setPushingToAzure(true);
+    try {
+      const res = await pushBoardCardToAzureDevOps(linkedReviewCard.id, true);
+      await loadScreenBoard();
+      if (res.azure_work_item_id) {
+        notify(
+          `Card #${linkedReviewCard.code} lançado no Azure DevOps (#${res.azure_work_item_id})!`
+        );
+      }
+    } catch (err) {
+      notify(
+        err instanceof Error
+          ? err.message
+          : "Erro ao lançar card no Azure DevOps.",
+        "error"
+      );
+    } finally {
+      setPushingToAzure(false);
+    }
+  };
+
   const isPinned = pinnedKeys.includes(screenKey);
   const devMap = useMemo(() => {
     const map = new Map<string, string>();
@@ -396,7 +841,7 @@ function ScreenWorkspaceInner() {
   }, [developers]);
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6">
+    <div className="mx-auto max-w-7xl space-y-6">
       {/* Cabeçalho da Tela */}
       <motion.div
         initial={{ opacity: 0, y: 8 }}
@@ -552,7 +997,7 @@ function ScreenWorkspaceInner() {
         </div>
       </motion.div>
 
-      {/* Verificação QA & Dev Responsável */}
+      {/* Verificação QA & Card do Board Integrado */}
       <form
         onSubmit={handleSaveReview}
         className="rounded-2xl border bg-[var(--gmax-surface)] p-6 shadow-xs"
@@ -563,18 +1008,42 @@ function ScreenWorkspaceInner() {
               <CheckCircle2 className="h-5 w-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold text-[var(--gmax-text)]">
-                Status de Verificação & Alterações
-              </h2>
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-base font-bold text-[var(--gmax-text)]">
+                  Status de Verificação &amp; Card no Board
+                </h2>
+                {!reviewExpired && linkedReviewCard && (
+                  <span className="rounded-full bg-[var(--gmax-blue-soft)] px-2 py-0.5 font-mono text-[11px] font-bold text-[var(--gmax-blue)]">
+                    #{linkedReviewCard.code}
+                  </span>
+                )}
+                {!reviewExpired &&
+                  linkedReviewCard?.azure_work_item_id != null && (
+                    <a
+                      href={linkedReviewCard.azure_work_item_url || "#"}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 rounded-full border border-sky-200 bg-sky-50 px-2 py-0.5 text-[11px] font-bold text-sky-700 hover:bg-sky-100 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300"
+                    >
+                      <span>
+                        DevOps #{linkedReviewCard.azure_work_item_id}
+                      </span>
+                      {linkedReviewCard.azure_state && (
+                        <span>• {linkedReviewCard.azure_state}</span>
+                      )}
+                      <ExternalLink className="h-3 w-3" />
+                    </a>
+                  )}
+              </div>
               <p className="text-xs text-[var(--gmax-text-muted)]">
-                Registre se esta tela passou nos testes, se teve alterações e quem foi o Dev responsável.
+                Mesma experiência completa do Board: preencha ambiente, checklists, prints, colunas e lance direto no Azure DevOps.
               </p>
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2.5">
+          <div className="flex flex-wrap items-center gap-2">
             {existingReview?.verified_at && !reviewExpired && (
-              <span className="hidden text-xs text-[var(--gmax-text-muted)] sm:inline">
+              <span className="hidden text-xs text-[var(--gmax-text-muted)] xl:inline">
                 Última verificação: {formatDateTimeBr(existingReview.verified_at)}
               </span>
             )}
@@ -586,6 +1055,18 @@ function ScreenWorkspaceInner() {
             >
               <Clock className="h-3.5 w-3.5" />
               <span>Prazo: {describeScreenRetention(retentionSettings)}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setDrawerEditingCardId(null);
+                setCardDrawerOpen(true);
+              }}
+              className="inline-flex items-center gap-1.5 rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-xs font-semibold text-[var(--gmax-text)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+              title="Abrir modal para criar um novo bug ou card avulso vinculado a esta tela"
+            >
+              <Plus className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+              <span>Novo Card Avulso</span>
             </button>
             <Link
               href="/desenvolvedores"
@@ -629,143 +1110,345 @@ function ScreenWorkspaceInner() {
           </div>
         )}
 
-        <div className="grid grid-cols-1 gap-4 md:grid-cols-3">
-          <div>
-            <label className="mb-1.5 block text-[13px] font-semibold text-[var(--gmax-text)]">
-              Status do Card
-            </label>
-            <CustomSelect
-              value={status}
-              onChange={(val) => {
-                const next = val as QaScreenStatus;
-                setStatus(next);
-                if (next === "com_alteracao") setHasChanges(true);
-              }}
-              options={statusSelectOptions}
-              placeholder="Selecionar status..."
-            />
-          </div>
-
-          <div>
-            <label className="mb-1.5 block text-[13px] font-semibold text-[var(--gmax-text)]">
-              Dev Responsável
-            </label>
-            <CustomSelect
-              value={developerId}
-              onChange={setDeveloperId}
-              options={devSelectOptions}
-              placeholder="Selecionar desenvolvedor..."
-            />
-          </div>
-
-          <div className="flex flex-col justify-end">
-            <button
-              type="button"
-              onClick={() => {
-                setHasChanges((prev) => {
-                  const next = !prev;
-                  if (next) {
-                    setStatus("com_alteracao");
-                  } else {
-                    setStatus((curr) =>
-                      curr === "com_alteracao" ? "pendente" : curr
-                    );
-                  }
-                  return next;
-                });
-              }}
-              className={cn(
-                "flex min-h-[42px] items-center justify-between rounded-xl border px-4 py-2 text-sm font-semibold transition-colors",
-                hasChanges
-                  ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100/80 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-950"
-                  : "bg-[var(--gmax-bg)] text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)]/60 hover:bg-[var(--gmax-surface-muted)]/60 hover:text-[var(--gmax-text)]"
-              )}
-            >
-              <span className="flex items-center gap-2">
-                <GitCommitHorizontal className="h-4.5 w-4.5" />
-                <span>Teve alterações?</span>
-              </span>
-
-              <span className="flex items-center gap-2">
-                <span className="text-xs font-bold">
-                  {hasChanges ? "SIM" : "NÃO"}
+        {/* Corpo em 2 colunas igual ao Modal do Board */}
+        <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
+          {/* COLUNA ESQUERDA: Título + Ambiente de Teste & Checklists + Descrição com prints */}
+          <div className="flex flex-col gap-5 lg:col-span-8">
+            <div>
+              <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                <label className="text-[13px] font-bold text-[var(--gmax-text)]">
+                  Título do Bug / Alteração no Board
+                </label>
+                <span className="text-[11px] text-[var(--gmax-text-muted)]">
+                  Opcional — se em branco, gera automaticamente pela tela + observação
                 </span>
-                <span
-                  className={cn(
-                    "relative inline-flex h-6 w-11 items-center rounded-full p-0.5 transition-colors",
-                    hasChanges ? "bg-amber-500" : "bg-[var(--gmax-border)]"
-                  )}
-                >
-                  <motion.span
-                    layout
-                    transition={{ type: "spring", stiffness: 500, damping: 32 }}
-                    className={cn(
-                      "h-5 w-5 rounded-full bg-white shadow-xs",
-                      hasChanges ? "ml-auto" : "mr-auto"
-                    )}
-                  />
-                </span>
-              </span>
-            </button>
-          </div>
-        </div>
-
-        <div className="mt-5">
-          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-            <label className="text-[13px] font-semibold text-[var(--gmax-text)]">
-              Observações / Detalhes da Verificação ou Alteração
-            </label>
-            <div className="flex items-center gap-2">
-              <span className="hidden rounded-lg bg-[var(--gmax-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--gmax-text-muted)] sm:inline-flex">
-                Pressione <kbd className="mx-1 font-mono font-bold">Ctrl+V</kbd>{" "}
-                para colar prints
-              </span>
+              </div>
               <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/*"
-                multiple
-                className="hidden"
-                onChange={(e) => {
-                  const picked = Array.from(e.target.files ?? []).filter((f) =>
-                    f.type.startsWith("image/")
-                  );
-                  if (picked.length > 0) {
-                    descEditorRef.current?.insertPastedFiles(picked);
-                  }
-                  e.target.value = "";
-                }}
+                type="text"
+                value={cardTitle}
+                onChange={(e) => setCardTitle(e.target.value)}
+                placeholder={`Ex: ${screenMeta.label} — Botão salvar não valida...`}
+                className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-bg)] px-4 py-2 text-sm font-medium text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
               />
-              <button
-                type="button"
-                onClick={() => fileInputRef.current?.click()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--gmax-blue)]/30 bg-[var(--gmax-blue-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--gmax-blue)] transition-colors hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue)] hover:text-white"
-              >
-                <ImagePlus className="h-3.5 w-3.5" />
-                <span>Anexar print</span>
-              </button>
+            </div>
+
+            <QaEnvironmentPanel
+              open={qaPanelOpen}
+              onToggleOpen={() => setQaPanelOpen((v) => !v)}
+              screenTypes={screenTypes}
+              onToggleScreenType={handleToggleScreenType}
+              customScreenType={customScreenType}
+              onCustomScreenTypeChange={setCustomScreenType}
+              onAddCustomScreenType={handleAddCustomScreenType}
+              browsers={browsers}
+              onToggleBrowser={handleToggleBrowser}
+              customBrowser={customBrowser}
+              onCustomBrowserChange={setCustomBrowser}
+              onAddCustomBrowser={handleAddCustomBrowser}
+              testedSystem={testedSystem}
+              onTestedSystemChange={handleTestedSystemChange}
+              cardChecklists={cardChecklists}
+              checklistTemplateOptions={checklistTemplateOptions}
+              onAddChecklistTemplate={handleAddChecklistTemplate}
+              onRemoveCardChecklist={handleRemoveCardChecklist}
+              onToggleCardChecklistOption={handleToggleCardChecklistOption}
+              availableRunsForCard={screenRuns}
+              linkedRunIds={linkedRunIds}
+              onToggleRunLink={handleToggleRunLink}
+            />
+
+            <div className="flex min-h-0 flex-1 flex-col">
+              <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                <label className="text-[13px] font-bold text-[var(--gmax-text)]">
+                  Observações / Passos para Reproduzir (cole prints com Ctrl+V)
+                </label>
+                <div className="flex items-center gap-2">
+                  <span className="hidden rounded-lg bg-[var(--gmax-bg)] px-2.5 py-1 text-[11px] font-medium text-[var(--gmax-text-muted)] sm:inline-flex">
+                    Pressione <kbd className="mx-1 font-mono font-bold">Ctrl+V</kbd>{" "}
+                    para colar prints
+                  </span>
+                  <input
+                    ref={fileInputRef}
+                    type="file"
+                    accept="image/*"
+                    multiple
+                    className="hidden"
+                    onChange={(e) => {
+                      const picked = Array.from(e.target.files ?? []).filter(
+                        (f) => f.type.startsWith("image/")
+                      );
+                      if (picked.length > 0) {
+                        descEditorRef.current?.insertPastedFiles(picked);
+                      }
+                      e.target.value = "";
+                    }}
+                  />
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--gmax-blue)]/30 bg-[var(--gmax-blue-soft)] px-3 py-1.5 text-xs font-semibold text-[var(--gmax-blue)] transition-colors hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue)] hover:text-white"
+                  >
+                    <ImagePlus className="h-3.5 w-3.5" />
+                    <span>Anexar print</span>
+                  </button>
+                </div>
+              </div>
+
+              <RichDescriptionEditor
+                ref={descEditorRef}
+                value={notes}
+                onChange={setNotes}
+                onOpenLightbox={setLightboxUrl}
+                onUploadingChange={setUploadingInline}
+                placeholder="Descreva o que foi testado, bugs encontrados ou cole prints direto aqui com Ctrl+V ou arrastando..."
+                className="min-h-[280px] flex-1 sm:min-h-[340px]"
+              />
             </div>
           </div>
 
-          <RichDescriptionEditor
-            ref={descEditorRef}
-            value={notes}
-            onChange={setNotes}
-            onOpenLightbox={setLightboxUrl}
-            onUploadingChange={setUploadingInline}
-            placeholder="Descreva o que foi testado, bugs encontrados ou cole prints direto aqui com Ctrl+V ou arrastando..."
-            className="min-h-[300px] sm:min-h-[380px] lg:min-h-[440px] max-h-[68vh] resize-y"
-          />
+          {/* COLUNA DIREITA: Propriedades do Card + Resumo do Ambiente QA */}
+          <div className="flex flex-col gap-4 rounded-2xl border border-[var(--gmax-border)] bg-[var(--gmax-bg)]/45 p-4 sm:p-5 lg:col-span-4">
+            <div className="flex items-center gap-2 border-b border-[var(--gmax-border)]/70 pb-3">
+              <SlidersHorizontal className="h-4 w-4 text-[var(--gmax-blue)]" />
+              <span className="text-xs font-extrabold tracking-wide text-[var(--gmax-text)] uppercase">
+                Propriedades do Card
+              </span>
+            </div>
+
+            <div>
+              <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
+                <Columns3 className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                <span>Coluna no Board (Etapa)</span>
+              </label>
+              <CustomSelect
+                value={columnId}
+                onChange={(val) => {
+                  setColumnId(val);
+                  setColumnManuallyPicked(true);
+                }}
+                options={boardColumnOptions}
+                placeholder="Selecionar coluna..."
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
+                <CheckCircle2 className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                <span>Status do Card</span>
+              </label>
+              <CustomSelect
+                value={status}
+                onChange={(val) => {
+                  const next = val as QaScreenStatus;
+                  setStatus(next);
+                  const nextChanged =
+                    next === "com_alteracao" ? true : hasChanges;
+                  if (next === "com_alteracao") setHasChanges(true);
+                  if (!typeManuallyPicked) {
+                    setWorkItemType(suggestTypeForStatus(next, nextChanged));
+                  }
+                  if (!columnManuallyPicked && boardColumns.length > 0) {
+                    setColumnId(
+                      resolveTargetColumnForStatus(boardColumns, next).id
+                    );
+                  }
+                }}
+                options={statusSelectOptions}
+                placeholder="Selecionar status..."
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
+                <Layers className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                <span>Tipo</span>
+              </label>
+              <CustomSelect
+                value={workItemType}
+                onChange={(val) => {
+                  setWorkItemType(val as QaBoardWorkItemType);
+                  setTypeManuallyPicked(true);
+                }}
+                options={workItemTypeOptions}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
+                <User className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                <span>Quem fez a alteração / Dev Responsável</span>
+              </label>
+              <CustomSelect
+                value={developerId}
+                onChange={setDeveloperId}
+                options={devSelectOptions}
+                placeholder="Selecionar desenvolvedor..."
+              />
+            </div>
+
+            <div>
+              <button
+                type="button"
+                onClick={() => {
+                  setHasChanges((prev) => {
+                    const next = !prev;
+                    const nextStatus = next
+                      ? "com_alteracao"
+                      : status === "com_alteracao"
+                      ? "pendente"
+                      : status;
+                    setStatus(nextStatus);
+                    if (!typeManuallyPicked) {
+                      setWorkItemType(suggestTypeForStatus(nextStatus, next));
+                    }
+                    if (!columnManuallyPicked && boardColumns.length > 0) {
+                      setColumnId(
+                        resolveTargetColumnForStatus(boardColumns, nextStatus)
+                          .id
+                      );
+                    }
+                    return next;
+                  });
+                }}
+                className={cn(
+                  "flex min-h-[42px] w-full items-center justify-between rounded-xl border px-3.5 py-2 text-sm font-semibold transition-colors",
+                  hasChanges
+                    ? "border-amber-300 bg-amber-50 text-amber-800 hover:bg-amber-100/80 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300 dark:hover:bg-amber-950"
+                    : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)]/60 hover:text-[var(--gmax-text)]"
+                )}
+              >
+                <span className="flex items-center gap-2">
+                  <GitCommitHorizontal className="h-4 w-4" />
+                  <span>Teve alterações?</span>
+                </span>
+
+                <span className="flex items-center gap-2">
+                  <span className="text-xs font-bold">
+                    {hasChanges ? "SIM" : "NÃO"}
+                  </span>
+                  <span
+                    className={cn(
+                      "relative inline-flex h-6 w-11 items-center rounded-full p-0.5 transition-colors",
+                      hasChanges ? "bg-amber-500" : "bg-[var(--gmax-border)]"
+                    )}
+                  >
+                    <motion.span
+                      layout
+                      transition={{ type: "spring", stiffness: 500, damping: 32 }}
+                      className={cn(
+                        "h-5 w-5 rounded-full bg-white shadow-xs",
+                        hasChanges ? "ml-auto" : "mr-auto"
+                      )}
+                    />
+                  </span>
+                </span>
+              </button>
+            </div>
+
+            <div>
+              <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
+                <Calendar className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                <span>Data &amp; Hora do Registro / Alteração</span>
+              </label>
+              <CustomDateTimePicker
+                value={occurredAt}
+                onChange={setOccurredAt}
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
+                <Hash className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                <span>Tags (separadas por vírgula)</span>
+              </label>
+              <input
+                type="text"
+                value={tagsText}
+                onChange={(e) => setTagsText(e.target.value)}
+                placeholder="Ex: regressão, validação"
+                className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-surface)] px-3.5 py-2 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+              />
+            </div>
+
+            <QaEnvironmentSummaryCard
+              screenTypes={screenTypes}
+              browsers={browsers}
+              testedSystem={testedSystem}
+              checklistsCount={cardChecklists.length}
+              className="mt-auto"
+            />
+          </div>
         </div>
 
-        <div className="mt-5 flex flex-wrap items-center justify-between gap-3">
-          <div className="text-xs text-[var(--gmax-text-muted)]">
-            As alterações salvas atualizam o relatório e o Board de QA &amp; Bugs automaticamente.
+        {/* Rodapé do Formulário com Controle Azure DevOps */}
+        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
+          <div className="flex flex-wrap items-center gap-2.5">
+            {(!linkedReviewCard || reviewExpired) && azureCanPush && (
+              <button
+                type="button"
+                onClick={() => setPushToAzureOnCreate((v) => !v)}
+                className={cn(
+                  "inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-bold transition-colors",
+                  pushToAzureOnCreate
+                    ? "border-emerald-500/40 bg-emerald-500/12 text-emerald-700 dark:text-emerald-300"
+                    : "bg-[var(--gmax-bg)] text-[var(--gmax-text-muted)]"
+                )}
+              >
+                <span
+                  className={cn(
+                    "flex h-4 w-4 items-center justify-center rounded border",
+                    pushToAzureOnCreate
+                      ? "border-emerald-500 bg-emerald-500 text-white"
+                      : "border-[var(--gmax-border)]"
+                  )}
+                >
+                  {pushToAzureOnCreate && <Check className="h-3 w-3" />}
+                </span>
+                <span>Lançar automaticamente no Azure DevOps</span>
+              </button>
+            )}
+
+            {!reviewExpired &&
+              linkedReviewCard?.azure_origin === "qualitymax" &&
+              linkedReviewCard?.azure_work_item_id != null &&
+              azureCanPush && (
+                <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                  <UploadCloud className="h-3.5 w-3.5 shrink-0" />
+                  <span>
+                    Sincroniza alterações automaticamente no DevOps #
+                    {linkedReviewCard.azure_work_item_id}
+                  </span>
+                </span>
+              )}
+
+            {!reviewExpired &&
+              linkedReviewCard &&
+              linkedReviewCard.azure_work_item_id == null &&
+              azureCanPush && (
+                <button
+                  type="button"
+                  disabled={pushingToAzure || savingReview}
+                  onClick={() => void handlePushLinkedCardToAzure()}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-2 text-xs font-bold text-emerald-700 hover:bg-emerald-600 hover:text-white disabled:opacity-60 dark:text-emerald-300"
+                >
+                  <UploadCloud className="h-3.5 w-3.5" />
+                  <span>
+                    {pushingToAzure ? "Enviando..." : "Lançar no DevOps"}
+                  </span>
+                </button>
+              )}
+
+            {!azureCanPush && (
+              <span className="text-xs text-[var(--gmax-text-muted)]">
+                As alterações salvas sincronizam automaticamente no Board de QA &amp; Bugs.
+              </span>
+            )}
           </div>
+
           <motion.button
             whileTap={{ scale: 0.97 }}
             type="submit"
-            disabled={savingReview || uploadingInline}
+            disabled={savingReview || uploadingInline || pushingToAzure}
             className="inline-flex items-center gap-2 rounded-xl bg-[var(--gmax-blue)] px-5 py-2.5 text-sm font-semibold text-white shadow-sm transition-colors hover:bg-[var(--gmax-blue-hover)] disabled:opacity-60"
           >
             <Save className="h-4.5 w-4.5" />
@@ -774,11 +1457,134 @@ function ScreenWorkspaceInner() {
                 ? "Enviando imagem..."
                 : savingReview
                 ? "Salvando..."
-                : "Salvar Verificação"}
+                : "Salvar Verificação & Card"}
             </span>
           </motion.button>
         </div>
       </form>
+
+      {/* Cards no Board desta Tela (incluindo Azure DevOps) */}
+      <section className="rounded-2xl border bg-[var(--gmax-surface)] p-6 shadow-xs">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setScreenCardsOpen((v) => !v)}
+            className="group flex items-center gap-2.5 text-left"
+          >
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
+              <Kanban className="h-4 w-4" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-[var(--gmax-text)] transition-colors group-hover:text-[var(--gmax-blue)]">
+                Cards no Board desta Tela ({screenCards.length})
+              </h3>
+              <p className="text-xs text-[var(--gmax-text-muted)]">
+                Clique em qualquer card para visualizar anexos/imagens, editar no formato completo do Board ou adicionar novos cards.
+              </p>
+            </div>
+            <ChevronDown
+              className={cn(
+                "ml-1 h-4.5 w-4.5 text-[var(--gmax-text-muted)] transition-transform",
+                screenCardsOpen && "rotate-180"
+              )}
+            />
+          </button>
+
+          <button
+            type="button"
+            onClick={() => {
+              setDrawerEditingCardId(null);
+              setCardDrawerOpen(true);
+            }}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--gmax-blue)] px-3.5 py-2 text-xs font-semibold text-white shadow-xs hover:bg-[var(--gmax-blue-hover)]"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Novo Card no Board</span>
+          </button>
+        </div>
+
+        <AnimatedCollapse open={screenCardsOpen}>
+          <div className="mt-4">
+            {screenCards.length === 0 ? (
+              <div className="rounded-xl border border-dashed bg-[var(--gmax-bg)]/50 px-4 py-6 text-center text-xs text-[var(--gmax-text-muted)]">
+                Nenhum card no Board vinculado a esta tela ainda. Salve a verificação acima ou clique em &ldquo;Novo Card no Board&rdquo;.
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-3">
+                {screenCards.map((sc) => {
+                  const col = boardColumnMap.get(sc.column_id);
+                  const typeMeta = BOARD_TYPE_META[sc.work_item_type];
+                  const devName = sc.developer_id
+                    ? devMap.get(sc.developer_id)
+                    : null;
+                  return (
+                    <div
+                      key={sc.id}
+                      role="button"
+                      tabIndex={0}
+                      onClick={() => {
+                        setDrawerEditingCardId(sc.id);
+                        setCardDrawerOpen(true);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter" || e.key === " ") {
+                          e.preventDefault();
+                          setDrawerEditingCardId(sc.id);
+                          setCardDrawerOpen(true);
+                        }
+                      }}
+                      className="group flex cursor-pointer flex-col justify-between gap-2.5 rounded-xl border bg-[var(--gmax-bg)]/50 p-3.5 transition-all hover:-translate-y-0.5 hover:border-[var(--gmax-blue)]/65 hover:bg-[var(--gmax-surface)] hover:shadow-sm"
+                    >
+                      <div className="space-y-2">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span
+                              className={cn(
+                                "rounded-md border px-2 py-0.5 text-[10px] font-bold",
+                                typeMeta.badgeClass
+                              )}
+                            >
+                              {typeMeta.label}
+                            </span>
+                            <span className="font-mono text-[11px] font-semibold text-[var(--gmax-text-muted)]">
+                              #{sc.code}
+                            </span>
+                            {sc.azure_work_item_id != null && (
+                              <span className="rounded-md border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
+                                DevOps #{sc.azure_work_item_id}
+                              </span>
+                            )}
+                          </div>
+                          {col && (
+                            <span className="inline-flex items-center gap-1.5 rounded-full border bg-[var(--gmax-surface)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--gmax-text)]">
+                              <span
+                                className="h-2 w-2 rounded-full"
+                                style={{ backgroundColor: col.color }}
+                              />
+                              <span className="max-w-[110px] truncate">
+                                {col.title}
+                              </span>
+                            </span>
+                          )}
+                        </div>
+
+                        <div className="line-clamp-2 text-xs font-semibold text-[var(--gmax-text)] group-hover:text-[var(--gmax-blue)]">
+                          {sc.title}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between border-t border-[var(--gmax-border)]/60 pt-2 text-[11px] text-[var(--gmax-text-muted)]">
+                        <span>{devName || "Sem Dev"}</span>
+                        <span>{formatShortDateBr(sc.occurred_at || sc.created_at)}</span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        </AnimatedCollapse>
+      </section>
 
       {/* Histórico de Verificações recolhível */}
       {history.length > 0 && (
@@ -1018,6 +1824,23 @@ function ScreenWorkspaceInner() {
         open={retentionModalOpen}
         onClose={() => setRetentionModalOpen(false)}
       />
+
+      <BoardCardDrawer
+        open={cardDrawerOpen}
+        card={drawerEditingCard}
+        columns={boardColumns}
+        defaultColumnId={columnId || boardColumns[0]?.id || ""}
+        defaultScreenKey={screenKey}
+        azureConfig={azureConfig}
+        onClose={() => {
+          setCardDrawerOpen(false);
+          setDrawerEditingCardId(null);
+        }}
+        onSaved={async () => {
+          hydratedCardMarkerRef.current = "";
+          await loadScreenBoard();
+        }}
+      />
     </div>
   );
 }
@@ -1026,7 +1849,7 @@ export default function ScreenWorkspacePage() {
   return (
     <Suspense
       fallback={
-        <div className="mx-auto max-w-6xl rounded-2xl border bg-[var(--gmax-surface)] p-10 text-center text-sm text-[var(--gmax-text-muted)]">
+        <div className="mx-auto max-w-7xl rounded-2xl border bg-[var(--gmax-surface)] p-10 text-center text-sm text-[var(--gmax-text-muted)]">
           Carregando tela de QA...
         </div>
       }

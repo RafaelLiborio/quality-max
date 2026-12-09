@@ -1,5 +1,7 @@
 import { QA_ATTACHMENTS_BUCKET, supabase } from "./supabase";
 import {
+  QA_AUTO_BLOCK_END,
+  QA_AUTO_BLOCK_START,
   checklistRunToCardSnapshot,
   syncQaAutoBlockIntoDescription,
 } from "./board-card-template";
@@ -769,7 +771,7 @@ function normalizeBoardMatch(value: string): string {
     .toLowerCase();
 }
 
-function resolveTargetColumnForStatus(
+export function resolveTargetColumnForStatus(
   columns: QaBoardColumn[],
   status: QaScreenStatus
 ): QaBoardColumn {
@@ -807,14 +809,135 @@ function resolveTargetColumnForStatus(
   );
 }
 
+export async function fetchScreenBoardContext(
+  screenKey: string,
+  reviewId?: string | null
+): Promise<{
+  columns: QaBoardColumn[];
+  cards: QaBoardCard[];
+  linkedReviewCard: QaBoardCard | null;
+}> {
+  const colsPromise = supabase
+    .from("qa_board_columns")
+    .select("*")
+    .order("position", { ascending: true });
+
+  const cardsQuery = supabase
+    .from("qa_board_cards")
+    .select("*")
+    .order("occurred_at", { ascending: false })
+    .order("created_at", { ascending: false });
+
+  const safeScreenKey = screenKey.replace(/"/g, '\\"');
+  const safeReviewId = reviewId ? reviewId.replace(/"/g, '\\"') : "";
+  const cardsPromise = safeReviewId
+    ? cardsQuery.or(
+        `screen_key.eq."${safeScreenKey}",screen_review_id.eq."${safeReviewId}"`
+      )
+    : cardsQuery.eq("screen_key", screenKey);
+
+  const [colsRes, cardsRes] = await Promise.all([colsPromise, cardsPromise]);
+  if (colsRes.error) throw colsRes.error;
+  if (cardsRes.error) throw cardsRes.error;
+
+  const columns = (colsRes.data ?? []) as QaBoardColumn[];
+  const rawCards = (cardsRes.data ?? []) as QaBoardCard[];
+  if (rawCards.length === 0) {
+    return { columns, cards: [], linkedReviewCard: null };
+  }
+
+  const cardIds = rawCards.map((c) => c.id);
+  const [attsRes, histRes] = await Promise.all([
+    supabase
+      .from("qa_board_card_attachments")
+      .select("*")
+      .in("card_id", cardIds)
+      .order("created_at", { ascending: true }),
+    supabase
+      .from("qa_board_card_history")
+      .select("*")
+      .in("card_id", cardIds)
+      .order("created_at", { ascending: false }),
+  ]);
+
+  if (attsRes.error) throw attsRes.error;
+  if (histRes.error) throw histRes.error;
+
+  const attsByCard = new Map<string, QaBoardCardAttachment[]>();
+  for (const att of (attsRes.data ?? []) as QaBoardCardAttachment[]) {
+    const arr = attsByCard.get(att.card_id) ?? [];
+    arr.push(att);
+    attsByCard.set(att.card_id, arr);
+  }
+
+  const histByCard = new Map<string, QaBoardCardHistory[]>();
+  for (const h of (histRes.data ?? []) as QaBoardCardHistory[]) {
+    const arr = histByCard.get(h.card_id) ?? [];
+    arr.push(h);
+    histByCard.set(h.card_id, arr);
+  }
+
+  const cards = rawCards.map((c) => ({
+    ...c,
+    attachments: attsByCard.get(c.id) ?? [],
+    history: histByCard.get(c.id) ?? [],
+  }));
+
+  const linkedReviewCard = reviewId
+    ? cards.find((c) => c.screen_review_id === reviewId) ?? null
+    : null;
+
+  return { columns, cards, linkedReviewCard };
+}
+
+function stripQaAutoBlockForSummary(notes: string): string {
+  const startIdx = notes.indexOf(QA_AUTO_BLOCK_START);
+  const endIdx = notes.indexOf(QA_AUTO_BLOCK_END);
+  if (startIdx !== -1 && endIdx !== -1 && endIdx >= startIdx) {
+    return `${notes.slice(0, startIdx)}\n${notes.slice(
+      endIdx + QA_AUTO_BLOCK_END.length
+    )}`.trim();
+  }
+  return notes
+    .replaceAll(QA_AUTO_BLOCK_START, "")
+    .replaceAll(QA_AUTO_BLOCK_END, "")
+    .trim();
+}
+
 export async function syncScreenReviewToBoardCard(params: {
   review: QaScreenReview;
   previousStatus?: QaScreenStatus | null;
   developerName?: string;
   createNewCard?: boolean;
+  customTitle?: string;
+  columnId?: string;
+  workItemType?: QaBoardWorkItemType;
+  occurredAt?: string;
+  tags?: string[];
+  screenTypes?: string[];
+  browsers?: string[];
+  testedSystem?: string;
+  linkedChecklistRunIds?: string[];
+  cardChecklists?: QaCardChecklistSnapshot[];
+  skipAutoAzurePush?: boolean;
 }): Promise<QaBoardCard | null> {
-  const { review, previousStatus, developerName, createNewCard = false } =
-    params;
+  const {
+    review,
+    previousStatus,
+    developerName,
+    createNewCard = false,
+    customTitle,
+    columnId,
+    workItemType: workItemTypeOverride,
+    occurredAt: occurredAtOverride,
+    tags: tagsOverride,
+    screenTypes,
+    browsers,
+    testedSystem,
+    linkedChecklistRunIds,
+    cardChecklists,
+    skipAutoAzurePush = false,
+  } = params;
 
   const [colsRes, existingRes] = await Promise.all([
     supabase
@@ -835,19 +958,26 @@ export async function syncScreenReviewToBoardCard(params: {
   if (columns.length === 0) return null;
 
   const targetCol = resolveTargetColumnForStatus(columns, review.status);
+  const chosenCol =
+    (columnId ? columns.find((c) => c.id === columnId) : undefined) ??
+    targetCol;
 
   const workItemType: QaBoardWorkItemType =
-    review.status === "reprovada"
+    workItemTypeOverride ??
+    (review.status === "reprovada"
       ? "bug"
       : review.status === "com_alteracao" || review.has_changes
       ? "alteracao"
-      : "tarefa";
+      : "tarefa");
 
   const priority: QaBoardPriority =
     review.status === "reprovada" ? "alta" : "media";
 
-  const plainFirstLineRaw =
+  const plainWithoutAuto = stripQaAutoBlockForSummary(
     stripDescriptionImages(review.notes || "")
+  );
+  const plainFirstLineRaw =
+    plainWithoutAuto
       .split(/\r?\n/)
       .map((line) => line.trim())
       .find((line) => line.length > 0)
@@ -859,13 +989,16 @@ export async function syncScreenReviewToBoardCard(params: {
       ? `${plainFirstLineRaw.slice(0, 87).trimEnd()}...`
       : plainFirstLineRaw;
 
-  const title = `${review.screen_name} — ${
-    plainFirstLine || QA_STATUS_META[review.status].label
-  }`;
+  const title =
+    customTitle?.trim() ||
+    `${review.screen_name} — ${
+      plainFirstLine || QA_STATUS_META[review.status].label
+    }`;
 
   const baseTags = Array.from(
     new Set(
       [
+        ...(tagsOverride ?? []),
         "Verificação QA",
         review.module_name,
         ...(review.has_changes ? ["Com alteração"] : []),
@@ -874,7 +1007,10 @@ export async function syncScreenReviewToBoardCard(params: {
   );
 
   const occurredAt =
-    review.verified_at || review.updated_at || new Date().toISOString();
+    occurredAtOverride ||
+    review.verified_at ||
+    review.updated_at ||
+    new Date().toISOString();
 
   const existingCard = (existingRes.data as QaBoardCard | null) ?? null;
 
@@ -888,17 +1024,28 @@ export async function syncScreenReviewToBoardCard(params: {
   } else if (existingCard) {
     const statusChanged =
       previousStatus != null && previousStatus !== review.status;
-    const nextColId = statusChanged ? targetCol.id : existingCard.column_id;
+    const nextColId =
+      columnId && columns.some((c) => c.id === columnId)
+        ? columnId
+        : statusChanged
+        ? targetCol.id
+        : existingCard.column_id;
 
     const oldColTitle =
       columns.find((c) => c.id === existingCard.column_id)?.title ?? "";
     const nextColTitle =
       columns.find((c) => c.id === nextColId)?.title ?? targetCol.title;
 
-    const preservedTags = (existingCard.tags ?? []).filter(
-      (t) => review.has_changes || t !== "Com alteração"
-    );
-    const mergedTags = Array.from(new Set([...preservedTags, ...baseTags]));
+    const mergedTags = tagsOverride
+      ? Array.from(new Set(tagsOverride.map((t) => t.trim()).filter(Boolean)))
+      : Array.from(
+          new Set([
+            ...(existingCard.tags ?? []).filter(
+              (t) => review.has_changes || t !== "Com alteração"
+            ),
+            ...baseTags,
+          ])
+        );
 
     const updated = await updateBoardCard(existingCard, {
       column_id: nextColId,
@@ -916,6 +1063,12 @@ export async function syncScreenReviewToBoardCard(params: {
       occurred_at: occurredAt,
       due_date: existingCard.due_date ?? null,
       tags: mergedTags,
+      screen_types: screenTypes ?? existingCard.screen_types ?? [],
+      browsers: browsers ?? existingCard.browsers ?? [],
+      tested_system: testedSystem ?? existingCard.tested_system ?? "",
+      linked_checklist_run_ids:
+        linkedChecklistRunIds ?? existingCard.linked_checklist_run_ids ?? [],
+      card_checklists: cardChecklists ?? existingCard.card_checklists ?? [],
     });
     clearBoardMemoryCache();
     return updated;
@@ -924,13 +1077,13 @@ export async function syncScreenReviewToBoardCard(params: {
   const { count, error: countErr } = await supabase
     .from("qa_board_cards")
     .select("*", { count: "exact", head: true })
-    .eq("column_id", targetCol.id);
+    .eq("column_id", chosenCol.id);
   if (countErr) throw countErr;
 
   const created = await createBoardCard({
     screen_review_id: review.id,
-    column_id: targetCol.id,
-    column_title: targetCol.title,
+    column_id: chosenCol.id,
+    column_title: chosenCol.title,
     lane_id: null,
     lane_title: "",
     title,
@@ -945,17 +1098,24 @@ export async function syncScreenReviewToBoardCard(params: {
     occurred_at: occurredAt,
     due_date: null,
     tags: baseTags,
+    screen_types: screenTypes ?? [],
+    browsers: browsers ?? [],
+    tested_system: testedSystem ?? "",
+    linked_checklist_run_ids: linkedChecklistRunIds ?? [],
+    card_checklists: cardChecklists ?? [],
     position: (count ?? 0) + 1,
   });
 
-  // Se a integração com Azure DevOps estiver ativa, lança o novo card automaticamente lá também
-  try {
-    const cfg = await fetchAzureDevOpsConfig();
-    if (cfg.enabled && cfg.auto_push_new_cards && cfg.has_token) {
-      await pushBoardCardToAzureDevOps(created.id);
+  if (!skipAutoAzurePush) {
+    // Se a integração com Azure DevOps estiver ativa, lança o novo card automaticamente lá também
+    try {
+      const cfg = await fetchAzureDevOpsConfig();
+      if (cfg.enabled && cfg.auto_push_new_cards && cfg.has_token) {
+        await pushBoardCardToAzureDevOps(created.id);
+      }
+    } catch {
+      // Falha na integração externa não impede o salvamento local
     }
-  } catch {
-    // Falha na integração externa não impede o salvamento local
   }
 
   clearBoardMemoryCache();
