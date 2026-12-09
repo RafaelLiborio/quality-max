@@ -675,6 +675,14 @@ function BoardsWorkspaceInner() {
                       <h3 className="truncate text-[15px] font-semibold text-[var(--gmax-text)]">
                         {col.title}
                       </h3>
+                      {col.azure_column_id && (
+                        <span
+                          title={`Vinculada à coluna "${col.azure_column_name || col.title}" do Azure DevOps`}
+                          className="inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-full bg-sky-50 text-sky-600 dark:bg-sky-950/70 dark:text-sky-300"
+                        >
+                          <CloudCog className="h-3 w-3" />
+                        </span>
+                      )}
                       <Badge
                         variant={wipExceeded ? "destructive" : "secondary"}
                         className="shrink-0"

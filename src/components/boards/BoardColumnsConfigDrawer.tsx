@@ -6,9 +6,11 @@ import {
   ArrowDown,
   ArrowUp,
   Check,
+  CloudCog,
   Columns3,
   Plus,
   Save,
+  ShieldCheck,
   Trash2,
   X,
 } from "lucide-react";
@@ -25,11 +27,14 @@ import { cn } from "@/lib/utils";
 const PALETTE_COLORS = [
   "#64748B",
   "#0052A5",
+  "#6366F1",
   "#E11D48",
   "#059669",
+  "#10B981",
   "#D97706",
   "#7C3AED",
   "#0D9488",
+  "#0EA5E9",
   "#2563EB",
 ];
 
@@ -226,6 +231,15 @@ export function BoardColumnsConfigDrawer({
             </div>
 
             <div className="qa-scroll flex-1 space-y-6 overflow-y-auto p-6">
+              <div className="flex items-start gap-2.5 rounded-2xl border border-emerald-200 bg-emerald-50/75 px-3.5 py-2.5 text-xs text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200">
+                <ShieldCheck className="mt-0.5 h-4 w-4 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                <p className="leading-relaxed">
+                  Alterações ou exclusões feitas aqui afetam apenas o{" "}
+                  <strong>Quality Max</strong> e nunca modificam ou apagam
+                  colunas no Azure DevOps.
+                </p>
+              </div>
+
               <form
                 onSubmit={handleCreateCol}
                 className="space-y-4 rounded-2xl border bg-[var(--gmax-bg)]/60 p-4"
@@ -405,10 +419,19 @@ export function BoardColumnsConfigDrawer({
                               style={{ backgroundColor: col.color }}
                             />
                             <div className="min-w-0">
-                              <div className="flex items-center gap-2">
+                              <div className="flex flex-wrap items-center gap-2">
                                 <span className="truncate text-sm font-bold text-[var(--gmax-text)]">
                                   {col.title}
                                 </span>
+                                {col.azure_column_id && (
+                                  <span
+                                    title={`Vinculada à coluna "${col.azure_column_name || col.title}" do Azure DevOps`}
+                                    className="inline-flex items-center gap-1 rounded-full bg-sky-100 px-2 py-0.5 text-[10px] font-bold text-sky-700 dark:bg-sky-950/70 dark:text-sky-300"
+                                  >
+                                    <CloudCog className="h-3 w-3" />
+                                    <span>Azure DevOps</span>
+                                  </span>
+                                )}
                                 {col.is_done && (
                                   <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:bg-emerald-950 dark:text-emerald-300">
                                     Finalizado

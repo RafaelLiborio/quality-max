@@ -773,34 +773,37 @@ function resolveTargetColumnForStatus(
   columns: QaBoardColumn[],
   status: QaScreenStatus
 ): QaBoardColumn {
+  const colText = (c: QaBoardColumn) =>
+    normalizeBoardMatch(`${c.slug} ${c.title}`);
+
   if (status === "aprovada") {
     return (
+      columns.find((c) => /\baprovad/.test(colText(c))) ??
       columns.find((c) => c.is_done) ??
-      columns.find((c) =>
-        /resolvid|concluid|aprovad/.test(
-          normalizeBoardMatch(`${c.slug} ${c.title}`)
-        )
-      ) ??
+      columns.find((c) => /publicad|resolvid|concluid/.test(colText(c))) ??
       columns[columns.length - 1]
+    );
+  }
+  if (status === "reprovada") {
+    return (
+      columns.find((c) => /reprovad/.test(colText(c))) ??
+      columns.find((c) => /bug|a\s*fazer/.test(colText(c))) ??
+      columns[0]
     );
   }
   if (status === "em_teste") {
     return (
+      columns.find((c) => /em\s*test/.test(colText(c))) ??
       columns.find((c) =>
-        /pronto.*qa|teste|\bqa\b/.test(
-          normalizeBoardMatch(`${c.slug} ${c.title}`)
-        )
-      ) ??
-      columns.find((c) =>
-        /analis/.test(normalizeBoardMatch(`${c.slug} ${c.title}`))
+        /aguardando\s*test|pronto.*qa|teste|\bqa\b/.test(colText(c))
       ) ??
       columns[0]
     );
   }
   return (
-    columns.find((c) =>
-      /bug/.test(normalizeBoardMatch(`${c.slug} ${c.title}`))
-    ) ?? columns[0]
+    columns.find((c) => /aguardando\s*test/.test(colText(c))) ??
+    columns.find((c) => /a\s*fazer|bug/.test(colText(c))) ??
+    columns[0]
   );
 }
 

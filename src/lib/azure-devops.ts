@@ -554,14 +554,38 @@ export async function fetchAzureBoardWorkItems(
 
 function pickColorForAzureColumn(azCol: AzureBoardColumnMeta): string {
   const n = normalizeMatch(azCol.name);
-  if (azCol.columnType === "outgoing" || /done|closed|resolvid|concluid/.test(n)) {
+  if (/reprovad|block|impedid/.test(n)) {
+    return "#E11D48";
+  }
+  if (/aguardando\s*publica/.test(n)) {
+    return "#0D9488";
+  }
+  if (/validac.*po|\bpo\b/.test(n)) {
+    return "#0EA5E9";
+  }
+  if (/aprovad/.test(n)) {
+    return "#10B981";
+  }
+  if (
+    azCol.columnType === "outgoing" ||
+    /publicad|done|closed|resolvid|concluid/.test(n)
+  ) {
     return "#059669";
   }
-  if (azCol.columnType === "incoming" || /new|todo|backlog|bug/.test(n)) {
-    return "#64748B";
+  if (/aguardando\s*test/.test(n)) {
+    return "#D97706";
   }
-  if (/test|qa|review|homolog/.test(n)) {
+  if (/em\s*test|test|qa|homolog/.test(n)) {
     return "#7C3AED";
+  }
+  if (/code\s*review|review/.test(n)) {
+    return "#6366F1";
+  }
+  if (
+    azCol.columnType === "incoming" ||
+    /a\s*fazer|new|todo|backlog/.test(n)
+  ) {
+    return "#64748B";
   }
   return "#0052A5";
 }
@@ -867,9 +891,11 @@ export async function syncAzureDevOpsBoard(options?: {
 
     let columnsCreated = 0;
     let columnsSynced = 0;
-    let maxPos = existingCols.reduce((m, c) => Math.max(m, c.position), 0);
+    const syncedLocalColIds = new Set<string>();
 
-    for (const azCol of boardMeta.columns) {
+    for (let idx = 0; idx < boardMeta.columns.length; idx++) {
+      const azCol = boardMeta.columns[idx];
+      const targetPos = idx + 1;
       const matched =
         existingCols.find((c) => c.azure_column_id === azCol.id) ??
         existingCols.find(
@@ -877,9 +903,14 @@ export async function syncAzureDevOpsBoard(options?: {
         );
 
       if (matched) {
+        syncedLocalColIds.add(matched.id);
         const { error: updColErr } = await supabase
           .from("qa_board_columns")
           .update({
+            title: azCol.name,
+            wip_limit: azCol.itemLimit,
+            position: targetPos,
+            is_done: azCol.columnType === "outgoing",
             azure_column_id: azCol.id,
             azure_column_name: azCol.name,
             azure_column_type: azCol.columnType,
@@ -890,7 +921,6 @@ export async function syncAzureDevOpsBoard(options?: {
         if (updColErr) throw updColErr;
         columnsSynced++;
       } else {
-        maxPos += 1;
         const { data: newCol, error: insColErr } = await supabase
           .from("qa_board_columns")
           .insert({
@@ -898,7 +928,7 @@ export async function syncAzureDevOpsBoard(options?: {
             slug: slugifyColumn(azCol.name),
             color: pickColorForAzureColumn(azCol),
             wip_limit: azCol.itemLimit,
-            position: maxPos,
+            position: targetPos,
             is_done: azCol.columnType === "outgoing",
             azure_column_id: azCol.id,
             azure_column_name: azCol.name,
@@ -908,8 +938,25 @@ export async function syncAzureDevOpsBoard(options?: {
           .select("*")
           .single();
         if (insColErr) throw insColErr;
-        existingCols.push(newCol as QaBoardColumn);
+        const createdCol = newCol as QaBoardColumn;
+        existingCols.push(createdCol);
+        syncedLocalColIds.add(createdCol.id);
         columnsCreated++;
+      }
+    }
+
+    // Mantém eventuais colunas locais manuais sem excluí-las, posicionando-as após as colunas do DevOps
+    let extraPos = boardMeta.columns.length + 1;
+    for (const col of existingCols) {
+      if (!col.azure_column_id && !syncedLocalColIds.has(col.id)) {
+        if (col.position !== extraPos) {
+          const { error: extraErr } = await supabase
+            .from("qa_board_columns")
+            .update({ position: extraPos, updated_at: now })
+            .eq("id", col.id);
+          if (extraErr) throw extraErr;
+        }
+        extraPos += 1;
       }
     }
 
