@@ -3,21 +3,47 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Activity,
+  AppWindow,
+  Calendar,
   Check,
   ChevronDown,
+  Chrome,
+  CircleDot,
   ClipboardCheck,
+  ClipboardList,
+  Columns3,
+  Compass,
+  Cpu,
+  Download,
   ExternalLink,
+  FileArchive,
+  FileText,
+  Film,
+  Flame,
   Globe,
+  Hash,
   History,
-  ImageIcon,
+  Laptop,
+  Layers,
+  ListChecks,
   Maximize2,
   Monitor,
+  MonitorSmartphone,
+  Paperclip,
   Plus,
   Save,
   Send,
+  Shield,
   ShieldCheck,
+  SlidersHorizontal,
+  Smartphone,
+  Sparkles,
+  Tablet,
   Trash2,
+  Tv,
   UploadCloud,
+  User,
   X,
 } from "lucide-react";
 import { useQa } from "@/context/QaContext";
@@ -71,6 +97,61 @@ function toLocalDateTimeInput(iso?: string | null): string {
   const date = iso ? new Date(iso) : new Date();
   const offsetMs = date.getTimezoneOffset() * 60000;
   return new Date(date.getTime() - offsetMs).toISOString().slice(0, 16);
+}
+
+function getScreenTypeIcon(label: string) {
+  const n = label.toLowerCase();
+  if (n.includes("pc") || n.includes("desktop") || n.includes("computador")) {
+    return Monitor;
+  }
+  if (n.includes("celular") || n.includes("mobile") || n.includes("phone")) {
+    return Smartphone;
+  }
+  if (n.includes("tablet") || n.includes("ipad")) {
+    return Tablet;
+  }
+  if (n.includes("telev") || n.includes("tv")) {
+    return Tv;
+  }
+  return Laptop;
+}
+
+function getBrowserIcon(label: string) {
+  const n = label.toLowerCase();
+  if (n.includes("chrome")) return Chrome;
+  if (n.includes("firefox")) return Flame;
+  if (n.includes("safari")) return Compass;
+  if (n.includes("opera")) return CircleDot;
+  if (n.includes("brave")) return Shield;
+  if (n.includes("app") || n.includes("mobile")) return Smartphone;
+  return Globe;
+}
+
+function formatFileSize(bytes?: number | null): string {
+  if (!bytes || bytes <= 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+function getAttachmentKind(
+  att: QaBoardCardAttachment
+): "image" | "video" | "file" {
+  if (att.file_type === "image" || att.mime_type?.startsWith("image/")) {
+    return "image";
+  }
+  if (att.file_type === "video" || att.mime_type?.startsWith("video/")) {
+    return "video";
+  }
+  const lower = (att.file_name || "").toLowerCase();
+  if (/\.(png|jpe?g|gif|webp|bmp|svg)$/.test(lower)) return "image";
+  if (/\.(mp4|webm|mov)$/.test(lower)) return "video";
+  return "file";
+}
+
+function getAttachmentDownloadUrl(publicUrl: string): string {
+  if (!publicUrl.includes("/api/azure-devops/attachment")) return publicUrl;
+  return `${publicUrl}${publicUrl.includes("?") ? "&" : "?"}download=1`;
 }
 
 export function BoardCardDrawer(props: BoardCardDrawerProps) {
@@ -360,7 +441,7 @@ function BoardCardDrawerContent({
       nextChecklists =
         alreadyIdx >= 0
           ? cardChecklists.map((c, idx) => (idx === alreadyIdx ? snap : c))
-          : [...cardChecklists, snap];
+          : [snap, ...cardChecklists];
     }
 
     setLinkedRunIds(nextRunIds);
@@ -373,7 +454,7 @@ function BoardCardDrawerContent({
     const tpl = checklists.find((c) => c.id === checklistId);
     if (!tpl) return;
     const snap = checklistTemplateToCardSnapshot(tpl);
-    const nextChecklists = [...cardChecklists, snap];
+    const nextChecklists = [snap, ...cardChecklists];
     setCardChecklists(nextChecklists);
     applyQaFieldsToDescription(screenTypes, browsers, testedSystem, nextChecklists);
   };
@@ -763,7 +844,7 @@ function BoardCardDrawerContent({
         exit={{ opacity: 0, scale: 0.97, y: 10 }}
         transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[94vh] w-full max-w-[1260px] flex-col overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-2xl"
+        className="flex max-h-[95vh] w-[96vw] max-w-[1380px] flex-col overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-2xl"
       >
         {/* Header do Modal */}
         <div className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-4">
@@ -874,58 +955,93 @@ function BoardCardDrawerContent({
               </div>
 
               {/* Painel Estruturado: Tipos de Tela, Navegador, Sistema Testado & Checklists (auto-inscrição) */}
-              <div className="rounded-2xl border bg-[var(--gmax-bg)]/55 p-4">
+              <div className="rounded-2xl border border-[var(--gmax-border)] bg-[var(--gmax-bg)]/55 p-4 sm:p-5">
                 <button
                   type="button"
                   onClick={() => setQaPanelOpen((v) => !v)}
-                  className="flex w-full items-center justify-between gap-2 text-left"
+                  className="flex w-full items-center justify-between gap-3 text-left"
                 >
-                  <div className="flex items-center gap-2">
-                    <ClipboardCheck className="h-4.5 w-4.5 text-[var(--gmax-blue)]" />
-                    <span className="text-xs font-extrabold text-[var(--gmax-text)] uppercase tracking-wide">
-                      Ambiente de Teste &amp; Checklists (Preenche o texto automaticamente)
+                  <div className="flex flex-wrap items-center gap-2.5">
+                    <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
+                      <SlidersHorizontal className="h-4 w-4" />
                     </span>
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="text-xs font-extrabold tracking-wide text-[var(--gmax-text)] uppercase">
+                          Ambiente de Teste &amp; Checklists
+                        </span>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-[var(--gmax-blue-soft)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--gmax-blue)]">
+                          <Sparkles className="h-3 w-3" />
+                          <span>Auto-preenche acima da descrição</span>
+                        </span>
+                        {screenTypes.length +
+                          browsers.length +
+                          (testedSystem.trim() ? 1 : 0) +
+                          cardChecklists.length >
+                          0 && (
+                          <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10.5px] font-bold text-emerald-700 dark:text-emerald-300">
+                            {screenTypes.length +
+                              browsers.length +
+                              (testedSystem.trim() ? 1 : 0) +
+                              cardChecklists.length}{" "}
+                            ativo(s)
+                          </span>
+                        )}
+                      </div>
+                    </div>
                   </div>
                   <ChevronDown
                     className={cn(
-                      "h-4 w-4 text-[var(--gmax-text-muted)] transition-transform",
+                      "h-4 w-4 shrink-0 text-[var(--gmax-text-muted)] transition-transform",
                       qaPanelOpen && "rotate-180"
                     )}
                   />
                 </button>
 
                 <AnimatedCollapse open={qaPanelOpen}>
-                  <div className="mt-4 space-y-4">
-                    {/* Tipos de Tela + Qual Navegador */}
-                    <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                  <div className="mt-4 space-y-3.5">
+                    {/* Tipos de Tela + Qual Navegador (altura alinhada) */}
+                    <div className="grid grid-cols-1 items-stretch gap-3.5 md:grid-cols-2">
                       {/* Tipos de tela */}
-                      <div className="space-y-2">
-                        <label className="flex items-center gap-1.5 text-xs font-bold text-[var(--gmax-text)]">
-                          <Monitor className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
-                          <span>Tipos de Tela</span>
-                        </label>
-                        <div className="flex flex-wrap gap-1.5">
-                          {allScreenTypeChoices.map((opt) => {
-                            const active = screenTypes.includes(opt);
-                            return (
-                              <button
-                                key={opt}
-                                type="button"
-                                onClick={() => handleToggleScreenType(opt)}
-                                className={cn(
-                                  "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors",
-                                  active
-                                    ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue)] text-white"
-                                    : "bg-[var(--gmax-surface)] text-[var(--gmax-text)] hover:border-[var(--gmax-blue)]/60"
-                                )}
-                              >
-                                {active && <Check className="h-3 w-3" />}
-                                <span>{opt}</span>
-                              </button>
-                            );
-                          })}
+                      <div className="flex flex-col justify-between rounded-xl border border-[var(--gmax-border)]/80 bg-[var(--gmax-surface)] p-3.5 shadow-2xs">
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="flex items-center gap-1.5 text-xs font-bold text-[var(--gmax-text)]">
+                              <MonitorSmartphone className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                              <span>Tipos de Tela</span>
+                            </label>
+                            {screenTypes.length > 0 && (
+                              <span className="rounded-full bg-[var(--gmax-blue-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--gmax-blue)]">
+                                {screenTypes.length}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap content-start gap-1.5">
+                            {allScreenTypeChoices.map((opt) => {
+                              const active = screenTypes.includes(opt);
+                              const DevIcon = getScreenTypeIcon(opt);
+                              return (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  onClick={() => handleToggleScreenType(opt)}
+                                  className={cn(
+                                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all",
+                                    active
+                                      ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue)] text-white shadow-2xs"
+                                      : "border-[var(--gmax-border)] bg-[var(--gmax-bg)]/60 text-[var(--gmax-text)] hover:border-[var(--gmax-blue)]/60 hover:bg-[var(--gmax-blue-soft)]/50"
+                                  )}
+                                >
+                                  <DevIcon className="h-3.5 w-3.5 shrink-0" />
+                                  <span>{opt}</span>
+                                  {active && <Check className="h-3 w-3 shrink-0" />}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1.5">
+
+                        <div className="mt-3 flex items-center gap-1.5 border-t border-[var(--gmax-border)]/60 pt-2.5">
                           <input
                             type="text"
                             value={customScreenType}
@@ -937,12 +1053,13 @@ function BoardCardDrawerContent({
                               }
                             }}
                             placeholder="+ Outro tipo de tela..."
-                            className="h-8 flex-1 rounded-lg border bg-[var(--gmax-surface)] px-2.5 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                            className="h-8 flex-1 rounded-lg border bg-[var(--gmax-bg)]/70 px-2.5 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
                           />
                           <button
                             type="button"
                             onClick={handleAddCustomScreenType}
-                            className="inline-flex h-8 items-center gap-1 rounded-lg border bg-[var(--gmax-surface)] px-2.5 text-xs font-semibold text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+                            title="Adicionar tipo de tela"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border bg-[var(--gmax-bg)]/70 text-xs font-semibold text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue-soft)] hover:text-[var(--gmax-blue)]"
                           >
                             <Plus className="h-3.5 w-3.5" />
                           </button>
@@ -950,33 +1067,45 @@ function BoardCardDrawerContent({
                       </div>
 
                       {/* Qual Navegador? */}
-                      <div className="space-y-2">
-                        <label className="flex items-center gap-1.5 text-xs font-bold text-[var(--gmax-text)]">
-                          <Globe className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
-                          <span>Qual Navegador?</span>
-                        </label>
-                        <div className="flex flex-wrap gap-1.5">
-                          {allBrowserChoices.map((opt) => {
-                            const active = browsers.includes(opt);
-                            return (
-                              <button
-                                key={opt}
-                                type="button"
-                                onClick={() => handleToggleBrowser(opt)}
-                                className={cn(
-                                  "inline-flex items-center gap-1 rounded-full border px-2.5 py-1 text-xs font-semibold transition-colors",
-                                  active
-                                    ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue)] text-white"
-                                    : "bg-[var(--gmax-surface)] text-[var(--gmax-text)] hover:border-[var(--gmax-blue)]/60"
-                                )}
-                              >
-                                {active && <Check className="h-3 w-3" />}
-                                <span>{opt}</span>
-                              </button>
-                            );
-                          })}
+                      <div className="flex flex-col justify-between rounded-xl border border-[var(--gmax-border)]/80 bg-[var(--gmax-surface)] p-3.5 shadow-2xs">
+                        <div className="space-y-2.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <label className="flex items-center gap-1.5 text-xs font-bold text-[var(--gmax-text)]">
+                              <Globe className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                              <span>Qual Navegador?</span>
+                            </label>
+                            {browsers.length > 0 && (
+                              <span className="rounded-full bg-[var(--gmax-blue-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--gmax-blue)]">
+                                {browsers.length}
+                              </span>
+                            )}
+                          </div>
+                          <div className="flex flex-wrap content-start gap-1.5">
+                            {allBrowserChoices.map((opt) => {
+                              const active = browsers.includes(opt);
+                              const BrowserIcon = getBrowserIcon(opt);
+                              return (
+                                <button
+                                  key={opt}
+                                  type="button"
+                                  onClick={() => handleToggleBrowser(opt)}
+                                  className={cn(
+                                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all",
+                                    active
+                                      ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue)] text-white shadow-2xs"
+                                      : "border-[var(--gmax-border)] bg-[var(--gmax-bg)]/60 text-[var(--gmax-text)] hover:border-[var(--gmax-blue)]/60 hover:bg-[var(--gmax-blue-soft)]/50"
+                                  )}
+                                >
+                                  <BrowserIcon className="h-3.5 w-3.5 shrink-0" />
+                                  <span>{opt}</span>
+                                  {active && <Check className="h-3 w-3 shrink-0" />}
+                                </button>
+                              );
+                            })}
+                          </div>
                         </div>
-                        <div className="flex items-center gap-1.5">
+
+                        <div className="mt-3 flex items-center gap-1.5 border-t border-[var(--gmax-border)]/60 pt-2.5">
                           <input
                             type="text"
                             value={customBrowser}
@@ -988,12 +1117,13 @@ function BoardCardDrawerContent({
                               }
                             }}
                             placeholder="+ Outro navegador..."
-                            className="h-8 flex-1 rounded-lg border bg-[var(--gmax-surface)] px-2.5 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                            className="h-8 flex-1 rounded-lg border bg-[var(--gmax-bg)]/70 px-2.5 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
                           />
                           <button
                             type="button"
                             onClick={handleAddCustomBrowser}
-                            className="inline-flex h-8 items-center gap-1 rounded-lg border bg-[var(--gmax-surface)] px-2.5 text-xs font-semibold text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+                            title="Adicionar navegador"
+                            className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border bg-[var(--gmax-bg)]/70 text-xs font-semibold text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue-soft)] hover:text-[var(--gmax-blue)]"
                           >
                             <Plus className="h-3.5 w-3.5" />
                           </button>
@@ -1002,46 +1132,58 @@ function BoardCardDrawerContent({
                     </div>
 
                     {/* Qual Sistema foi Testado? */}
-                    <div>
-                      <div className="mb-1 flex items-center justify-between gap-2">
-                        <label className="text-xs font-bold text-[var(--gmax-text)]">
-                          Qual sistema foi testado?
+                    <div className="rounded-xl border border-[var(--gmax-border)]/80 bg-[var(--gmax-surface)] p-3.5 shadow-2xs">
+                      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+                        <label className="flex items-center gap-1.5 text-xs font-bold text-[var(--gmax-text)]">
+                          <Cpu className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                          <span>Qual sistema foi testado?</span>
                         </label>
-                        <span className="text-[10.5px] font-medium text-[var(--gmax-blue)]">
-                          Escreve automaticamente no texto abaixo
+                        <span className="inline-flex items-center gap-1 text-[10.5px] font-medium text-[var(--gmax-blue)]">
+                          <Sparkles className="h-3 w-3" />
+                          <span>Escreve automaticamente no topo do texto</span>
                         </span>
                       </div>
-                      <input
-                        type="text"
-                        value={testedSystem}
-                        onChange={(e) => handleTestedSystemChange(e.target.value)}
-                        placeholder="Ex: GerenteMax Web v2.14 • Produção / Homologação..."
-                        className="min-h-[38px] w-full rounded-xl border bg-[var(--gmax-surface)] px-3.5 py-2 text-xs font-medium text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
-                      />
+                      <div className="relative flex items-center">
+                        <AppWindow className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--gmax-text-muted)]" />
+                        <input
+                          type="text"
+                          value={testedSystem}
+                          onChange={(e) => handleTestedSystemChange(e.target.value)}
+                          placeholder="Ex: GerenteMax Web v2.14 • Produção / Homologação..."
+                          className="min-h-[38px] w-full rounded-xl border bg-[var(--gmax-bg)]/70 py-2 pr-3.5 pl-9 text-xs font-medium text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                        />
+                      </div>
                     </div>
 
                     {/* Checklists vinculados / respondidos */}
-                    <div className="space-y-2.5 border-t pt-3">
-                      <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="text-xs font-bold text-[var(--gmax-text)]">
-                          Checklists no Card ({cardChecklists.length})
-                        </span>
-                        <div className="w-full sm:w-64">
+                    <div className="space-y-3 rounded-xl border border-[var(--gmax-border)]/80 bg-[var(--gmax-surface)] p-3.5 shadow-2xs">
+                      <div className="flex flex-wrap items-center justify-between gap-2.5">
+                        <div className="flex items-center gap-2">
+                          <ListChecks className="h-4 w-4 text-[var(--gmax-blue)]" />
+                          <span className="text-xs font-bold text-[var(--gmax-text)]">
+                            Checklists no Card
+                          </span>
+                          <span className="rounded-full bg-[var(--gmax-surface-muted)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--gmax-text-muted)]">
+                            {cardChecklists.length}
+                          </span>
+                        </div>
+                        <div className="w-full sm:w-72">
                           <CustomSelect
                             searchable
                             size="sm"
                             value=""
                             onChange={handleAddChecklistTemplate}
                             options={checklistTemplateOptions}
-                            placeholder="Adicionar checklist..."
+                            placeholder="Adicionar checklist no card..."
                           />
                         </div>
                       </div>
 
                       {availableRunsForCard.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1.5">
-                          <span className="text-[11px] font-semibold text-[var(--gmax-text-muted)]">
-                            Já lançados nas telas:
+                        <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--gmax-border)]/50 pt-2.5">
+                          <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-[var(--gmax-text-muted)]">
+                            <ClipboardList className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                            <span>Já lançados nas telas:</span>
                           </span>
                           {availableRunsForCard.slice(0, 6).map((r) => {
                             const linked = linkedRunIds.includes(r.id);
@@ -1054,7 +1196,7 @@ function BoardCardDrawerContent({
                                   "inline-flex items-center gap-1 rounded-full border px-2.5 py-0.5 text-[11px] font-semibold transition-colors",
                                   linked
                                     ? "border-emerald-500 bg-emerald-500 text-white"
-                                    : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-text)]"
+                                    : "bg-[var(--gmax-bg)]/70 text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-text)]"
                                 )}
                               >
                                 {linked ? (
@@ -1073,15 +1215,16 @@ function BoardCardDrawerContent({
                       )}
 
                       {cardChecklists.length > 0 && (
-                        <div className="space-y-2.5">
+                        <div className="space-y-2.5 pt-1">
                           {cardChecklists.map((ck) => (
                             <div
                               key={ck.id}
-                              className="rounded-xl border bg-[var(--gmax-surface)] p-3"
+                              className="rounded-xl border border-[var(--gmax-border)]/70 bg-[var(--gmax-bg)]/45 p-3"
                             >
                               <div className="mb-2 flex items-center justify-between gap-2">
-                                <span className="text-xs font-bold text-[var(--gmax-text)]">
-                                  {ck.title}
+                                <span className="flex items-center gap-1.5 text-xs font-bold text-[var(--gmax-text)]">
+                                  <ClipboardCheck className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                                  <span>{ck.title}</span>
                                 </span>
                                 <button
                                   type="button"
@@ -1102,7 +1245,7 @@ function BoardCardDrawerContent({
                                   return (
                                     <div
                                       key={it.id}
-                                      className="rounded-lg bg-[var(--gmax-bg)]/60 px-2.5 py-2"
+                                      className="rounded-lg bg-[var(--gmax-surface)] px-2.5 py-2"
                                     >
                                       {it.options && it.options.length > 0 && (
                                         <div className="mb-1.5 text-[11.5px] font-semibold text-[var(--gmax-text)]">
@@ -1129,7 +1272,7 @@ function BoardCardDrawerContent({
                                                 "inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors",
                                                 isChecked
                                                   ? "border-emerald-500/40 bg-emerald-500/15 font-semibold text-emerald-700 dark:text-emerald-300"
-                                                  : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)]/50"
+                                                  : "bg-[var(--gmax-bg)]/60 text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)]/50"
                                               )}
                                             >
                                               <span className="font-mono text-[10.5px]">
@@ -1168,54 +1311,203 @@ function BoardCardDrawerContent({
                 />
               </div>
 
-              {/* Caso algum card antigo tenha anexos legados separados */}
+              {/* Galeria completa de Anexos & Mídias (imagens, vídeos e arquivos do DevOps ou locais) */}
               {card && (card.attachments?.length ?? 0) > 0 && (
-                <div className="space-y-2.5 rounded-2xl border bg-[var(--gmax-bg)]/50 p-4">
-                  <div className="flex items-center gap-2 text-xs font-bold text-[var(--gmax-text-muted)]">
-                    <ImageIcon className="h-4 w-4 text-[var(--gmax-blue)]" />
-                    <span>
-                      Anexos anteriores ({card.attachments?.length ?? 0})
-                    </span>
+                <div className="space-y-3 rounded-2xl border border-[var(--gmax-border)] bg-[var(--gmax-bg)]/50 p-4">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-2 text-xs font-bold text-[var(--gmax-text)]">
+                      <Paperclip className="h-4 w-4 text-[var(--gmax-blue)]" />
+                      <span>
+                        Anexos &amp; Mídias ({card.attachments?.length ?? 0})
+                      </span>
+                    </div>
                   </div>
-                  <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-                    {(card.attachments ?? []).map((att) => (
-                      <div
-                        key={att.id}
-                        className="group relative overflow-hidden rounded-xl border bg-[var(--gmax-surface)]"
-                      >
-                        {/* eslint-disable-next-line @next/next/no-img-element */}
-                        <img
-                          src={att.public_url}
-                          alt={att.file_name}
-                          onClick={() => setLightboxUrl(att.public_url)}
-                          className="aspect-video w-full cursor-pointer object-cover"
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setLightboxUrl(att.public_url)}
-                          className="absolute left-1.5 top-1.5 rounded-lg bg-black/65 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
+                    {(card.attachments ?? []).map((att) => {
+                      const kind = getAttachmentKind(att);
+                      const downloadUrl = getAttachmentDownloadUrl(att.public_url);
+                      const sizeLabel = formatFileSize(att.file_size);
+
+                      if (kind === "video") {
+                        return (
+                          <div
+                            key={att.id}
+                            className="flex flex-col overflow-hidden rounded-xl border bg-[var(--gmax-surface)] shadow-2xs"
+                          >
+                            <video
+                              controls
+                              preload="metadata"
+                              src={att.public_url}
+                              className="aspect-video w-full bg-black object-contain"
+                            />
+                            <div className="flex items-center justify-between gap-2 px-3 py-2 text-[11px]">
+                              <div className="flex min-w-0 items-center gap-1.5">
+                                <Film className="h-3.5 w-3.5 shrink-0 text-[var(--gmax-blue)]" />
+                                <span
+                                  className="truncate font-semibold text-[var(--gmax-text)]"
+                                  title={att.file_name}
+                                >
+                                  {att.file_name}
+                                </span>
+                              </div>
+                              <div className="flex shrink-0 items-center gap-1">
+                                {sizeLabel && (
+                                  <span className="text-[10px] text-[var(--gmax-text-muted)]">
+                                    {sizeLabel}
+                                  </span>
+                                )}
+                                <a
+                                  href={downloadUrl}
+                                  download={att.file_name}
+                                  title="Baixar vídeo"
+                                  className="rounded-md p-1 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-blue)]"
+                                >
+                                  <Download className="h-3.5 w-3.5" />
+                                </a>
+                                <button
+                                  type="button"
+                                  onClick={() => handleDeleteExistingAtt(att)}
+                                  title="Remover anexo localmente"
+                                  className="rounded-md p-1 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600"
+                                >
+                                  <Trash2 className="h-3.5 w-3.5" />
+                                </button>
+                              </div>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      if (kind === "file") {
+                        const isArchive = /\.(zip|rar|7z)$/i.test(att.file_name);
+                        const DocIcon = isArchive ? FileArchive : FileText;
+                        return (
+                          <div
+                            key={att.id}
+                            className="flex items-center justify-between gap-2.5 rounded-xl border bg-[var(--gmax-surface)] p-3 shadow-2xs"
+                          >
+                            <div className="flex min-w-0 items-center gap-2.5">
+                              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
+                                <DocIcon className="h-4.5 w-4.5" />
+                              </span>
+                              <div className="min-w-0">
+                                <div
+                                  className="truncate text-xs font-semibold text-[var(--gmax-text)]"
+                                  title={att.file_name}
+                                >
+                                  {att.file_name}
+                                </div>
+                                {sizeLabel && (
+                                  <div className="text-[10.5px] text-[var(--gmax-text-muted)]">
+                                    {sizeLabel}
+                                  </div>
+                                )}
+                              </div>
+                            </div>
+                            <div className="flex shrink-0 items-center gap-1">
+                              <a
+                                href={att.public_url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                title="Abrir arquivo"
+                                className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-blue)]"
+                              >
+                                <ExternalLink className="h-3.5 w-3.5" />
+                              </a>
+                              <a
+                                href={downloadUrl}
+                                download={att.file_name}
+                                title="Baixar arquivo"
+                                className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-blue)]"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteExistingAtt(att)}
+                                title="Remover anexo localmente"
+                                className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                        );
+                      }
+
+                      return (
+                        <div
+                          key={att.id}
+                          className="group relative overflow-hidden rounded-xl border bg-[var(--gmax-surface)] shadow-2xs"
                         >
-                          <Maximize2 className="h-3.5 w-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => handleDeleteExistingAtt(att)}
-                          className="absolute right-1.5 top-1.5 rounded-lg bg-black/70 p-1 text-white hover:bg-rose-600"
-                        >
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    ))}
+                          {/* eslint-disable-next-line @next/next/no-img-element */}
+                          <img
+                            src={att.public_url}
+                            alt={att.file_name}
+                            onClick={() => setLightboxUrl(att.public_url)}
+                            className="aspect-video w-full cursor-pointer object-cover"
+                          />
+                          <div className="absolute top-1.5 right-1.5 left-1.5 flex items-center justify-between gap-1">
+                            <button
+                              type="button"
+                              onClick={() => setLightboxUrl(att.public_url)}
+                              title="Ampliar imagem"
+                              className="rounded-lg bg-black/65 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                            >
+                              <Maximize2 className="h-3.5 w-3.5" />
+                            </button>
+                            <div className="flex items-center gap-1">
+                              <a
+                                href={downloadUrl}
+                                download={att.file_name}
+                                onClick={(e) => e.stopPropagation()}
+                                title="Baixar imagem"
+                                className="rounded-lg bg-black/65 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--gmax-blue)]"
+                              >
+                                <Download className="h-3.5 w-3.5" />
+                              </a>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteExistingAtt(att)}
+                                title="Remover anexo localmente"
+                                className="rounded-lg bg-black/70 p-1 text-white hover:bg-rose-600"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+                          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[10.5px] text-[var(--gmax-text-muted)]">
+                            <span
+                              className="truncate font-medium text-[var(--gmax-text)]"
+                              title={att.file_name}
+                            >
+                              {att.file_name}
+                            </span>
+                            {sizeLabel && (
+                              <span className="shrink-0">{sizeLabel}</span>
+                            )}
+                          </div>
+                        </div>
+                      );
+                    })}
                   </div>
                 </div>
               )}
             </div>
 
-            {/* COLUNA DIREITA: Campos de Classificação, Dev, Tela, Data e Tags */}
-            <div className="space-y-4 lg:col-span-4">
+            {/* COLUNA DIREITA: Propriedades do Card + Resumo do Ambiente QA */}
+            <div className="flex flex-col gap-4 rounded-2xl border border-[var(--gmax-border)] bg-[var(--gmax-bg)]/45 p-4 sm:p-5 lg:col-span-4">
+              <div className="flex items-center gap-2 border-b border-[var(--gmax-border)]/70 pb-3">
+                <SlidersHorizontal className="h-4 w-4 text-[var(--gmax-blue)]" />
+                <span className="text-xs font-extrabold tracking-wide text-[var(--gmax-text)] uppercase">
+                  Propriedades do Card
+                </span>
+              </div>
+
               <div>
-                <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
-                  Coluna (Etapa)
+                <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
+                  <Columns3 className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                  <span>Coluna (Etapa)</span>
                 </label>
                 <CustomSelect
                   value={columnId}
@@ -1225,8 +1517,9 @@ function BoardCardDrawerContent({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
-                  Status de Progressão da Tela
+                <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
+                  <Activity className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                  <span>Status de Progressão da Tela</span>
                 </label>
                 <CustomSelect
                   value={progressionStatusId}
@@ -1243,8 +1536,9 @@ function BoardCardDrawerContent({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
-                  Tipo
+                <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
+                  <Layers className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                  <span>Tipo</span>
                 </label>
                 <CustomSelect
                   value={workItemType}
@@ -1256,8 +1550,9 @@ function BoardCardDrawerContent({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
-                  Quem fez a alteração / Dev Responsável
+                <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
+                  <User className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                  <span>Quem fez a alteração / Dev Responsável</span>
                 </label>
                 <CustomSelect
                   value={developerId}
@@ -1268,8 +1563,9 @@ function BoardCardDrawerContent({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
-                  Tela do Sistema (ERP)
+                <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
+                  <AppWindow className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                  <span>Tela do Sistema (ERP)</span>
                 </label>
                 <CustomSelect
                   searchable
@@ -1281,8 +1577,9 @@ function BoardCardDrawerContent({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
-                  Data &amp; Hora do Registro / Alteração
+                <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
+                  <Calendar className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                  <span>Data &amp; Hora do Registro / Alteração</span>
                 </label>
                 <CustomDateTimePicker
                   value={occurredAt}
@@ -1291,16 +1588,95 @@ function BoardCardDrawerContent({
               </div>
 
               <div>
-                <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
-                  Tags (separadas por vírgula)
+                <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
+                  <Hash className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                  <span>Tags (separadas por vírgula)</span>
                 </label>
                 <input
                   type="text"
                   value={tagsText}
                   onChange={(e) => setTagsText(e.target.value)}
                   placeholder="Ex: regressão, validação"
-                  className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                  className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-surface)] px-3.5 py-2 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
                 />
+              </div>
+
+              {/* Resumo dinâmico do Ambiente QA ancorado no rodapé da coluna direita */}
+              <div className="mt-auto space-y-2.5 rounded-xl border border-[var(--gmax-border)]/80 bg-[var(--gmax-surface)] p-3.5 text-xs shadow-2xs">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 font-bold text-[var(--gmax-text)]">
+                    <Sparkles className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                    <span>Resumo do Ambiente QA</span>
+                  </span>
+                  {(screenTypes.length > 0 ||
+                    browsers.length > 0 ||
+                    testedSystem.trim() ||
+                    cardChecklists.length > 0) && (
+                    <span className="rounded-full bg-emerald-500/12 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                      Ativo
+                    </span>
+                  )}
+                </div>
+
+                {screenTypes.length === 0 &&
+                browsers.length === 0 &&
+                !testedSystem.trim() &&
+                cardChecklists.length === 0 ? (
+                  <p className="text-[11px] leading-relaxed text-[var(--gmax-text-muted)]">
+                    Selecione dispositivos, navegadores, sistema ou checklists ao
+                    lado para inserir automaticamente no topo da descrição. Cole
+                    prints direto na descrição com{" "}
+                    <kbd className="rounded border bg-[var(--gmax-bg)] px-1 py-0.5 font-mono text-[10px]">
+                      Ctrl+V
+                    </kbd>
+                    .
+                  </p>
+                ) : (
+                  <div className="space-y-2 text-[11px]">
+                    {screenTypes.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        <MonitorSmartphone className="h-3.5 w-3.5 shrink-0 text-[var(--gmax-blue)]" />
+                        {screenTypes.map((st) => (
+                          <span
+                            key={st}
+                            className="rounded-md bg-[var(--gmax-blue-soft)] px-1.5 py-0.5 font-semibold text-[var(--gmax-blue)]"
+                          >
+                            {st}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {browsers.length > 0 && (
+                      <div className="flex flex-wrap items-center gap-1">
+                        <Globe className="h-3.5 w-3.5 shrink-0 text-[var(--gmax-blue)]" />
+                        {browsers.map((b) => (
+                          <span
+                            key={b}
+                            className="rounded-md bg-[var(--gmax-surface-muted)] px-1.5 py-0.5 font-semibold text-[var(--gmax-text)]"
+                          >
+                            {b}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                    {testedSystem.trim() && (
+                      <div className="flex items-center gap-1.5 text-[var(--gmax-text)]">
+                        <Cpu className="h-3.5 w-3.5 shrink-0 text-[var(--gmax-blue)]" />
+                        <span className="truncate font-medium">
+                          {testedSystem.trim()}
+                        </span>
+                      </div>
+                    )}
+                    {cardChecklists.length > 0 && (
+                      <div className="flex items-center gap-1.5 font-semibold text-emerald-700 dark:text-emerald-300">
+                        <ListChecks className="h-3.5 w-3.5 shrink-0" />
+                        <span>
+                          {cardChecklists.length} checklist(s) vinculado(s)
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             </div>
           </div>

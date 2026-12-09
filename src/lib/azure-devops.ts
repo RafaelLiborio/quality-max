@@ -45,6 +45,16 @@ export interface AzureBoardMetadata {
   defaultIterationPath: string;
 }
 
+export interface AzureWorkItemAttachmentMeta {
+  azureId: string;
+  url: string;
+  proxyUrl: string;
+  fileName: string;
+  fileSize: number;
+  fileType: "image" | "video" | "file";
+  mimeType: string;
+}
+
 export interface AzureWorkItemParsed {
   id: number;
   rev: number;
@@ -60,6 +70,7 @@ export interface AzureWorkItemParsed {
   assignedEmail: string;
   createdDate: string;
   changedDate: string;
+  attachments: AzureWorkItemAttachmentMeta[];
 }
 
 function normalizeMatch(val: string): string {
@@ -313,17 +324,81 @@ function decodeHtmlEntities(str: string): string {
     .replace(/&#39;|&apos;/gi, "'");
 }
 
+function encodeUrlPartSafe(v: string): string {
+  return encodeURIComponent(v).replace(/\(/g, "%28").replace(/\)/g, "%29");
+}
+
+function buildAzureAttachmentProxyUrl(
+  rawAzureUrl: string,
+  fileName?: string
+): string {
+  const cleanUrl = rawAzureUrl.split("?")[0].trim();
+  const namePart = fileName ? `&name=${encodeUrlPartSafe(fileName)}` : "";
+  return `/api/azure-devops/attachment?url=${encodeUrlPartSafe(cleanUrl)}${namePart}`;
+}
+
+function extractAzureAttachmentGuid(url: string): string {
+  const m = url.match(/\/_apis\/wit\/attachments\/([0-9a-f-]+)/i);
+  if (m?.[1]) return m[1].toLowerCase();
+  let hash = 0;
+  for (let i = 0; i < url.length; i++) {
+    hash = (hash * 31 + url.charCodeAt(i)) >>> 0;
+  }
+  return `att-${hash.toString(36)}`;
+}
+
+function classifyAzureAttachment(fileName: string): {
+  fileType: "image" | "video" | "file";
+  mimeType: string;
+} {
+  const lower = (fileName || "").toLowerCase();
+  if (/\.png$/.test(lower)) return { fileType: "image", mimeType: "image/png" };
+  if (/\.jpe?g$/.test(lower)) return { fileType: "image", mimeType: "image/jpeg" };
+  if (/\.gif$/.test(lower)) return { fileType: "image", mimeType: "image/gif" };
+  if (/\.webp$/.test(lower)) return { fileType: "image", mimeType: "image/webp" };
+  if (/\.bmp$/.test(lower)) return { fileType: "image", mimeType: "image/bmp" };
+  if (/\.svg$/.test(lower)) return { fileType: "image", mimeType: "image/svg+xml" };
+  if (/\.mp4$/.test(lower)) return { fileType: "video", mimeType: "video/mp4" };
+  if (/\.webm$/.test(lower)) return { fileType: "video", mimeType: "video/webm" };
+  if (/\.mov$/.test(lower)) return { fileType: "video", mimeType: "video/quicktime" };
+  if (/\.pdf$/.test(lower)) return { fileType: "file", mimeType: "application/pdf" };
+  if (/\.(txt|log)$/.test(lower)) return { fileType: "file", mimeType: "text/plain" };
+  if (/\.json$/.test(lower)) return { fileType: "file", mimeType: "application/json" };
+  if (/\.csv$/.test(lower)) return { fileType: "file", mimeType: "text/csv" };
+  if (/\.(zip|rar|7z)$/.test(lower)) return { fileType: "file", mimeType: "application/zip" };
+  return { fileType: "file", mimeType: "application/octet-stream" };
+}
+
 export function azureHtmlToMarkdown(html?: string | null): string {
   if (!html) return "";
   let text = html;
 
-  // Preserve external HTTPS images (ignore Azure auth-protected internal attachment URLs)
+  // Converte imagens do Azure DevOps para rota proxy autenticada e preserva data URIs e links externos
   text = text.replace(/<img\b[^>]*src=["']([^"']+)["'][^>]*>/gi, (_, src) => {
     const cleanSrc = decodeHtmlEntities(src).trim();
-    if (
-      cleanSrc.startsWith("http") &&
-      !cleanSrc.includes("_apis/wit/attachments")
-    ) {
+    if (cleanSrc.includes("/_apis/wit/attachments/")) {
+      let fileName = "";
+      try {
+        const parsed = new URL(cleanSrc);
+        fileName = parsed.searchParams.get("fileName")?.trim() || "";
+      } catch {
+        const matchName = cleanSrc.match(/[?&]fileName=([^&]+)/i);
+        if (matchName?.[1]) {
+          try {
+            fileName = decodeURIComponent(matchName[1]).trim();
+          } catch {
+            fileName = matchName[1].trim();
+          }
+        }
+      }
+      const safeAlt = (fileName || "Print").replace(/[\]\r\n]/g, " ");
+      return `\n![${safeAlt}](${buildAzureAttachmentProxyUrl(cleanSrc, fileName)})\n`;
+    }
+    if (cleanSrc.startsWith("data:image/")) {
+      const compact = cleanSrc.replace(/\s+/g, "");
+      return `\n![Print](${compact})\n`;
+    }
+    if (cleanSrc.startsWith("http://") || cleanSrc.startsWith("https://")) {
       return `\n![Print](${cleanSrc})\n`;
     }
     return "";
@@ -477,13 +552,21 @@ export async function fetchAzureBoardWorkItems(
     const chunk = ids.slice(i, i + 100);
     const batchUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems?ids=${chunk.join(
       ","
-    )}&$expand=links&api-version=7.1`;
+    )}&$expand=all&api-version=7.1`;
     const batch = await azureFetch<{
       value?: {
         id: number;
         rev?: number;
         _links?: { html?: { href?: string } };
         fields?: Record<string, unknown>;
+        relations?: {
+          rel?: string;
+          url?: string;
+          attributes?: {
+            name?: string;
+            resourceSize?: number;
+          };
+        }[];
       }[];
     }>(batchUrl, pat);
 
@@ -498,6 +581,35 @@ export async function fetchAzureBoardWorkItems(
           : typeof f["System.Description"] === "string"
           ? String(f["System.Description"])
           : "";
+      const rawAcceptance =
+        typeof f["Microsoft.VSTS.Common.AcceptanceCriteria"] === "string"
+          ? String(f["Microsoft.VSTS.Common.AcceptanceCriteria"])
+          : "";
+
+      const descMd = azureHtmlToMarkdown(rawDesc);
+      const acMd = azureHtmlToMarkdown(rawAcceptance);
+      const combinedDesc =
+        descMd && acMd
+          ? `${descMd}\n\nCritérios de Aceite:\n${acMd}`
+          : descMd || acMd;
+
+      const attachments: AzureWorkItemAttachmentMeta[] = [];
+      for (const rel of wi.relations ?? []) {
+        if (rel.rel === "AttachedFile" && rel.url) {
+          const fileName = rel.attributes?.name?.trim() || `anexo-${wi.id}`;
+          const azureId = extractAzureAttachmentGuid(rel.url);
+          const { fileType, mimeType } = classifyAzureAttachment(fileName);
+          attachments.push({
+            azureId,
+            url: rel.url,
+            proxyUrl: buildAzureAttachmentProxyUrl(rel.url, fileName),
+            fileName,
+            fileSize: Number(rel.attributes?.resourceSize ?? 0),
+            fileType,
+            mimeType,
+          });
+        }
+      }
 
       const assigned = f["System.AssignedTo"] as
         | { displayName?: string; uniqueName?: string }
@@ -536,7 +648,7 @@ export async function fetchAzureBoardWorkItems(
         url: htmlUrl,
         workItemType: wiType,
         title: String(f["System.Title"] ?? `Item #${wi.id}`),
-        description: azureHtmlToMarkdown(rawDesc),
+        description: combinedDesc,
         state: String(f["System.State"] ?? ""),
         boardColumn: boardColVal,
         tags,
@@ -545,6 +657,7 @@ export async function fetchAzureBoardWorkItems(
         assignedEmail,
         createdDate: String(f["System.CreatedDate"] ?? new Date().toISOString()),
         changedDate: String(f["System.ChangedDate"] ?? new Date().toISOString()),
+        attachments,
       });
     }
   }
@@ -858,6 +971,7 @@ export async function syncAzureDevOpsBoard(options?: {
   cardsImported: number;
   cardsUpdated: number;
   cardsPushed: number;
+  attachmentsImported: number;
 }> {
   const config = await loadAzureSettingsRow();
   const { pat } = resolveEffectivePat(config);
@@ -872,22 +986,32 @@ export async function syncAzureDevOpsBoard(options?: {
   try {
     const boardMeta = await fetchAzureBoardMetadata(config, pat);
 
-    const [colsRes, cardsRes, devsRes] = await Promise.all([
+    const [colsRes, cardsRes, devsRes, attsRes] = await Promise.all([
       supabase
         .from("qa_board_columns")
         .select("*")
         .order("position", { ascending: true }),
       supabase.from("qa_board_cards").select("*"),
       supabase.from("qa_developers").select("*"),
+      supabase
+        .from("qa_board_card_attachments")
+        .select("id, card_id, storage_path"),
     ]);
 
     if (colsRes.error) throw colsRes.error;
     if (cardsRes.error) throw cardsRes.error;
     if (devsRes.error) throw devsRes.error;
+    if (attsRes.error) throw attsRes.error;
 
     const existingCols = (colsRes.data ?? []) as QaBoardColumn[];
     const existingCards = (cardsRes.data ?? []) as QaBoardCard[];
     const developers = (devsRes.data ?? []) as QaDeveloper[];
+    const existingAttKeys = new Set<string>(
+      (attsRes.data ?? []).map(
+        (r: { card_id: string; storage_path: string }) =>
+          `${r.card_id}::${r.storage_path}`
+      )
+    );
 
     let columnsCreated = 0;
     let columnsSynced = 0;
@@ -978,6 +1102,36 @@ export async function syncAzureDevOpsBoard(options?: {
 
     let cardsImported = 0;
     let cardsUpdated = 0;
+    const attachmentsToInsert: {
+      card_id: string;
+      file_name: string;
+      file_type: "image" | "video" | "file";
+      mime_type: string;
+      file_size: number;
+      storage_path: string;
+      public_url: string;
+    }[] = [];
+
+    const queueMissingAttachments = (
+      cardId: string,
+      atts: AzureWorkItemAttachmentMeta[]
+    ) => {
+      for (const att of atts) {
+        const storagePath = `azure:${att.azureId}`;
+        const key = `${cardId}::${storagePath}`;
+        if (existingAttKeys.has(key)) continue;
+        existingAttKeys.add(key);
+        attachmentsToInsert.push({
+          card_id: cardId,
+          file_name: att.fileName,
+          file_type: att.fileType,
+          mime_type: att.mimeType,
+          file_size: att.fileSize,
+          storage_path: storagePath,
+          public_url: att.proxyUrl,
+        });
+      }
+    };
 
     for (const wi of workItems) {
       const targetCol = resolveLocalColumnForAzureItem(wi, allCols);
@@ -1019,8 +1173,11 @@ export async function syncAzureDevOpsBoard(options?: {
           .single();
         if (insCardErr) throw insCardErr;
 
+        const createdRow = insertedCard as QaBoardCard;
+        queueMissingAttachments(createdRow.id, wi.attachments);
+
         await supabase.from("qa_board_card_history").insert({
-          card_id: (insertedCard as QaBoardCard).id,
+          card_id: createdRow.id,
           action: "importado",
           summary: `Importado do Azure DevOps #${wi.id} (${wi.workItemType}) em "${targetCol.title}"`,
           to_column_title: targetCol.title,
@@ -1028,11 +1185,17 @@ export async function syncAzureDevOpsBoard(options?: {
         });
         cardsImported++;
       } else if (existing.azure_origin === "azure") {
+        queueMissingAttachments(existing.id, wi.attachments);
+
         const revChanged = existing.azure_rev !== wi.rev;
         const colChanged =
           existing.column_id !== targetCol.id && Boolean(wi.boardColumn);
+        const descMissingMedia =
+          !existing.description?.includes(QA_AUTO_BLOCK_START) &&
+          wi.description.includes("![") &&
+          existing.description !== wi.description;
 
-        if (revChanged || colChanged) {
+        if (revChanged || colChanged || descMissingMedia) {
           const { error: updCardErr } = await supabase
             .from("qa_board_cards")
             .update({
@@ -1059,6 +1222,7 @@ export async function syncAzureDevOpsBoard(options?: {
         }
       } else {
         // Card originado no Quality Max: atualiza apenas metadados de leitura do DevOps sem sobrescrever texto local
+        queueMissingAttachments(existing.id, wi.attachments);
         await supabase
           .from("qa_board_cards")
           .update({
@@ -1069,6 +1233,16 @@ export async function syncAzureDevOpsBoard(options?: {
           })
           .eq("id", existing.id);
       }
+    }
+
+    let attachmentsImported = 0;
+    for (let i = 0; i < attachmentsToInsert.length; i += 50) {
+      const batch = attachmentsToInsert.slice(i, i + 50);
+      const { error: attInsErr } = await supabase
+        .from("qa_board_card_attachments")
+        .insert(batch);
+      if (attInsErr) throw attInsErr;
+      attachmentsImported += batch.length;
     }
 
     let cardsPushed = 0;
@@ -1130,6 +1304,7 @@ export async function syncAzureDevOpsBoard(options?: {
       cardsImported,
       cardsUpdated,
       cardsPushed,
+      attachmentsImported,
     };
   } catch (err) {
     const msg =

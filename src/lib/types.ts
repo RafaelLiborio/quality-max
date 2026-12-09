@@ -207,7 +207,7 @@ export interface QaBoardCardAttachment {
   id: string;
   card_id: string;
   file_name: string;
-  file_type: "image" | "video";
+  file_type: "image" | "video" | "file";
   mime_type: string;
   file_size: number;
   storage_path: string;

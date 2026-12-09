@@ -45,6 +45,25 @@ interface BoardCardItemProps {
   onSelectCard: (card: QaBoardCard) => void;
 }
 
+function extractMediaDedupeKey(raw: string): string {
+  if (!raw) return "";
+  if (raw.startsWith("azure:")) return raw.toLowerCase();
+  let candidate = raw;
+  if (raw.includes("/api/azure-devops/attachment")) {
+    const matchUrl = raw.match(/[?&]url=([^&]+)/);
+    if (matchUrl?.[1]) {
+      try {
+        candidate = decodeURIComponent(matchUrl[1]);
+      } catch {
+        candidate = matchUrl[1];
+      }
+    }
+  }
+  const guidMatch = candidate.match(/\/_apis\/wit\/attachments\/([0-9a-f-]+)/i);
+  if (guidMatch?.[1]) return `azure:${guidMatch[1].toLowerCase()}`;
+  return raw;
+}
+
 function formatDayMonth(iso?: string | null): string {
   if (!iso) return "";
   try {
@@ -102,9 +121,32 @@ export const BoardCardItem = React.memo(function BoardCardItem({
     return total > 0 ? { done, total } : null;
   }, [card.card_checklists]);
 
-  const firstImageUrl =
-    inlineImages[0] ?? attachments.find((a) => a.file_type === "image")?.public_url;
-  const totalImages = inlineImages.length + attachments.length;
+  const imageAttachments = useMemo(
+    () =>
+      attachments.filter(
+        (a) => a.file_type === "image" || a.mime_type?.startsWith("image/")
+      ),
+    [attachments]
+  );
+
+  const firstImageUrl = inlineImages[0] ?? imageAttachments[0]?.public_url;
+
+  const totalImages = useMemo(() => {
+    const keys = new Set<string>();
+    for (const imgUrl of inlineImages) {
+      const k = extractMediaDedupeKey(imgUrl);
+      if (k) keys.add(k);
+    }
+    for (const att of attachments) {
+      const k = extractMediaDedupeKey(
+        att.storage_path?.startsWith("azure:")
+          ? att.storage_path
+          : att.public_url
+      );
+      if (k) keys.add(k);
+    }
+    return keys.size;
+  }, [inlineImages, attachments]);
   const historyCount = card.history?.length ?? 0;
   const dateLabel = formatDayMonth(card.occurred_at || card.created_at);
   const devFirstName = developer?.name.trim().split(/\s+/)[0] ?? "";

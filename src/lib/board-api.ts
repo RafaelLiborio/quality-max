@@ -698,7 +698,7 @@ export async function uploadBoardCardAttachment(
 export async function deleteBoardCardAttachment(
   att: QaBoardCardAttachment
 ): Promise<void> {
-  if (att.storage_path) {
+  if (att.storage_path && !att.storage_path.startsWith("azure:")) {
     await supabase.storage
       .from(QA_ATTACHMENTS_BUCKET)
       .remove([att.storage_path]);

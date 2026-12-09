@@ -192,14 +192,17 @@ export function syncQaAutoBlockIntoDescription(
 
   if (QA_AUTO_BLOCK_REGEX.test(base)) {
     QA_AUTO_BLOCK_REGEX.lastIndex = 0;
-    const stripped = base.replace(QA_AUTO_BLOCK_REGEX, "\n\n").trim();
+    const stripped = base
+      .replace(QA_AUTO_BLOCK_REGEX, "\n\n")
+      .replace(/\n{3,}/g, "\n\n")
+      .trim();
     if (!block) return stripped;
-    return stripped ? `${stripped}\n\n${block}` : block;
+    return stripped ? `${block}\n\n${stripped}` : block;
   }
 
   if (!block) return base;
   const trimmed = base.trim();
-  return trimmed ? `${trimmed}\n\n${block}` : block;
+  return trimmed ? `${block}\n\n${trimmed}` : block;
 }
 
 export function parseAzureDevOpsBoardUrl(url: string): {

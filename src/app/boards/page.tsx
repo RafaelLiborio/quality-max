@@ -431,7 +431,7 @@ function BoardsWorkspaceInner() {
   };
 
   return (
-    <div className="flex h-full flex-col gap-4 pb-14">
+    <div className="flex h-full flex-col gap-3 pb-1">
       {/* Cabeçalho do Board Kanban */}
       <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-[var(--gmax-surface)] p-4 shadow-xs sm:p-5">
         <div className="flex items-center gap-3.5">
@@ -633,8 +633,8 @@ function BoardsWorkspaceInner() {
       {viewMode === "history" ? (
         <BoardHistoryView cards={filteredCards} onOpenCard={openExistingCard} />
       ) : (
-        <div className="qa-scroll flex-1 overflow-x-auto pb-2">
-          <div className="grid min-w-full grid-flow-col auto-cols-[minmax(300px,1fr)] items-start gap-5">
+        <div className="qa-scroll min-h-0 flex-1 overflow-x-auto pb-1">
+          <div className="grid min-h-full min-w-full grid-flow-col auto-cols-[minmax(300px,1fr)] items-stretch gap-5">
             {columns.map((col) => {
               const colCards = cardsByColumn.get(col.id) ?? [];
               const isDropTarget = dragOverColId === col.id;

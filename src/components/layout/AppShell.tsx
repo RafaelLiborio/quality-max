@@ -26,7 +26,6 @@ import {
 } from "lucide-react";
 import { ErpSidebar } from "./ErpSidebar";
 import { QaSplashLoader } from "./QaSplashLoader";
-import { ReportCornerPanel } from "./ReportCornerPanel";
 import { QualityMaxWordmark } from "@/components/brand/QualityMaxLogo";
 import { ErpIcon } from "@/components/ui/ErpIcon";
 import { HighlightText } from "@/components/ui/HighlightText";
@@ -708,10 +707,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <main className="qa-scroll min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
+          <main className="qa-scroll min-w-0 flex-1 overflow-y-auto px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-3">
             <div className="h-full">{children}</div>
           </main>
-          <ReportCornerPanel />
         </div>
       </div>
 
