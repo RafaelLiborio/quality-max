@@ -212,6 +212,8 @@ export interface QaAzureDevOpsSettingsPublic {
   updated_at: string;
 }
 
+export type QaTeamsDeliveryMode = "desktop" | "webhook";
+
 export type QaTeamsPayloadMode =
   | "unified"
   | "adaptive_card"
@@ -220,8 +222,10 @@ export type QaTeamsPayloadMode =
 export interface QaTeamsSettingsPublic {
   id: string;
   enabled: boolean;
+  delivery_mode: QaTeamsDeliveryMode;
   team_name: string;
   channel_name: string;
+  channel_link: string;
   payload_mode: QaTeamsPayloadMode;
   app_base_url: string;
   notify_on_card_create: boolean;

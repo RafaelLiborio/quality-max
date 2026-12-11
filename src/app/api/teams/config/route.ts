@@ -2,11 +2,13 @@ import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import {
   loadTeamsSettingsRow,
+  normalizeDeliveryMode,
   normalizePayloadMode,
   toPublicTeamsSettings,
   validateTeamsWebhookUrl,
 } from "@/lib/teams";
-import type { QaTeamsPayloadMode } from "@/lib/types";
+import { validateTeamsChannelLink } from "@/lib/teams-links";
+import type { QaTeamsDeliveryMode, QaTeamsPayloadMode } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -31,8 +33,10 @@ export async function POST(req: Request) {
   try {
     const body = (await req.json()) as {
       enabled?: boolean;
+      delivery_mode?: QaTeamsDeliveryMode;
       team_name?: string;
       channel_name?: string;
+      channel_link?: string;
       webhook_url?: string;
       clear_webhook?: boolean;
       payload_mode?: QaTeamsPayloadMode;
@@ -43,6 +47,15 @@ export async function POST(req: Request) {
 
     const existing = await loadTeamsSettingsRow();
     const now = new Date().toISOString();
+
+    let nextChannelLink = existing.channel_link || "";
+    if (body.channel_link !== undefined) {
+      const linkCheck = validateTeamsChannelLink(body.channel_link);
+      if (!linkCheck.ok) {
+        return NextResponse.json({ error: linkCheck.error }, { status: 400 });
+      }
+      nextChannelLink = linkCheck.normalized;
+    }
 
     let nextWebhook = existing.webhook_url;
     if (body.clear_webhook) {
@@ -67,8 +80,12 @@ export async function POST(req: Request) {
       .from("qa_teams_settings")
       .update({
         enabled: body.enabled ?? existing.enabled,
+        delivery_mode: normalizeDeliveryMode(
+          body.delivery_mode ?? existing.delivery_mode
+        ),
         team_name: (body.team_name ?? existing.team_name).trim() || "GerenteMax Geral",
         channel_name: (body.channel_name ?? existing.channel_name).trim() || "Cards",
+        channel_link: nextChannelLink,
         webhook_url: nextWebhook,
         payload_mode: normalizePayloadMode(
           body.payload_mode ?? existing.payload_mode

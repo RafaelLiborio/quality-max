@@ -8,14 +8,18 @@ import {
   CheckCircle2,
   ChevronDown,
   Copy,
+  ExternalLink,
   Eye,
   EyeOff,
+  Link2,
   Loader2,
   Lock,
   MessageSquareShare,
+  Monitor,
   Save,
   Send,
   Trash2,
+  Webhook,
   X,
 } from "lucide-react";
 import { useQa } from "@/context/QaContext";
@@ -25,7 +29,9 @@ import {
   saveTeamsConfig,
   testTeamsConnection,
 } from "@/lib/board-api";
+import { toTeamsDesktopProtocolUrl } from "@/lib/teams-links";
 import type {
+  QaTeamsDeliveryMode,
   QaTeamsPayloadMode,
   QaTeamsSettingsPublic,
 } from "@/lib/types";
@@ -87,12 +93,16 @@ export function TeamsConfigModal({
   const backdropMouseDownRef = useRef(false);
 
   const [enabled, setEnabled] = useState(config?.enabled ?? false);
+  const [deliveryMode, setDeliveryMode] = useState<QaTeamsDeliveryMode>(
+    config?.delivery_mode ?? "desktop"
+  );
   const [teamName, setTeamName] = useState(
     config?.team_name || "GerenteMax Geral"
   );
   const [channelName, setChannelName] = useState(
     config?.channel_name || "Cards"
   );
+  const [channelLink, setChannelLink] = useState(config?.channel_link || "");
   const [webhookUrl, setWebhookUrl] = useState("");
   const [showWebhook, setShowWebhook] = useState(false);
   const [payloadMode, setPayloadMode] = useState<QaTeamsPayloadMode>(
@@ -121,8 +131,10 @@ export function TeamsConfigModal({
   useEffect(() => {
     if (!open || !config) return;
     setEnabled(config.enabled);
+    setDeliveryMode(config.delivery_mode || "desktop");
     setTeamName(config.team_name || "GerenteMax Geral");
     setChannelName(config.channel_name || "Cards");
+    setChannelLink(config.channel_link || "");
     setWebhookUrl("");
     setPayloadMode(config.payload_mode || "unified");
     setAppBaseUrl(config.app_base_url || "https://quality-max.vercel.app");
@@ -145,8 +157,10 @@ export function TeamsConfigModal({
     try {
       const saved = await saveTeamsConfig({
         enabled,
+        delivery_mode: deliveryMode,
         team_name: teamName,
         channel_name: channelName,
+        channel_link: channelLink,
         webhook_url: webhookUrl.trim() ? webhookUrl.trim() : undefined,
         clear_webhook: clearWebhook,
         payload_mode: payloadMode,
@@ -177,7 +191,30 @@ export function TeamsConfigModal({
     }
   };
 
+  const cleanPreviewBase = (appBaseUrl || "https://quality-max.vercel.app")
+    .trim()
+    .replace(/\/+$/, "");
+
   const handleTest = async () => {
+    if (deliveryMode === "desktop") {
+      const sampleText = [
+        "4647 - [TESTE] Integração Quality Max ↔ Microsoft Teams",
+        "https://dev.azure.com/gerentemax-dev/GerenteMax/_boards/board/t/Front/Stories?workitem=4647",
+        `${cleanPreviewBase}/boards`,
+      ].join("\n");
+      try {
+        await navigator.clipboard.writeText(sampleText);
+      } catch {
+        // segue abrindo o Teams Desktop mesmo sem foco no clipboard
+      }
+      const targetUrl = toTeamsDesktopProtocolUrl(channelLink);
+      window.location.href = targetUrl;
+      notify(
+        `Texto de teste copiado e abrindo "${channelName || "Cards"}" no Teams Desktop!`
+      );
+      return;
+    }
+
     setTesting(true);
     setTestResult(null);
     try {
@@ -215,10 +252,6 @@ export function TeamsConfigModal({
       notify("Não foi possível copiar automaticamente.", "error");
     }
   };
-
-  const cleanPreviewBase = (appBaseUrl || "https://quality-max.vercel.app")
-    .trim()
-    .replace(/\/+$/, "");
 
   const webhookStatusLabel = config?.has_webhook
     ? config.webhook_source === "env"
@@ -272,7 +305,7 @@ export function TeamsConfigModal({
                     Integração Microsoft Teams
                   </h2>
                   <p className="text-xs text-[var(--gmax-text-muted)]">
-                    Posta automaticamente no canal{" "}
+                    Prepara ou posta no canal{" "}
                     <strong>{channelName || "Cards"}</strong>{" "}
                     <strong>apenas ao criar</strong> um Card ou Bug novo (nunca em edições ou sincronizações).
                   </p>
@@ -318,6 +351,79 @@ export function TeamsConfigModal({
                 </div>
               </div>
 
+              {/* Modo de Integração */}
+              <div>
+                <label className="mb-2 block text-xs font-bold text-[var(--gmax-text)]">
+                  Modo de Integração
+                </label>
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryMode("desktop")}
+                    className={cn(
+                      "flex items-start gap-3 rounded-2xl border p-3.5 text-left transition-colors",
+                      deliveryMode === "desktop"
+                        ? "border-indigo-500/70 bg-indigo-500/10"
+                        : "bg-[var(--gmax-bg)]/60 hover:border-indigo-400/50"
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl",
+                        deliveryMode === "desktop"
+                          ? "bg-indigo-600 text-white"
+                          : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)]"
+                      )}
+                    >
+                      <Monitor className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="text-xs font-bold text-[var(--gmax-text)]">
+                          Teams Desktop (Sem login)
+                        </span>
+                        <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
+                          Recomendado
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--gmax-text-muted)]">
+                        Prepara título e links prontos e abre o canal direto no Teams Desktop. Não conecta sua conta.
+                      </p>
+                    </div>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryMode("webhook")}
+                    className={cn(
+                      "flex items-start gap-3 rounded-2xl border p-3.5 text-left transition-colors",
+                      deliveryMode === "webhook"
+                        ? "border-indigo-500/70 bg-indigo-500/10"
+                        : "bg-[var(--gmax-bg)]/60 hover:border-indigo-400/50"
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl",
+                        deliveryMode === "webhook"
+                          ? "bg-indigo-600 text-white"
+                          : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)]"
+                      )}
+                    >
+                      <Webhook className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="text-xs font-bold text-[var(--gmax-text)]">
+                        Webhook Automático
+                      </div>
+                      <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--gmax-text-muted)]">
+                        Envia direto por HTTP via URL do Power Automate / Workflows (opcional).
+                      </p>
+                    </div>
+                  </button>
+                </div>
+              </div>
+
               {/* Toggles */}
               <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
                 <button
@@ -335,7 +441,7 @@ export function TeamsConfigModal({
                       Integração Ativa
                     </div>
                     <div className="text-[11px] text-[var(--gmax-text-muted)]">
-                      Habilita envios ao Teams
+                      Habilita ao criar itens
                     </div>
                   </div>
                   <span
@@ -368,7 +474,7 @@ export function TeamsConfigModal({
                       Ao criar Card
                     </div>
                     <div className="text-[11px] text-[var(--gmax-text-muted)]">
-                      Posta novos cards raiz
+                      Novos cards raiz
                     </div>
                   </div>
                   <span
@@ -398,7 +504,7 @@ export function TeamsConfigModal({
                       Ao criar Bug
                     </div>
                     <div className="text-[11px] text-[var(--gmax-text-muted)]">
-                      Posta novos bugs filhos
+                      Novos bugs filhos
                     </div>
                   </div>
                   <span
@@ -414,56 +520,98 @@ export function TeamsConfigModal({
                 </button>
               </div>
 
-              {/* Webhook URL */}
-              <div>
-                <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
-                  <label className="text-xs font-bold text-[var(--gmax-text)]">
-                    URL do Webhook (Teams Workflows / Power Automate)
-                  </label>
-                  <span className="text-[11px] font-medium text-[var(--gmax-text-muted)]">
-                    {webhookStatusLabel}
-                  </span>
-                </div>
-                <div className="flex items-center gap-2">
-                  <div className="relative flex-1">
+              {deliveryMode === "desktop" ? (
+                <div className="space-y-4">
+                  <div>
+                    <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-[var(--gmax-text)]">
+                      <Link2 className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                      <span>Link do Canal no Teams Desktop</span>
+                    </label>
                     <input
-                      type={showWebhook ? "text" : "password"}
-                      value={webhookUrl}
-                      onChange={(e) => setWebhookUrl(e.target.value)}
-                      placeholder={
-                        config?.has_webhook
-                          ? "Deixe em branco para manter o webhook atual ou cole um novo..."
-                          : "https://prod-xx.brazilsouth.logic.azure.com/workflows/..."
-                      }
-                      className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-bg)] py-2 pr-10 pl-3.5 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                      type="url"
+                      value={channelLink}
+                      onChange={(e) => setChannelLink(e.target.value)}
+                      placeholder="https://teams.microsoft.com/l/channel/..."
+                      className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
                     />
-                    <button
-                      type="button"
-                      onClick={() => setShowWebhook((v) => !v)}
-                      title={showWebhook ? "Ocultar URL" : "Mostrar URL"}
-                      className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-lg p-1 text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
-                    >
-                      {showWebhook ? (
-                        <EyeOff className="h-4 w-4" />
-                      ) : (
-                        <Eye className="h-4 w-4" />
-                      )}
-                    </button>
+                    <p className="mt-1.5 text-[11px] text-[var(--gmax-text-muted)]">
+                      Opcional, mas recomendado: sem ele abre apenas o Teams Desktop; com o link do canal, abre direto dentro de{" "}
+                      <strong>{channelName || "Cards"} 🔒</strong>.
+                    </p>
                   </div>
-                  {config?.has_webhook && config.webhook_source === "db" && (
-                    <button
-                      type="button"
-                      disabled={saving}
-                      onClick={() => void handleSave(true)}
-                      title="Remover webhook salvo"
-                      className="inline-flex h-[42px] items-center gap-1.5 rounded-xl border border-rose-200 px-3 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-60 dark:border-rose-800 dark:text-rose-400"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>Limpar</span>
-                    </button>
-                  )}
+
+                  <div className="rounded-2xl border border-indigo-200/70 bg-indigo-50/60 p-4 text-xs text-indigo-950 dark:border-indigo-800/60 dark:bg-indigo-950/35 dark:text-indigo-100">
+                    <div className="mb-1.5 font-bold">
+                      Como pegar o link em 10 segundos no Teams Desktop (sem login):
+                    </div>
+                    <ol className="list-decimal space-y-1 pl-4 text-[11.5px] leading-relaxed opacity-95">
+                      <li>
+                        No seu <strong>Teams Desktop</strong>, clique nos{" "}
+                        <strong>3 pontinhos (...)</strong> ao lado do canal{" "}
+                        <strong>Cards 🔒</strong> → <strong>Copiar link do canal</strong>{" "}
+                        (<em>Obter link do canal</em>).
+                      </li>
+                      <li>
+                        Cole esse link no campo acima, ative{" "}
+                        <strong>Integração Ativa</strong> e clique em <strong>Salvar</strong>.
+                      </li>
+                      <li>
+                        Sempre que você criar um Card ou Bug novo no Quality Max, o sistema copia os textos no padrão exato e abre direto o canal no Teams Desktop para você colar e postar.
+                      </li>
+                    </ol>
+                  </div>
                 </div>
-              </div>
+              ) : (
+                <div>
+                  <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                    <label className="text-xs font-bold text-[var(--gmax-text)]">
+                      URL do Webhook (Teams Workflows / Power Automate)
+                    </label>
+                    <span className="text-[11px] font-medium text-[var(--gmax-text-muted)]">
+                      {webhookStatusLabel}
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    <div className="relative flex-1">
+                      <input
+                        type={showWebhook ? "text" : "password"}
+                        value={webhookUrl}
+                        onChange={(e) => setWebhookUrl(e.target.value)}
+                        placeholder={
+                          config?.has_webhook
+                            ? "Deixe em branco para manter o webhook atual ou cole um novo..."
+                            : "https://prod-xx.brazilsouth.logic.azure.com/workflows/..."
+                        }
+                        className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-bg)] py-2 pr-10 pl-3.5 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowWebhook((v) => !v)}
+                        title={showWebhook ? "Ocultar URL" : "Mostrar URL"}
+                        className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-lg p-1 text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+                      >
+                        {showWebhook ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                    {config?.has_webhook && config.webhook_source === "db" && (
+                      <button
+                        type="button"
+                        disabled={saving}
+                        onClick={() => void handleSave(true)}
+                        title="Remover webhook salvo"
+                        className="inline-flex h-[42px] items-center gap-1.5 rounded-xl border border-rose-200 px-3 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-60 dark:border-rose-800 dark:text-rose-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Limpar</span>
+                      </button>
+                    )}
+                  </div>
+                </div>
+              )}
 
               {/* Equipe, Canal, URL Base & Formato */}
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
@@ -493,7 +641,7 @@ export function TeamsConfigModal({
                   />
                 </div>
 
-                <div>
+                <div className={cn(deliveryMode === "desktop" && "sm:col-span-2")}>
                   <label className="mb-1.5 block text-xs font-bold text-[var(--gmax-text)]">
                     URL pública do Quality Max
                   </label>
@@ -506,90 +654,88 @@ export function TeamsConfigModal({
                   />
                 </div>
 
-                <div>
-                  <label className="mb-1.5 block text-xs font-bold text-[var(--gmax-text)]">
-                    Formato do Payload
-                  </label>
-                  <CustomSelect
-                    value={payloadMode}
-                    onChange={(v) => setPayloadMode(v as QaTeamsPayloadMode)}
-                    options={PAYLOAD_MODE_OPTIONS}
-                  />
-                </div>
+                {deliveryMode === "webhook" && (
+                  <div>
+                    <label className="mb-1.5 block text-xs font-bold text-[var(--gmax-text)]">
+                      Formato do Payload
+                    </label>
+                    <CustomSelect
+                      value={payloadMode}
+                      onChange={(v) => setPayloadMode(v as QaTeamsPayloadMode)}
+                      options={PAYLOAD_MODE_OPTIONS}
+                    />
+                  </div>
+                )}
               </div>
 
-              {/* Guia passo a passo para canal privado Cards */}
-              <div className="rounded-2xl border bg-[var(--gmax-bg)]/55">
-                <button
-                  type="button"
-                  onClick={() => setGuideOpen((v) => !v)}
-                  className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
-                >
-                  <div className="flex items-center gap-2">
-                    <BellRing className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
-                    <span className="text-xs font-bold text-[var(--gmax-text)]">
-                      Passo a passo para configurar no canal privado &ldquo;Cards 🔒&rdquo; (Teams / Power Automate)
-                    </span>
-                  </div>
-                  <ChevronDown
-                    className={cn(
-                      "h-4 w-4 text-[var(--gmax-text-muted)] transition-transform",
-                      guideOpen && "rotate-180"
-                    )}
-                  />
-                </button>
-
-                <AnimatedCollapse open={guideOpen}>
-                  <div className="space-y-3 border-t px-4 py-3.5 text-xs text-[var(--gmax-text-muted)]">
-                    <ol className="list-decimal space-y-2 pl-4 leading-relaxed">
-                      <li>
-                        No Microsoft Teams, clique nos <strong>3 pontinhos (...)</strong> ao lado do canal{" "}
-                        <strong>Cards 🔒</strong> e abra <strong>Fluxos de trabalho (Workflows)</strong> — ou acesse o{" "}
-                        <strong>Power Automate</strong> e crie um fluxo instantâneo com gatilho{" "}
-                        <strong>&ldquo;Quando uma solicitação HTTP for recebida&rdquo;</strong> (quem pode acionar: <em>Qualquer pessoa</em>).
-                      </li>
-                      <li>
-                        <strong className="text-amber-700 dark:text-amber-300">
-                          Importante para canal privado (cadeado 🔒):
-                        </strong>{" "}
-                        na ação <strong>&ldquo;Postar mensagem em um chat ou canal&rdquo;</strong>, altere o campo{" "}
-                        <strong>Postar como</strong> para <strong>Usuário (User)</strong> — o robô padrão do Flow Bot não tem permissão em canais privados.
-                      </li>
-                      <li>
-                        Em <strong>Postar em</strong> escolha <strong>Canal</strong>, selecione a equipe{" "}
-                        <strong>GerenteMax Geral</strong> e o canal <strong>Cards</strong>. Mapeie{" "}
-                        <strong>Assunto = <code>subject</code></strong> e{" "}
-                        <strong>Mensagem = <code>htmlBody</code></strong> usando o schema JSON abaixo.
-                      </li>
-                      <li>
-                        Salve o fluxo no Power Automate, copie a <strong>URL HTTP POST</strong> gerada, cole no campo{" "}
-                        <strong>URL do Webhook</strong> acima e clique em <strong>Testar envio no Teams</strong>.
-                      </li>
-                    </ol>
-
-                    <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-[var(--gmax-surface)] px-3 py-2">
-                      <span className="text-[11px] font-semibold text-[var(--gmax-text)]">
-                        Schema JSON pronto para &ldquo;Quando uma solicitação HTTP for recebida&rdquo;
+              {/* Guia passo a passo para Webhook (modo webhook) */}
+              {deliveryMode === "webhook" && (
+                <div className="rounded-2xl border bg-[var(--gmax-bg)]/55">
+                  <button
+                    type="button"
+                    onClick={() => setGuideOpen((v) => !v)}
+                    className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+                  >
+                    <div className="flex items-center gap-2">
+                      <BellRing className="h-4 w-4 text-indigo-600 dark:text-indigo-400" />
+                      <span className="text-xs font-bold text-[var(--gmax-text)]">
+                        Passo a passo para Webhook no canal privado &ldquo;Cards 🔒&rdquo; (Power Automate)
                       </span>
-                      <button
-                        type="button"
-                        onClick={() => void handleCopySchema()}
-                        className="inline-flex items-center gap-1.5 rounded-lg border bg-[var(--gmax-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--gmax-blue)] hover:border-[var(--gmax-blue)]"
-                      >
-                        {copiedSchema ? (
-                          <Check className="h-3 w-3 text-emerald-600" />
-                        ) : (
-                          <Copy className="h-3 w-3" />
-                        )}
-                        <span>{copiedSchema ? "Copiado!" : "Copiar Schema JSON"}</span>
-                      </button>
                     </div>
-                  </div>
-                </AnimatedCollapse>
-              </div>
+                    <ChevronDown
+                      className={cn(
+                        "h-4 w-4 text-[var(--gmax-text-muted)] transition-transform",
+                        guideOpen && "rotate-180"
+                      )}
+                    />
+                  </button>
 
-              {/* Resultado do teste */}
-              {testResult && (
+                  <AnimatedCollapse open={guideOpen}>
+                    <div className="space-y-3 border-t px-4 py-3.5 text-xs text-[var(--gmax-text-muted)]">
+                      <ol className="list-decimal space-y-2 pl-4 leading-relaxed">
+                        <li>
+                          No Power Automate (<code>make.powerautomate.com</code>), crie um fluxo com gatilho{" "}
+                          <strong>&ldquo;Quando uma solicitação HTTP for recebida&rdquo;</strong> e ação{" "}
+                          <strong>&ldquo;Postar mensagem em um chat ou canal&rdquo;</strong>.
+                        </li>
+                        <li>
+                          <strong className="text-amber-700 dark:text-amber-300">
+                            Importante para canal privado (cadeado 🔒):
+                          </strong>{" "}
+                          altere <strong>Postar como</strong> para <strong>Usuário (User)</strong> e mapeie{" "}
+                          <strong>Assunto = <code>subject</code></strong> e{" "}
+                          <strong>Mensagem = <code>htmlBody</code></strong>.
+                        </li>
+                        <li>
+                          Salve o fluxo, copie a <strong>URL HTTP POST</strong> gerada, cole acima e clique em{" "}
+                          <strong>Testar envio no Teams</strong>.
+                        </li>
+                      </ol>
+
+                      <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-[var(--gmax-surface)] px-3 py-2">
+                        <span className="text-[11px] font-semibold text-[var(--gmax-text)]">
+                          Schema JSON para o gatilho HTTP do Power Automate
+                        </span>
+                        <button
+                          type="button"
+                          onClick={() => void handleCopySchema()}
+                          className="inline-flex items-center gap-1.5 rounded-lg border bg-[var(--gmax-bg)] px-2.5 py-1 text-[11px] font-bold text-[var(--gmax-blue)] hover:border-[var(--gmax-blue)]"
+                        >
+                          {copiedSchema ? (
+                            <Check className="h-3 w-3 text-emerald-600" />
+                          ) : (
+                            <Copy className="h-3 w-3" />
+                          )}
+                          <span>{copiedSchema ? "Copiado!" : "Copiar Schema JSON"}</span>
+                        </button>
+                      </div>
+                    </div>
+                  </AnimatedCollapse>
+                </div>
+              )}
+
+              {/* Resultado do teste (webhook) */}
+              {deliveryMode === "webhook" && testResult && (
                 <div
                   className={cn(
                     "rounded-2xl border p-4 text-xs",
@@ -603,7 +749,7 @@ export function TeamsConfigModal({
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
                       <span>
                         Mensagem de teste aceita pelo Microsoft Teams para o canal &ldquo;
-                        {testResult.channelName || channelName}&rdquo;! Verifique no Teams se o post apareceu.
+                        {testResult.channelName || channelName}&rdquo;!
                       </span>
                     </div>
                   ) : (
@@ -613,7 +759,7 @@ export function TeamsConfigModal({
               )}
 
               {/* Último envio */}
-              {config?.last_sent_at && (
+              {deliveryMode === "webhook" && config?.last_sent_at && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-[var(--gmax-bg)]/50 px-3.5 py-2.5 text-xs text-[var(--gmax-text-muted)]">
                   <span>
                     Último envio ao Teams:{" "}
@@ -640,10 +786,16 @@ export function TeamsConfigModal({
               >
                 {testing ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : deliveryMode === "desktop" ? (
+                  <ExternalLink className="h-3.5 w-3.5" />
                 ) : (
                   <Send className="h-3.5 w-3.5" />
                 )}
-                <span>Testar envio no Teams</span>
+                <span>
+                  {deliveryMode === "desktop"
+                    ? "Testar no Teams Desktop"
+                    : "Testar envio no Teams"}
+                </span>
               </button>
 
               <div className="flex items-center gap-2">

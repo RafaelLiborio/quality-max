@@ -1,6 +1,7 @@
 import { supabase } from "./supabase";
 import type {
   QaBoardCard,
+  QaTeamsDeliveryMode,
   QaTeamsPayloadMode,
   QaTeamsSettingsPublic,
 } from "./types";
@@ -8,8 +9,10 @@ import type {
 export interface QaTeamsSettingsRow {
   id: string;
   enabled: boolean;
+  delivery_mode: QaTeamsDeliveryMode;
   team_name: string;
   channel_name: string;
+  channel_link: string;
   webhook_url: string;
   payload_mode: QaTeamsPayloadMode;
   app_base_url: string;
@@ -45,6 +48,12 @@ function escapeHtml(value: string): string {
     .replace(/>/g, "&gt;")
     .replace(/"/g, "&quot;")
     .replace(/'/g, "&#39;");
+}
+
+export function normalizeDeliveryMode(
+  raw?: string | null
+): QaTeamsDeliveryMode {
+  return raw === "webhook" ? "webhook" : "desktop";
 }
 
 export function normalizePayloadMode(raw?: string | null): QaTeamsPayloadMode {
@@ -135,8 +144,10 @@ export function toPublicTeamsSettings(
   return {
     id: row.id,
     enabled: Boolean(row.enabled),
+    delivery_mode: normalizeDeliveryMode(row.delivery_mode),
     team_name: row.team_name || "GerenteMax Geral",
     channel_name: row.channel_name || "Cards",
+    channel_link: (row.channel_link || "").trim(),
     payload_mode: normalizePayloadMode(row.payload_mode),
     app_base_url: (row.app_base_url || DEFAULT_APP_BASE_URL)
       .trim()
@@ -379,6 +390,9 @@ export async function notifyTeamsForNewCard(cardId: string): Promise<{
 
   if (!settings.enabled) {
     return { ok: true, skipped: true, reason: "disabled" };
+  }
+  if (normalizeDeliveryMode(settings.delivery_mode) === "desktop") {
+    return { ok: true, skipped: true, reason: "desktop_mode" };
   }
   if (!webhookUrl) {
     return { ok: true, skipped: true, reason: "no_webhook" };

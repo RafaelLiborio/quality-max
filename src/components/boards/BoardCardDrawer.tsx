@@ -65,6 +65,10 @@ import { upsertScreenProgression } from "@/lib/qa-api";
 import { hasInlineDataImageHtml } from "@/lib/clipboard-html";
 import { detectScreenForCard } from "@/lib/screen-matcher";
 import {
+  buildTeamsPostDraft,
+  type TeamsPostDraft,
+} from "@/lib/teams-links";
+import {
   BOARD_TYPE_META,
   BUG_SEVERITY_OPTIONS,
   type QaAzureDevOpsSettingsPublic,
@@ -73,6 +77,7 @@ import {
   type QaBoardColumn,
   type QaBoardWorkItemType,
   type QaCardChecklistSnapshot,
+  type QaTeamsSettingsPublic,
 } from "@/lib/types";
 import { cn, formatDateTimeBr, formatShortDateBr } from "@/lib/utils";
 
@@ -85,10 +90,12 @@ interface BoardCardDrawerProps {
   parentCardForBug?: QaBoardCard | null;
   allCards?: QaBoardCard[];
   azureConfig?: QaAzureDevOpsSettingsPublic | null;
+  teamsConfig?: QaTeamsSettingsPublic | null;
   onClose: () => void;
   onSaved: () => Promise<void>;
   onSwitchToCard?: (target: QaBoardCard) => void;
   onStartLaunchBug?: (parent: QaBoardCard) => void;
+  onOpenTeamsDesktopPost?: (post: TeamsPostDraft) => void;
 }
 
 function toLocalDateTimeInput(iso?: string | null): string {
@@ -174,10 +181,12 @@ function BoardCardDrawerContent({
   parentCardForBug = null,
   allCards = [],
   azureConfig = null,
+  teamsConfig = null,
   onClose,
   onSaved,
   onSwitchToCard,
   onStartLaunchBug,
+  onOpenTeamsDesktopPost,
 }: BoardCardDrawerProps) {
   const {
     developers,
@@ -845,6 +854,7 @@ function BoardCardDrawerContent({
 
       if (!card) {
         let azureCreatedId: number | null = null;
+        let azureCreatedUrl: string | null = null;
         let azureErrorText: string | null = null;
 
         if (pushToAzureOnCreate && azureCanPush) {
@@ -852,6 +862,7 @@ function BoardCardDrawerContent({
             const pushRes = await pushBoardCardToAzureDevOps(savedCard.id);
             if (pushRes.azure_work_item_id) {
               azureCreatedId = pushRes.azure_work_item_id;
+              azureCreatedUrl = pushRes.azure_work_item_url ?? null;
             }
           } catch (pushErr) {
             azureErrorText =
@@ -859,17 +870,49 @@ function BoardCardDrawerContent({
           }
         }
 
-        // Notifica o Microsoft Teams APENAS na criação de um card/bug novo (isolado para não afetar DevOps)
+        // Notifica/prepara post no Microsoft Teams APENAS na criação de um card/bug novo (isolado para nunca afetar DevOps)
         let teamsPosted = false;
+        let teamsPreparedDesktop = false;
         let teamsErrorText: string | null = null;
-        try {
-          const teamsRes = await notifyTeamsCardCreated(savedCard.id);
-          if (teamsRes.sent) teamsPosted = true;
-        } catch (teamsErr) {
-          teamsErrorText =
-            teamsErr instanceof Error
-              ? teamsErr.message
-              : "Erro ao postar no Teams.";
+        const isBug =
+          savedCard.work_item_type === "bug" ||
+          savedCard.parent_card_id != null ||
+          savedCard.azure_parent_work_item_id != null;
+        const shouldNotifyTeams = Boolean(
+          teamsConfig?.enabled &&
+            (isBug
+              ? teamsConfig.notify_on_bug_create
+              : teamsConfig.notify_on_card_create)
+        );
+
+        if (shouldNotifyTeams && teamsConfig?.delivery_mode === "desktop") {
+          const draft = buildTeamsPostDraft({
+            card: {
+              ...savedCard,
+              azure_work_item_id:
+                azureCreatedId ?? savedCard.azure_work_item_id,
+              azure_work_item_url:
+                azureCreatedUrl ?? savedCard.azure_work_item_url,
+            },
+            azureConfig,
+            appBaseUrl: teamsConfig.app_base_url,
+            channelLink: teamsConfig.channel_link,
+          });
+          onOpenTeamsDesktopPost?.(draft);
+          teamsPreparedDesktop = true;
+        } else if (
+          !teamsConfig ||
+          (shouldNotifyTeams && teamsConfig.delivery_mode === "webhook")
+        ) {
+          try {
+            const teamsRes = await notifyTeamsCardCreated(savedCard.id);
+            if (teamsRes.sent) teamsPosted = true;
+          } catch (teamsErr) {
+            teamsErrorText =
+              teamsErr instanceof Error
+                ? teamsErr.message
+                : "Erro ao postar no Teams.";
+          }
         }
 
         if (azureErrorText) {
@@ -881,12 +924,16 @@ function BoardCardDrawerContent({
           notify(
             teamsPosted
               ? `Card criado, lançado no Azure DevOps (#${azureCreatedId}) e postado no Teams!`
+              : teamsPreparedDesktop
+              ? `Card criado e lançado no Azure DevOps (#${azureCreatedId})! Post do Teams copiado.`
               : `Card criado e lançado no Azure DevOps (#${azureCreatedId})!`
           );
         } else {
           notify(
             teamsPosted
               ? "Card criado no board e postado no Teams!"
+              : teamsPreparedDesktop
+              ? "Card criado no board! Post do Teams copiado."
               : "Card criado no board!"
           );
         }

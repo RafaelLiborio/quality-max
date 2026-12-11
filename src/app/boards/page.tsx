@@ -29,7 +29,9 @@ import {
   useBoardWorkspaceState,
 } from "@/components/boards/BoardWorkspaceFilter";
 import { TeamsConfigModal } from "@/components/boards/TeamsConfigModal";
+import { TeamsDesktopPostModal } from "@/components/boards/TeamsDesktopPostModal";
 import { RetentionConfigModal } from "@/components/qa/RetentionConfigModal";
+import type { TeamsPostDraft } from "@/lib/teams-links";
 import {
   fetchAzureDevOpsConfig,
   fetchBoardData,
@@ -82,7 +84,17 @@ function BoardsWorkspaceInner() {
   const [teamsConfig, setTeamsConfig] =
     useState<QaTeamsSettingsPublic | null>(null);
   const [teamsModalOpen, setTeamsModalOpen] = useState(false);
+  const [teamsPostDraft, setTeamsPostDraft] = useState<TeamsPostDraft | null>(
+    null
+  );
   const handledCardDeepLinkRef = useRef<string | null>(null);
+
+  const teamsActive = Boolean(
+    teamsConfig?.enabled &&
+      (teamsConfig.delivery_mode === "desktop"
+        ? Boolean(teamsConfig.channel_link)
+        : teamsConfig.has_webhook)
+  );
 
   // Filtros
   const [searchQuery, setSearchQuery] = useState("");
@@ -943,7 +955,7 @@ function BoardsWorkspaceInner() {
             onClick={() => setTeamsModalOpen(true)}
             className={cn(
               "inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-transform active:scale-97",
-              teamsConfig?.enabled && teamsConfig?.has_webhook
+              teamsActive
                 ? "border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200"
                 : "bg-[var(--gmax-surface)] text-[var(--gmax-text)] hover:border-indigo-500 hover:text-indigo-600 dark:hover:text-indigo-300"
             )}
@@ -951,7 +963,7 @@ function BoardsWorkspaceInner() {
           >
             <MessageSquareShare className="h-4 w-4" />
             <span>Teams</span>
-            {teamsConfig?.enabled && teamsConfig?.has_webhook && (
+            {teamsActive && (
               <span className="h-2 w-2 rounded-full bg-emerald-500" />
             )}
           </button>
@@ -1330,10 +1342,12 @@ function BoardsWorkspaceInner() {
         parentCardForBug={bugParentCard}
         allCards={cards}
         azureConfig={azureConfig}
+        teamsConfig={teamsConfig}
         onClose={handleCloseCardModal}
         onSaved={handleBoardReload}
         onSwitchToCard={openExistingCard}
         onStartLaunchBug={openLaunchBugModal}
+        onOpenTeamsDesktopPost={setTeamsPostDraft}
       />
 
       {/* Drawer Configuração das Colunas */}
@@ -1364,6 +1378,12 @@ function BoardsWorkspaceInner() {
         config={teamsConfig}
         onClose={() => setTeamsModalOpen(false)}
         onConfigUpdated={setTeamsConfig}
+      />
+
+      <TeamsDesktopPostModal
+        post={teamsPostDraft}
+        channelName={teamsConfig?.channel_name || "Cards"}
+        onClose={() => setTeamsPostDraft(null)}
       />
     </div>
   );

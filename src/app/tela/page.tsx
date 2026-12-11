@@ -53,12 +53,14 @@ import {
 import { ScreenChecklistRunCard } from "@/components/qa/ScreenChecklistRunCard";
 import { ProgressionStatusManagerModal } from "@/components/qa/ProgressionStatusManagerModal";
 import { RetentionConfigModal } from "@/components/qa/RetentionConfigModal";
+import { TeamsDesktopPostModal } from "@/components/boards/TeamsDesktopPostModal";
 import { useQa } from "@/context/QaContext";
 import {
   deleteBoardCardAttachment,
   extractDescriptionImages,
   fetchAzureDevOpsConfig,
   fetchScreenBoardContext,
+  fetchTeamsConfig,
   notifyTeamsCardCreated,
   pushBoardCardToAzureDevOps,
   resolveTargetColumnForStatus,
@@ -66,6 +68,10 @@ import {
   syncScreenReviewToBoardCard,
   uploadBoardCardAttachment,
 } from "@/lib/board-api";
+import {
+  buildTeamsPostDraft,
+  type TeamsPostDraft,
+} from "@/lib/teams-links";
 import {
   checklistRunToCardSnapshot,
   checklistTemplateToCardSnapshot,
@@ -94,6 +100,7 @@ import {
   type QaChecklistRun,
   type QaScreenReviewHistory,
   type QaScreenStatus,
+  type QaTeamsSettingsPublic,
 } from "@/lib/types";
 import { cn, formatDateTimeBr, formatShortDateBr } from "@/lib/utils";
 
@@ -201,6 +208,11 @@ function ScreenWorkspaceInner() {
   );
   const [azureConfig, setAzureConfig] =
     useState<QaAzureDevOpsSettingsPublic | null>(null);
+  const [teamsConfig, setTeamsConfig] =
+    useState<QaTeamsSettingsPublic | null>(null);
+  const [teamsPostDraft, setTeamsPostDraft] = useState<TeamsPostDraft | null>(
+    null
+  );
   const [cardTitle, setCardTitle] = useState("");
   const [columnId, setColumnId] = useState("");
   const [columnManuallyPicked, setColumnManuallyPicked] = useState(false);
@@ -342,6 +354,7 @@ function ScreenWorkspaceInner() {
 
   useEffect(() => {
     fetchAzureDevOpsConfig().then(setAzureConfig).catch(() => {});
+    fetchTeamsConfig().then(setTeamsConfig).catch(() => {});
   }, []);
 
   useEffect(() => {
@@ -801,6 +814,9 @@ function ScreenWorkspaceInner() {
           setPendingScreenFiles([]);
         }
 
+        let pushedAzureId: number | null = null;
+        let pushedAzureUrl: string | null = null;
+
         if (syncedCard && azureCanPush) {
           if (
             isCreatingCard &&
@@ -810,6 +826,8 @@ function ScreenWorkspaceInner() {
             try {
               const pushRes = await pushBoardCardToAzureDevOps(syncedCard.id);
               if (pushRes.azure_work_item_id) {
+                pushedAzureId = pushRes.azure_work_item_id;
+                pushedAzureUrl = pushRes.azure_work_item_url ?? null;
                 azureSyncMsg = `Verificação salva e card #${syncedCard.code} lançado no Azure DevOps (#${pushRes.azure_work_item_id})!`;
               }
             } catch (pushErr) {
@@ -831,20 +849,52 @@ function ScreenWorkspaceInner() {
           }
         }
 
-        // Notifica Microsoft Teams APENAS quando cria um card novo (isolado para nunca afetar DevOps)
+        // Notifica/prepara post no Microsoft Teams APENAS quando cria um card novo (isolado para nunca afetar DevOps)
         if (isCreatingCard && syncedCard) {
-          try {
-            const teamsRes = await notifyTeamsCardCreated(syncedCard.id);
-            if (teamsRes.sent) {
-              azureSyncMsg = azureSyncMsg
-                ? `${azureSyncMsg.replace(/!$/, "")} e postado no Teams!`
-                : `Verificação salva, card #${syncedCard.code} criado e postado no Teams!`;
+          const isBug =
+            syncedCard.work_item_type === "bug" ||
+            syncedCard.parent_card_id != null ||
+            syncedCard.azure_parent_work_item_id != null;
+          const shouldNotifyTeams = Boolean(
+            teamsConfig?.enabled &&
+              (isBug
+                ? teamsConfig.notify_on_bug_create
+                : teamsConfig.notify_on_card_create)
+          );
+          if (shouldNotifyTeams && teamsConfig?.delivery_mode === "desktop") {
+            const draft = buildTeamsPostDraft({
+              card: {
+                ...syncedCard,
+                azure_work_item_id:
+                  pushedAzureId ?? syncedCard.azure_work_item_id,
+                azure_work_item_url:
+                  pushedAzureUrl ?? syncedCard.azure_work_item_url,
+              },
+              azureConfig,
+              appBaseUrl: teamsConfig.app_base_url,
+              channelLink: teamsConfig.channel_link,
+            });
+            setTeamsPostDraft(draft);
+            azureSyncMsg = azureSyncMsg
+              ? `${azureSyncMsg} Post do Teams copiado.`
+              : `Verificação salva e card #${syncedCard.code} criado! Post do Teams copiado.`;
+          } else if (
+            !teamsConfig ||
+            (shouldNotifyTeams && teamsConfig.delivery_mode === "webhook")
+          ) {
+            try {
+              const teamsRes = await notifyTeamsCardCreated(syncedCard.id);
+              if (teamsRes.sent) {
+                azureSyncMsg = azureSyncMsg
+                  ? `${azureSyncMsg.replace(/!$/, "")} e postado no Teams!`
+                  : `Verificação salva, card #${syncedCard.code} criado e postado no Teams!`;
+              }
+            } catch (tErr) {
+              teamsError =
+                tErr instanceof Error
+                  ? tErr.message
+                  : "Erro ao postar no Microsoft Teams.";
             }
-          } catch (tErr) {
-            teamsError =
-              tErr instanceof Error
-                ? tErr.message
-                : "Erro ao postar no Microsoft Teams.";
           }
         }
       } catch (syncErr) {
@@ -2173,6 +2223,7 @@ function ScreenWorkspaceInner() {
         parentCardForBug={drawerBugParentCard}
         allCards={screenCards}
         azureConfig={azureConfig}
+        teamsConfig={teamsConfig}
         onClose={() => {
           setCardDrawerOpen(false);
           setDrawerEditingCardId(null);
@@ -2190,6 +2241,13 @@ function ScreenWorkspaceInner() {
           setDrawerEditingCardId(null);
           setDrawerBugParentCard(parent);
         }}
+        onOpenTeamsDesktopPost={setTeamsPostDraft}
+      />
+
+      <TeamsDesktopPostModal
+        post={teamsPostDraft}
+        channelName={teamsConfig?.channel_name || "Cards"}
+        onClose={() => setTeamsPostDraft(null)}
       />
     </div>
   );
