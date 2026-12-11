@@ -153,6 +153,17 @@ function decodeQaIdentity(encoded: string): { name: string; email: string } {
   };
 }
 
+const EMPTY_BUG_TITLE_TEMPLATE =
+  "RELATÓRIO DE TESTES REFERENTES AO CARD (  )";
+
+function buildDefaultBugTitle(parent?: QaBoardCard | null): string {
+  if (parent) {
+    const refNumber = parent.azure_work_item_id ?? parent.code;
+    return `RELATÓRIO DE TESTES REFERENTES AO CARD ( ${refNumber} )`;
+  }
+  return EMPTY_BUG_TITLE_TEMPLATE;
+}
+
 function BoardCardDrawerContent({
   open,
   card,
@@ -297,7 +308,7 @@ function BoardCardDrawerContent({
       setPendingFiles([]);
     } else if (parentCardForBug) {
       const initialKey = parentCardForBug.screen_key ?? defaultScreenKey;
-      setTitle("");
+      setTitle(buildDefaultBugTitle(parentCardForBug));
       setDescription("");
       setWorkItemType("bug");
       setColumnId(
@@ -333,7 +344,7 @@ function BoardCardDrawerContent({
       );
     } else {
       const initialKey = defaultScreenKey;
-      setTitle("");
+      setTitle(buildDefaultBugTitle(null));
       setDescription("");
       setWorkItemType("bug");
       setColumnId(defaultColumnId || columns[0]?.id || "");
@@ -1213,7 +1224,11 @@ function BoardCardDrawerContent({
                   required
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder="Ex: Botão salvar não valida placa no cadastro de veículos"
+                  placeholder={
+                    workItemType === "bug"
+                      ? "Ex: RELATÓRIO DE TESTES REFERENTES AO CARD ( 4106 )"
+                      : "Ex: Botão salvar não valida placa no cadastro de veículos"
+                  }
                   className="min-h-[44px] w-full rounded-xl border bg-[var(--gmax-bg)] px-4 py-2.5 text-sm font-medium text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
                 />
               </div>
@@ -1603,9 +1618,22 @@ function BoardCardDrawerContent({
                 </label>
                 <CustomSelect
                   value={workItemType}
-                  onChange={(v) =>
-                    setWorkItemType(v as QaBoardWorkItemType)
-                  }
+                  onChange={(v) => {
+                    const nextType = v as QaBoardWorkItemType;
+                    setWorkItemType(nextType);
+                    if (!card) {
+                      const defaultBugTitle =
+                        buildDefaultBugTitle(parentCardForBug);
+                      if (nextType === "bug" && !title.trim()) {
+                        setTitle(defaultBugTitle);
+                      } else if (
+                        nextType !== "bug" &&
+                        title.trim() === defaultBugTitle.trim()
+                      ) {
+                        setTitle("");
+                      }
+                    }
+                  }}
                   options={typeOptions}
                 />
               </div>
