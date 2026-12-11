@@ -1357,11 +1357,13 @@ export async function syncAzureDevOpsBoardClient(opts?: {
 
 export async function pushBoardCardToAzureDevOps(
   cardId: string,
-  force = false
+  force = false,
+  mode: "full" | "column_only" | "attachments_only" = "full"
 ): Promise<{
   ok: boolean;
   skipped?: boolean;
   updated?: boolean;
+  attachmentsUploaded?: number;
   reason?: string;
   azure_work_item_id?: number;
   azure_work_item_url?: string;
@@ -1373,7 +1375,7 @@ export async function pushBoardCardToAzureDevOps(
   const res = await fetch("/api/azure-devops/push-card", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ cardId, force }),
+    body: JSON.stringify({ cardId, force, mode }),
   });
   const data = await res.json();
   if (!res.ok || !data?.ok) {

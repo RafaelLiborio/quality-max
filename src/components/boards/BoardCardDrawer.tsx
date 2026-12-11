@@ -197,7 +197,7 @@ function BoardCardDrawerContent({
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
   const [workItemType, setWorkItemType] =
-    useState<QaBoardWorkItemType>("bug");
+    useState<QaBoardWorkItemType>("tarefa");
   const [columnId, setColumnId] = useState("");
   const [progressionStatusId, setProgressionStatusId] = useState("");
   const [screenKey, setScreenKey] = useState("");
@@ -344,9 +344,9 @@ function BoardCardDrawerContent({
       );
     } else {
       const initialKey = defaultScreenKey;
-      setTitle(buildDefaultBugTitle(null));
+      setTitle("");
       setDescription("");
-      setWorkItemType("bug");
+      setWorkItemType("tarefa");
       setColumnId(defaultColumnId || columns[0]?.id || "");
       setScreenKey(initialKey);
       setProgressionStatusId(
@@ -572,15 +572,20 @@ function BoardCardDrawerContent({
     [checklists]
   );
 
-  const typeOptions: SelectOption[] = useMemo(
-    () =>
-      (Object.keys(BOARD_TYPE_META) as QaBoardWorkItemType[]).map((k) => ({
-        value: k,
-        label: BOARD_TYPE_META[k].label,
-        dotColor: BOARD_TYPE_META[k].dotClass,
-      })),
-    []
-  );
+  const typeOptions: SelectOption[] = useMemo(() => {
+    const keys = (Object.keys(BOARD_TYPE_META) as QaBoardWorkItemType[]).filter(
+      (k) => {
+        if (isChildBugMode) return k === "bug";
+        if (!card) return k !== "bug";
+        return true;
+      }
+    );
+    return keys.map((k) => ({
+      value: k,
+      label: BOARD_TYPE_META[k].label,
+      dotColor: BOARD_TYPE_META[k].dotClass,
+    }));
+  }, [card, isChildBugMode]);
 
   const columnOptions: SelectOption[] = useMemo(
     () =>
@@ -857,7 +862,6 @@ function BoardCardDrawerContent({
         }
       } else if (
         card &&
-        card.azure_origin === "qualitymax" &&
         card.azure_work_item_id != null &&
         azureCanPush
       ) {
@@ -978,18 +982,33 @@ function BoardCardDrawerContent({
       }
       if (successCount > 0) {
         await onSaved();
-        if (
-          card.azure_origin === "qualitymax" &&
-          card.azure_work_item_id != null &&
-          azureCanPush
-        ) {
-          void pushBoardCardToAzureDevOps(card.id).catch(() => {});
+        if (card.azure_work_item_id != null && azureCanPush) {
+          try {
+            await pushBoardCardToAzureDevOps(
+              card.id,
+              false,
+              "attachments_only"
+            );
+            notify(
+              successCount === 1
+                ? `Documento anexado e enviado para o DevOps #${card.azure_work_item_id}!`
+                : `${successCount} documentos anexados e enviados para o DevOps #${card.azure_work_item_id}!`
+            );
+          } catch (pushErr) {
+            notify(
+              `Anexo salvo aqui, mas erro ao enviar para o DevOps: ${
+                pushErr instanceof Error ? pushErr.message : "Erro"
+              }`,
+              "error"
+            );
+          }
+        } else {
+          notify(
+            successCount === 1
+              ? "Documento anexado com sucesso!"
+              : `${successCount} documentos anexados com sucesso!`
+          );
         }
-        notify(
-          successCount === 1
-            ? "Documento anexado com sucesso!"
-            : `${successCount} documentos anexados com sucesso!`
-        );
       }
     } finally {
       setUploadingFiles(false);
@@ -1068,7 +1087,7 @@ function BoardCardDrawerContent({
                     ? `${BOARD_TYPE_META[card.work_item_type].label} #${card.code}`
                     : isChildBugMode && parentCardForBug
                     ? `Lançar Bug no Card #${parentCardForBug.code}`
-                    : "Novo Card / Bug no Board"}
+                    : "Novo Card no Board"}
                 </h2>
                 {isChildBugMode && parentCardForBug?.azure_work_item_id != null && (
                   <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-bold text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
@@ -1205,8 +1224,8 @@ function BoardCardDrawerContent({
             <div className="mb-5 flex items-center gap-2.5 rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-2.5 text-xs text-sky-900 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-200">
               <ShieldCheck className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
               <span>
-                Este card veio do <strong>Azure DevOps</strong>. Alterações ou exclusões aqui permanecem apenas no Quality Max e{" "}
-                <strong>nunca modificam ou apagam</strong> o item original no DevOps.
+                Este card veio do <strong>Azure DevOps</strong>. Alterações, movimentações e anexos são sincronizados com o DevOps; exclusões permanecem apenas no Quality Max e{" "}
+                <strong>nunca apagam</strong> nada no DevOps.
               </span>
             </div>
           )}
@@ -1216,7 +1235,9 @@ function BoardCardDrawerContent({
             <div className="flex flex-col gap-5 lg:col-span-8">
               <div>
                 <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
-                  Título do Bug / Alteração{" "}
+                  {isChildBugMode || isEditingChildBug
+                    ? "Título do Bug"
+                    : "Título do Card / Alteração"}{" "}
                   <span className="text-rose-500">*</span>
                 </label>
                 <input
@@ -1618,6 +1639,7 @@ function BoardCardDrawerContent({
                 </label>
                 <CustomSelect
                   value={workItemType}
+                  disabled={isChildBugMode}
                   onChange={(v) => {
                     const nextType = v as QaBoardWorkItemType;
                     setWorkItemType(nextType);
@@ -1917,9 +1939,7 @@ function BoardCardDrawerContent({
                 <span>Lançar automaticamente no Azure DevOps</span>
               </button>
             )}
-            {card?.azure_origin === "qualitymax" &&
-              card?.azure_work_item_id != null &&
-              azureCanPush && (
+            {card?.azure_work_item_id != null && azureCanPush && (
                 <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                   <UploadCloud className="h-3.5 w-3.5 shrink-0" />
                   <span>
@@ -1952,6 +1972,8 @@ function BoardCardDrawerContent({
                   ? "Salvando..."
                   : card
                   ? "Salvar Alterações"
+                  : isChildBugMode
+                  ? "Lançar Bug no Card"
                   : "Criar Card no Board"}
               </span>
             </button>

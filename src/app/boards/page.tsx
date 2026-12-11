@@ -767,12 +767,11 @@ function BoardsWorkspaceInner() {
       notify(`#${movingCard.code} → ${toCol.title}`);
 
       if (
-        movingCard.azure_origin === "qualitymax" &&
         movingCard.azure_work_item_id != null &&
         azureConfig?.enabled &&
         azureConfig?.has_token
       ) {
-        pushBoardCardToAzureDevOps(movingCard.id)
+        pushBoardCardToAzureDevOps(movingCard.id, false, "column_only")
           .then(() => loadBoard(true))
           .catch((pushErr) => {
             notify(
@@ -924,7 +923,7 @@ function BoardsWorkspaceInner() {
             className="inline-flex h-10 items-center gap-2 rounded-xl bg-[var(--gmax-blue)] px-4 text-sm font-semibold text-white shadow-sm transition-transform hover:bg-[var(--gmax-blue-hover)] active:scale-97"
           >
             <Plus className="h-4.5 w-4.5" />
-            <span>Novo Bug / Card</span>
+            <span>Novo Card</span>
           </button>
         </div>
       </div>

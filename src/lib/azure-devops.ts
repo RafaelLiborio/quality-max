@@ -550,13 +550,39 @@ function escapeHtml(str: string): string {
     .replace(/"/g, "&quot;");
 }
 
+function restoreAzureAttachmentProxyUrl(rawSrc: string): string {
+  const trimmed = decodeHtmlEntities(rawSrc).trim();
+  if (!trimmed.includes("/api/azure-devops/attachment")) {
+    return trimmed;
+  }
+  try {
+    const parsed = new URL(trimmed, "https://quality-max.local");
+    const origUrl = parsed.searchParams.get("url")?.trim();
+    const fileName = parsed.searchParams.get("name")?.trim();
+    if (!origUrl) return trimmed;
+    if (fileName && !/[?&]fileName=/i.test(origUrl)) {
+      return `${origUrl}${origUrl.includes("?") ? "&" : "?"}fileName=${encodeURIComponent(fileName)}`;
+    }
+    return origUrl;
+  } catch {
+    return trimmed;
+  }
+}
+
 export function markdownToAzureHtml(markdown?: string | null): string {
   if (!markdown?.trim()) return "";
 
   if (isRichHtml(markdown)) {
-    return sanitizeRichHtml(markdown)
+    const sanitized = sanitizeRichHtml(markdown)
       .replace(/<!--QA_AUTO_START-->|<!--QA_AUTO_END-->/g, "")
       .trim();
+    return sanitized.replace(/<img\b([^>]*)>/gi, (full, attrs: string) => {
+      const srcMatch = attrs.match(/\bsrc\s*=\s*["']([^"']+)["']/i);
+      if (!srcMatch?.[1]) return full;
+      const restored = restoreAzureAttachmentProxyUrl(srcMatch[1]);
+      if (restored === srcMatch[1]) return full;
+      return full.replace(srcMatch[1], escapeHtml(restored));
+    });
   }
 
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
@@ -567,7 +593,7 @@ export function markdownToAzureHtml(markdown?: string | null): string {
     const imgMatch = trimmed.match(/^!\[([^\]]*)\]\(([^)\s]+)\)$/);
     if (imgMatch) {
       const alt = escapeHtml(imgMatch[1] || "Print QA");
-      const url = escapeHtml(imgMatch[2]);
+      const url = escapeHtml(restoreAzureAttachmentProxyUrl(imgMatch[2]));
       htmlParts.push(
         `<p><img src="${url}" alt="${alt}" style="max-width:100%;border-radius:8px;" /></p>`
       );
@@ -978,6 +1004,145 @@ function resolveLocalColumnForAzureItem(
   return columns[0];
 }
 
+async function applyAzureOptionalFieldPatches(
+  patchUrl: string,
+  pat: string,
+  optionalOps: { op: "add" | "replace"; path: string; value: unknown }[]
+): Promise<{ rev?: number; fields?: Record<string, unknown> } | null> {
+  let latest: { rev?: number; fields?: Record<string, unknown> } | null = null;
+  for (const op of optionalOps) {
+    try {
+      latest = await azureFetch<{
+        rev?: number;
+        fields?: Record<string, unknown>;
+      }>(patchUrl, pat, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json-patch+json" },
+        body: JSON.stringify([op]),
+      });
+    } catch {
+      // ignore individual optional field rejections so others still apply
+    }
+  }
+  return latest;
+}
+
+async function applyAzureColumnAndStateMove(params: {
+  patchUrl: string;
+  pat: string;
+  boardMeta: AzureBoardMetadata;
+  targetColumn: QaBoardColumn;
+  workItemType: string;
+  initialRev: number;
+  initialState: string;
+  initialBoardCol: string;
+}): Promise<{ rev: number; state: string; boardColumn: string }> {
+  const {
+    patchUrl,
+    pat,
+    boardMeta,
+    targetColumn,
+    workItemType,
+    initialRev,
+    initialState,
+    initialBoardCol,
+  } = params;
+
+  let finalRev = initialRev;
+  let finalState = initialState;
+  let finalBoardCol = initialBoardCol;
+
+  const azCol =
+    boardMeta.columns.find(
+      (c) =>
+        (targetColumn.azure_column_id && c.id === targetColumn.azure_column_id) ||
+        normalizeMatch(c.name) === normalizeMatch(targetColumn.title)
+    ) ?? null;
+
+  if (!azCol) {
+    return { rev: finalRev, state: finalState, boardColumn: finalBoardCol };
+  }
+
+  const targetState =
+    azCol.stateMappings[workItemType] ??
+    Object.entries(azCol.stateMappings).find(
+      ([k]) => normalizeMatch(k) === normalizeMatch(workItemType)
+    )?.[1];
+
+  const moveOps: { op: "add" | "replace"; path: string; value: unknown }[] = [];
+  if (targetState && normalizeMatch(targetState) !== normalizeMatch(finalState)) {
+    moveOps.push({
+      op: "replace",
+      path: "/fields/System.State",
+      value: targetState,
+    });
+  }
+  if (
+    boardMeta.columnFieldRef &&
+    normalizeMatch(azCol.name) !== normalizeMatch(finalBoardCol)
+  ) {
+    moveOps.push({
+      op: "add",
+      path: `/fields/${boardMeta.columnFieldRef}`,
+      value: azCol.name,
+    });
+  }
+
+  if (moveOps.length === 0) {
+    return { rev: finalRev, state: finalState, boardColumn: finalBoardCol };
+  }
+
+  const applySingle = async (op: {
+    op: "add" | "replace";
+    path: string;
+    value: unknown;
+  }) => {
+    const res = await azureFetch<{
+      rev?: number;
+      fields?: Record<string, unknown>;
+    }>(patchUrl, pat, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json-patch+json" },
+      body: JSON.stringify([op]),
+    });
+    finalRev = res.rev ?? finalRev;
+    finalState = String(res.fields?.["System.State"] ?? finalState);
+    finalBoardCol = String(
+      res.fields?.[boardMeta.columnFieldRef] ??
+        res.fields?.["System.BoardColumn"] ??
+        azCol.name
+    );
+  };
+
+  try {
+    const moved = await azureFetch<{
+      rev?: number;
+      fields?: Record<string, unknown>;
+    }>(patchUrl, pat, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json-patch+json" },
+      body: JSON.stringify(moveOps),
+    });
+    finalRev = moved.rev ?? finalRev;
+    finalState = String(moved.fields?.["System.State"] ?? finalState);
+    finalBoardCol = String(
+      moved.fields?.[boardMeta.columnFieldRef] ??
+        moved.fields?.["System.BoardColumn"] ??
+        azCol.name
+    );
+  } catch {
+    for (const op of moveOps) {
+      try {
+        await applySingle(op);
+      } catch {
+        // ignore individual state/column transition blocks
+      }
+    }
+  }
+
+  return { rev: finalRev, state: finalState, boardColumn: finalBoardCol };
+}
+
 export async function createAzureWorkItemFromCard(params: {
   config: QaAzureDevOpsSettingsRow;
   pat: string;
@@ -1003,10 +1168,10 @@ export async function createAzureWorkItemFromCard(params: {
     parentAzureWorkItemId,
     assignedEmail,
   } = params;
-  // REGRA DE SEGURANÇA: nunca recria nem altera um card que veio do Azure DevOps ou já possui azure_work_item_id
+  // REGRA DE SEGURANÇA: nunca recria um card que já existe no Azure DevOps
   if (card.azure_origin === "azure" || card.azure_work_item_id != null) {
     throw new Error(
-      "Este card já está vinculado ou originado no Azure DevOps e não pode ser alterado lá."
+      "Este card já está vinculado ou originado no Azure DevOps e não pode ser recriado."
     );
   }
 
@@ -1018,19 +1183,18 @@ export async function createAzureWorkItemFromCard(params: {
   const isChildBug =
     effectiveParentId != null || Boolean(card.parent_card_id);
 
-  const desiredType =
-    isChildBug || card.work_item_type === "bug"
-      ? config.bug_work_item_type || "Bug"
-      : config.default_work_item_type || "User Story";
+  // Apenas Bugs filhos (lançados dentro de um card) criam Work Item "Bug" no DevOps; cards raiz usam o tipo padrão do board (User Story)
+  const desiredType = isChildBug
+    ? config.bug_work_item_type || "Bug"
+    : config.default_work_item_type || "User Story";
 
   const matchedBoardType = isChildBug
     ? desiredType
     : boardMeta.workItemTypes.find(
         (t) => normalizeMatch(t) === normalizeMatch(desiredType)
       ) ??
-      (card.work_item_type === "bug"
-        ? desiredType
-        : boardMeta.workItemTypes[0] ?? desiredType);
+      boardMeta.workItemTypes[0] ??
+      desiredType;
 
   let areaPath = boardMeta.defaultAreaPath;
   let iterationPath = boardMeta.defaultIterationPath;
@@ -1062,6 +1226,42 @@ export async function createAzureWorkItemFromCard(params: {
     ""
   ).trim();
 
+  const buildOptionalOps = (): {
+    op: "add";
+    path: string;
+    value: unknown;
+  }[] => {
+    const optional: { op: "add"; path: string; value: unknown }[] = [
+      {
+        op: "add",
+        path: "/fields/Microsoft.VSTS.Common.Priority",
+        value: mapLocalPriorityToAzure(card.priority),
+      },
+    ];
+    if (isBug && card.severity) {
+      optional.push({
+        op: "add",
+        path: "/fields/Microsoft.VSTS.Common.Severity",
+        value: card.severity,
+      });
+    }
+    if (qaIdentity) {
+      optional.push({
+        op: "add",
+        path: "/fields/Custom.QAResponsavel",
+        value: qaIdentity,
+      });
+    }
+    if (assignedEmail?.trim()) {
+      optional.push({
+        op: "add",
+        path: "/fields/System.AssignedTo",
+        value: assignedEmail.trim(),
+      });
+    }
+    return optional;
+  };
+
   const buildOps = (includeOptionals: boolean, descPath: string) => {
     const ops: { op: "add"; path: string; value: unknown }[] = [
       { op: "add", path: "/fields/System.Title", value: card.title.trim() },
@@ -1084,7 +1284,11 @@ export async function createAzureWorkItemFromCard(params: {
       });
     }
     const cleanTags = Array.from(
-      new Set([...(card.tags ?? []), "QualityMax QA"].filter(Boolean))
+      new Set(
+        [...(card.tags ?? []), "QualityMax QA"].filter(
+          (t) => Boolean(t) && t !== "Azure DevOps"
+        )
+      )
     );
     if (cleanTags.length > 0) {
       ops.push({
@@ -1105,32 +1309,7 @@ export async function createAzureWorkItemFromCard(params: {
       });
     }
     if (includeOptionals) {
-      ops.push({
-        op: "add",
-        path: "/fields/Microsoft.VSTS.Common.Priority",
-        value: mapLocalPriorityToAzure(card.priority),
-      });
-      if (isBug && card.severity) {
-        ops.push({
-          op: "add",
-          path: "/fields/Microsoft.VSTS.Common.Severity",
-          value: card.severity,
-        });
-      }
-      if (qaIdentity) {
-        ops.push({
-          op: "add",
-          path: "/fields/Custom.QAResponsavel",
-          value: qaIdentity,
-        });
-      }
-      if (assignedEmail?.trim()) {
-        ops.push({
-          op: "add",
-          path: "/fields/System.AssignedTo",
-          value: assignedEmail.trim(),
-        });
-      }
+      ops.push(...buildOptionalOps());
     }
     return ops;
   };
@@ -1158,9 +1337,15 @@ export async function createAzureWorkItemFromCard(params: {
       headers: { "Content-Type": "application/json-patch+json" },
       body: JSON.stringify(buildOps(false, descFieldPath)),
     });
+    const createdPatchUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems/${createdWi.id}?api-version=7.1`;
+    const optRes = await applyAzureOptionalFieldPatches(
+      createdPatchUrl,
+      pat,
+      buildOptionalOps()
+    );
+    if (optRes?.rev) createdWi.rev = optRes.rev;
   }
 
-  // Posiciona apenas cards independentes na coluna/estado correspondente; Child Bugs ficam vinculados sob o Card Pai em New
   let finalRev = createdWi.rev ?? 1;
   let finalState = String(createdWi.fields?.["System.State"] ?? "");
   let finalBoardCol = String(
@@ -1170,62 +1355,20 @@ export async function createAzureWorkItemFromCard(params: {
   );
 
   if (targetColumn && !isChildBug) {
-    const azCol =
-      boardMeta.columns.find(
-        (c) =>
-          (targetColumn.azure_column_id && c.id === targetColumn.azure_column_id) ||
-          normalizeMatch(c.name) === normalizeMatch(targetColumn.title)
-      ) ?? null;
-
-    if (azCol) {
-      const targetState =
-        azCol.stateMappings[matchedBoardType] ??
-        Object.entries(azCol.stateMappings).find(
-          ([k]) => normalizeMatch(k) === normalizeMatch(matchedBoardType)
-        )?.[1];
-
-      const patchOps: { op: "add" | "replace"; path: string; value: unknown }[] = [];
-      if (targetState && normalizeMatch(targetState) !== normalizeMatch(finalState)) {
-        patchOps.push({
-          op: "replace",
-          path: "/fields/System.State",
-          value: targetState,
-        });
-      }
-      if (
-        boardMeta.columnFieldRef &&
-        normalizeMatch(azCol.name) !== normalizeMatch(finalBoardCol)
-      ) {
-        patchOps.push({
-          op: "add",
-          path: `/fields/${boardMeta.columnFieldRef}`,
-          value: azCol.name,
-        });
-      }
-
-      if (patchOps.length > 0) {
-        try {
-          const patchUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems/${createdWi.id}?api-version=7.1`;
-          const patched = await azureFetch<{
-            rev?: number;
-            fields?: Record<string, unknown>;
-          }>(patchUrl, pat, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json-patch+json" },
-            body: JSON.stringify(patchOps),
-          });
-          finalRev = patched.rev ?? finalRev;
-          finalState = String(patched.fields?.["System.State"] ?? finalState);
-          finalBoardCol = String(
-            patched.fields?.[boardMeta.columnFieldRef] ??
-              patched.fields?.["System.BoardColumn"] ??
-              azCol.name
-          );
-        } catch {
-          // If the column state/column patch is disallowed by DevOps workflow, keep the created work item cleanly
-        }
-      }
-    }
+    const patchUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems/${createdWi.id}?api-version=7.1`;
+    const moved = await applyAzureColumnAndStateMove({
+      patchUrl,
+      pat,
+      boardMeta,
+      targetColumn,
+      workItemType: matchedBoardType,
+      initialRev: finalRev,
+      initialState: finalState,
+      initialBoardCol: finalBoardCol,
+    });
+    finalRev = moved.rev;
+    finalState = moved.state;
+    finalBoardCol = moved.boardColumn;
   }
 
   const htmlUrl =
@@ -1249,6 +1392,7 @@ export async function updateAzureWorkItemFromQualityMaxCard(params: {
   card: QaBoardCard;
   targetColumn?: QaBoardColumn | null;
   assignedEmail?: string | null;
+  mode?: "full" | "column_only";
 }): Promise<{
   id: number;
   rev: number;
@@ -1257,11 +1401,19 @@ export async function updateAzureWorkItemFromQualityMaxCard(params: {
   state: string;
   boardColumn: string;
 }> {
-  const { config, pat, boardMeta, card, targetColumn, assignedEmail } = params;
-  // REGRA DE SEGURANÇA ABSOLUTA: nunca modifica ou apaga um card originado no Azure DevOps
-  if (card.azure_origin !== "qualitymax" || card.azure_work_item_id == null) {
+  const {
+    config,
+    pat,
+    boardMeta,
+    card,
+    targetColumn,
+    assignedEmail,
+    mode = "full",
+  } = params;
+
+  if (card.azure_work_item_id == null) {
     throw new Error(
-      "Apenas cards criados pelo Quality Max podem ser atualizados no Azure DevOps."
+      "Este card ainda não possui vínculo com o Azure DevOps."
     );
   }
 
@@ -1273,159 +1425,151 @@ export async function updateAzureWorkItemFromQualityMaxCard(params: {
       ? config.bug_work_item_type || "Bug"
       : config.default_work_item_type || "User Story");
 
-  const isBug = normalizeMatch(wiType).includes("bug");
-  const descFieldPath = isBug
-    ? "/fields/Microsoft.VSTS.TCM.ReproSteps"
-    : "/fields/System.Description";
-  const htmlBody = markdownToAzureHtml(card.description);
-  const qaIdentity = (
-    card.qa_responsible_email ||
-    card.qa_responsible_name ||
-    ""
-  ).trim();
+  const patchUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems/${card.azure_work_item_id}?api-version=7.1`;
 
-  const buildOps = (includeOptionals: boolean, descPath: string) => {
-    const ops: { op: "add" | "replace"; path: string; value: unknown }[] = [
-      { op: "replace", path: "/fields/System.Title", value: card.title.trim() },
-      { op: "add", path: descPath, value: htmlBody },
-    ];
-    const cleanTags = Array.from(
-      new Set([...(card.tags ?? []), "QualityMax QA"].filter(Boolean))
+  let finalRev = card.azure_rev ?? 1;
+  let finalState = card.azure_state ?? "";
+  let finalBoardCol = card.azure_board_column ?? "";
+  let latestHtmlHref = "";
+
+  if (mode !== "column_only") {
+    const isBug = normalizeMatch(wiType).includes("bug");
+    const descFieldPath = isBug
+      ? "/fields/Microsoft.VSTS.TCM.ReproSteps"
+      : "/fields/System.Description";
+    const htmlBody = markdownToAzureHtml(card.description);
+    const qaIdentity = (
+      card.qa_responsible_email ||
+      card.qa_responsible_name ||
+      ""
+    ).trim();
+
+    const baseTags = (card.tags ?? []).filter(
+      (t) => Boolean(t) && t !== "Azure DevOps"
     );
-    if (cleanTags.length > 0) {
-      ops.push({
-        op: "add",
-        path: "/fields/System.Tags",
-        value: cleanTags.join("; "),
-      });
-    }
-    if (includeOptionals) {
-      ops.push({
-        op: "add",
-        path: "/fields/Microsoft.VSTS.Common.Priority",
-        value: mapLocalPriorityToAzure(card.priority),
-      });
+    const cleanTags = Array.from(
+      new Set(
+        card.azure_origin === "qualitymax"
+          ? [...baseTags, "QualityMax QA"]
+          : baseTags
+      )
+    );
+
+    const buildOptionalOps = (): {
+      op: "add" | "replace";
+      path: string;
+      value: unknown;
+    }[] => {
+      const optional: { op: "add" | "replace"; path: string; value: unknown }[] =
+        [
+          {
+            op: "add",
+            path: "/fields/Microsoft.VSTS.Common.Priority",
+            value: mapLocalPriorityToAzure(card.priority),
+          },
+        ];
       if (isBug && card.severity) {
-        ops.push({
+        optional.push({
           op: "add",
           path: "/fields/Microsoft.VSTS.Common.Severity",
           value: card.severity,
         });
       }
       if (qaIdentity) {
-        ops.push({
+        optional.push({
           op: "add",
           path: "/fields/Custom.QAResponsavel",
           value: qaIdentity,
         });
       }
       if (assignedEmail?.trim()) {
-        ops.push({
+        optional.push({
           op: "add",
           path: "/fields/System.AssignedTo",
           value: assignedEmail.trim(),
         });
       }
+      return optional;
+    };
+
+    const buildOps = (includeOptionals: boolean, descPath: string) => {
+      const ops: { op: "add" | "replace"; path: string; value: unknown }[] = [
+        { op: "replace", path: "/fields/System.Title", value: card.title.trim() },
+        { op: "add", path: descPath, value: htmlBody },
+      ];
+      if (cleanTags.length > 0) {
+        ops.push({
+          op: "add",
+          path: "/fields/System.Tags",
+          value: cleanTags.join("; "),
+        });
+      }
+      if (includeOptionals) {
+        ops.push(...buildOptionalOps());
+      }
+      return ops;
+    };
+
+    let patchedWi: {
+      id: number;
+      rev?: number;
+      _links?: { html?: { href?: string } };
+      fields?: Record<string, unknown>;
+    };
+
+    try {
+      patchedWi = await azureFetch(patchUrl, pat, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json-patch+json" },
+        body: JSON.stringify(buildOps(true, descFieldPath)),
+      });
+    } catch {
+      patchedWi = await azureFetch(patchUrl, pat, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json-patch+json" },
+        body: JSON.stringify(buildOps(false, descFieldPath)),
+      });
+      const optRes = await applyAzureOptionalFieldPatches(
+        patchUrl,
+        pat,
+        buildOptionalOps()
+      );
+      if (optRes?.rev) patchedWi.rev = optRes.rev;
     }
-    return ops;
-  };
 
-  const patchUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems/${card.azure_work_item_id}?api-version=7.1`;
-
-  let patchedWi: {
-    id: number;
-    rev?: number;
-    _links?: { html?: { href?: string } };
-    fields?: Record<string, unknown>;
-  };
-
-  try {
-    patchedWi = await azureFetch(patchUrl, pat, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json-patch+json" },
-      body: JSON.stringify(buildOps(true, descFieldPath)),
-    });
-  } catch {
-    patchedWi = await azureFetch(patchUrl, pat, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json-patch+json" },
-      body: JSON.stringify(buildOps(false, descFieldPath)),
-    });
+    finalRev = patchedWi.rev ?? finalRev;
+    finalState = String(patchedWi.fields?.["System.State"] ?? finalState);
+    finalBoardCol = String(
+      patchedWi.fields?.[boardMeta.columnFieldRef] ??
+        patchedWi.fields?.["System.BoardColumn"] ??
+        finalBoardCol
+    );
+    latestHtmlHref = patchedWi._links?.html?.href || "";
   }
 
-  let finalRev = patchedWi.rev ?? card.azure_rev ?? 1;
-  let finalState = String(
-    patchedWi.fields?.["System.State"] ?? card.azure_state ?? ""
-  );
-  let finalBoardCol = String(
-    patchedWi.fields?.[boardMeta.columnFieldRef] ??
-      patchedWi.fields?.["System.BoardColumn"] ??
-      card.azure_board_column ??
-      ""
-  );
-
-  if (targetColumn && card.azure_parent_work_item_id == null) {
-    const azCol =
-      boardMeta.columns.find(
-        (c) =>
-          (targetColumn.azure_column_id && c.id === targetColumn.azure_column_id) ||
-          normalizeMatch(c.name) === normalizeMatch(targetColumn.title)
-      ) ?? null;
-
-    if (azCol) {
-      const targetState =
-        azCol.stateMappings[wiType] ??
-        Object.entries(azCol.stateMappings).find(
-          ([k]) => normalizeMatch(k) === normalizeMatch(wiType)
-        )?.[1];
-
-      const moveOps: { op: "add" | "replace"; path: string; value: unknown }[] =
-        [];
-      if (targetState && normalizeMatch(targetState) !== normalizeMatch(finalState)) {
-        moveOps.push({
-          op: "replace",
-          path: "/fields/System.State",
-          value: targetState,
-        });
-      }
-      if (
-        boardMeta.columnFieldRef &&
-        normalizeMatch(azCol.name) !== normalizeMatch(finalBoardCol)
-      ) {
-        moveOps.push({
-          op: "add",
-          path: `/fields/${boardMeta.columnFieldRef}`,
-          value: azCol.name,
-        });
-      }
-
-      if (moveOps.length > 0) {
-        try {
-          const moved = await azureFetch<{
-            rev?: number;
-            fields?: Record<string, unknown>;
-          }>(patchUrl, pat, {
-            method: "PATCH",
-            headers: { "Content-Type": "application/json-patch+json" },
-            body: JSON.stringify(moveOps),
-          });
-          finalRev = moved.rev ?? finalRev;
-          finalState = String(moved.fields?.["System.State"] ?? finalState);
-          finalBoardCol = String(
-            moved.fields?.[boardMeta.columnFieldRef] ??
-              moved.fields?.["System.BoardColumn"] ??
-              azCol.name
-          );
-        } catch {
-          // Mantém atualização de conteúdo caso a regra de workflow bloqueie mudança direta de coluna/estado
-        }
-      }
-    }
+  if (
+    targetColumn &&
+    card.azure_parent_work_item_id == null &&
+    !card.parent_card_id
+  ) {
+    const moved = await applyAzureColumnAndStateMove({
+      patchUrl,
+      pat,
+      boardMeta,
+      targetColumn,
+      workItemType: wiType,
+      initialRev: finalRev,
+      initialState: finalState,
+      initialBoardCol: finalBoardCol,
+    });
+    finalRev = moved.rev;
+    finalState = moved.state;
+    finalBoardCol = moved.boardColumn;
   }
 
   const htmlUrl =
     card.azure_work_item_url ||
-    patchedWi._links?.html?.href ||
+    latestHtmlHref ||
     `https://dev.azure.com/${org}/${project}/_workitems/edit/${card.azure_work_item_id}`;
 
   return {
@@ -1785,6 +1929,7 @@ export async function syncAzureDevOpsBoard(options?: {
             azure_board_column: wi.boardColumn,
             azure_rev: wi.rev,
             azure_synced_at: now,
+            updated_at: now,
           })
           .select("*")
           .single();
@@ -1926,6 +2071,22 @@ export async function syncAzureDevOpsBoard(options?: {
             targetColumn: colById.get(existing.column_id) ?? null,
           });
 
+          const { data: localAtts } = await supabase
+            .from("qa_board_card_attachments")
+            .select("id, file_name, public_url, storage_path")
+            .eq("card_id", existing.id);
+          if (localAtts && localAtts.length > 0) {
+            await syncLocalAttachmentsToAzureWorkItem({
+              config,
+              pat,
+              workItemId: pushed.id,
+              attachments: localAtts as Pick<
+                import("./types").QaBoardCardAttachment,
+                "id" | "file_name" | "public_url" | "storage_path"
+              >[],
+            }).catch(() => 0);
+          }
+
           await supabase
             .from("qa_board_cards")
             .update({
@@ -1987,6 +2148,23 @@ export async function syncAzureDevOpsBoard(options?: {
         card: c,
         targetColumn: colById.get(c.column_id) ?? null,
       });
+
+      const { data: localAtts } = await supabase
+        .from("qa_board_card_attachments")
+        .select("id, file_name, public_url, storage_path")
+        .eq("card_id", c.id);
+      if (localAtts && localAtts.length > 0) {
+        await syncLocalAttachmentsToAzureWorkItem({
+          config,
+          pat,
+          workItemId: pushed.id,
+          attachments: localAtts as Pick<
+            import("./types").QaBoardCardAttachment,
+            "id" | "file_name" | "public_url" | "storage_path"
+          >[],
+        }).catch(() => 0);
+      }
+
       await supabase
         .from("qa_board_cards")
         .update({

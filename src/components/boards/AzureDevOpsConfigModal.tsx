@@ -282,8 +282,8 @@ export function AzureDevOpsConfigModal({
                     Proteção Não-Destrutiva Ativada
                   </div>
                   <p className="leading-relaxed opacity-90">
-                    Cards e colunas que já existem no Azure DevOps são apenas espelhados para cá — o Quality Max{" "}
-                    <strong>nunca apaga nem altera</strong> cards ou colunas pré-existentes no DevOps. Apenas cards novos lançados aqui são criados lá (POST).
+                    Colunas e cards do Azure DevOps são espelhados para cá, e suas criações, edições, movimentações e anexos sincronizam com o DevOps de forma não-destrutiva: o Quality Max{" "}
+                    <strong>nunca apaga</strong> cards, anexos ou colunas no Azure DevOps.
                   </p>
                 </div>
               </div>

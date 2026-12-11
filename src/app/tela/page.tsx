@@ -816,10 +816,7 @@ function ScreenWorkspaceInner() {
                   ? pushErr.message
                   : "Erro ao lançar no Azure DevOps.";
             }
-          } else if (
-            syncedCard.azure_origin === "qualitymax" &&
-            syncedCard.azure_work_item_id != null
-          ) {
+          } else if (syncedCard.azure_work_item_id != null) {
             try {
               await pushBoardCardToAzureDevOps(syncedCard.id);
               azureSyncMsg = `Verificação salva e card #${syncedCard.code} atualizado no Azure DevOps (#${syncedCard.azure_work_item_id})!`;
@@ -930,18 +927,33 @@ function ScreenWorkspaceInner() {
       }
       if (okCount > 0) {
         await loadScreenBoard();
-        if (
-          linkedReviewCard.azure_origin === "qualitymax" &&
-          linkedReviewCard.azure_work_item_id != null &&
-          azureCanPush
-        ) {
-          void pushBoardCardToAzureDevOps(linkedReviewCard.id).catch(() => {});
+        if (linkedReviewCard.azure_work_item_id != null && azureCanPush) {
+          try {
+            await pushBoardCardToAzureDevOps(
+              linkedReviewCard.id,
+              false,
+              "attachments_only"
+            );
+            notify(
+              okCount === 1
+                ? `Documento anexado e enviado para o DevOps #${linkedReviewCard.azure_work_item_id}!`
+                : `${okCount} documentos anexados e enviados para o DevOps #${linkedReviewCard.azure_work_item_id}!`
+            );
+          } catch (pushErr) {
+            notify(
+              `Anexo salvo aqui, mas erro ao enviar para o DevOps: ${
+                pushErr instanceof Error ? pushErr.message : "Erro"
+              }`,
+              "error"
+            );
+          }
+        } else {
+          notify(
+            okCount === 1
+              ? "Documento anexado ao card!"
+              : `${okCount} documentos anexados ao card!`
+          );
         }
-        notify(
-          okCount === 1
-            ? "Documento anexado ao card!"
-            : `${okCount} documentos anexados ao card!`
-        );
       }
     } finally {
       setUploadingScreenFiles(false);
@@ -1686,7 +1698,6 @@ function ScreenWorkspaceInner() {
             )}
 
             {!reviewExpired &&
-              linkedReviewCard?.azure_origin === "qualitymax" &&
               linkedReviewCard?.azure_work_item_id != null &&
               azureCanPush && (
                 <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
