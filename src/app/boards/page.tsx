@@ -91,7 +91,9 @@ function BoardsWorkspaceInner() {
 
   const teamsActive = Boolean(
     teamsConfig?.enabled &&
-      (teamsConfig.delivery_mode === "desktop"
+      (teamsConfig.delivery_mode === "email"
+        ? teamsConfig.has_email_config
+        : teamsConfig.delivery_mode === "desktop"
         ? Boolean(teamsConfig.channel_link)
         : teamsConfig.has_webhook)
   );

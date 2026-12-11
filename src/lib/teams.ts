@@ -1,3 +1,4 @@
+import nodemailer from "nodemailer";
 import { supabase } from "./supabase";
 import type {
   QaBoardCard,
@@ -13,6 +14,13 @@ export interface QaTeamsSettingsRow {
   team_name: string;
   channel_name: string;
   channel_link: string;
+  channel_email: string;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_secure: boolean;
+  smtp_user: string;
+  smtp_pass: string;
+  smtp_from: string;
   webhook_url: string;
   payload_mode: QaTeamsPayloadMode;
   app_base_url: string;
@@ -53,7 +61,10 @@ function escapeHtml(value: string): string {
 export function normalizeDeliveryMode(
   raw?: string | null
 ): QaTeamsDeliveryMode {
-  return raw === "webhook" ? "webhook" : "desktop";
+  if (raw === "email" || raw === "webhook" || raw === "desktop") {
+    return raw;
+  }
+  return "desktop";
 }
 
 export function normalizePayloadMode(raw?: string | null): QaTeamsPayloadMode {
@@ -109,6 +120,91 @@ export function validateTeamsWebhookUrl(rawUrl: string): {
   return { ok: true, normalized: parsed.toString() };
 }
 
+export function validateTeamsChannelEmail(raw: string): {
+  ok: boolean;
+  normalized: string;
+  error?: string;
+} {
+  let trimmed = (raw || "").trim();
+  if (!trimmed) {
+    return {
+      ok: false,
+      normalized: "",
+      error: "E-mail do canal do Microsoft Teams não informado.",
+    };
+  }
+
+  // Aceita se o usuário colar "Cards - GerenteMax Geral <90d10cbc...@br.teams.ms>"
+  const angleMatch = trimmed.match(/<([^<>]+)>/);
+  if (angleMatch?.[1]) {
+    trimmed = angleMatch[1].trim();
+  }
+
+  const emailRegex = /^[^\s@<>]+@([^\s@<>]+\.teams\.ms)$/i;
+  if (!emailRegex.test(trimmed)) {
+    return {
+      ok: false,
+      normalized: "",
+      error:
+        "Informe um endereço oficial de canal do Microsoft Teams terminando em @*.teams.ms (ex.: ...@br.teams.ms).",
+    };
+  }
+
+  return { ok: true, normalized: trimmed.toLowerCase() };
+}
+
+export function resolveEffectiveSmtpConfig(row: QaTeamsSettingsRow): {
+  channelEmail: string;
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecure: boolean;
+  smtpUser: string;
+  smtpPass: string;
+  smtpFrom: string;
+  source: "db" | "env" | "none";
+} {
+  const dbPass = (row.smtp_pass || "").trim();
+  const envPass = (process.env.TEAMS_SMTP_PASS || "").trim();
+  const dbHost = (row.smtp_host || "").trim();
+  const envHost = (process.env.TEAMS_SMTP_HOST || "").trim();
+  const dbUser = (row.smtp_user || "").trim();
+  const envUser = (process.env.TEAMS_SMTP_USER || "").trim();
+  const dbEmail = (row.channel_email || "").trim();
+  const envEmail = (process.env.TEAMS_CHANNEL_EMAIL || "").trim();
+
+  const channelEmail = dbEmail || envEmail;
+  const smtpHost = dbHost || envHost;
+  const smtpPort =
+    Number(row.smtp_port) > 0
+      ? Number(row.smtp_port)
+      : Number(process.env.TEAMS_SMTP_PORT) || 587;
+  const smtpSecure =
+    dbHost
+      ? Boolean(row.smtp_secure)
+      : process.env.TEAMS_SMTP_SECURE === "true" || smtpPort === 465;
+  const smtpUser = dbUser || envUser;
+  const smtpPass = dbPass || envPass;
+  const smtpFrom =
+    (row.smtp_from || "").trim() || (process.env.TEAMS_SMTP_FROM || "").trim();
+
+  const source: "db" | "env" | "none" = dbPass
+    ? "db"
+    : envPass
+    ? "env"
+    : "none";
+
+  return {
+    channelEmail,
+    smtpHost,
+    smtpPort,
+    smtpSecure,
+    smtpUser,
+    smtpPass,
+    smtpFrom,
+    source,
+  };
+}
+
 export function resolveEffectiveTeamsWebhook(row: QaTeamsSettingsRow): {
   webhookUrl: string;
   source: "db" | "env" | "none";
@@ -141,6 +237,10 @@ export function toPublicTeamsSettings(
   row: QaTeamsSettingsRow
 ): QaTeamsSettingsPublic {
   const { webhookUrl, source } = resolveEffectiveTeamsWebhook(row);
+  const smtp = resolveEffectiveSmtpConfig(row);
+  const hasEmailConfig = Boolean(
+    smtp.channelEmail && smtp.smtpHost && smtp.smtpUser && smtp.smtpPass
+  );
   return {
     id: row.id,
     enabled: Boolean(row.enabled),
@@ -148,6 +248,16 @@ export function toPublicTeamsSettings(
     team_name: row.team_name || "GerenteMax Geral",
     channel_name: row.channel_name || "Cards",
     channel_link: (row.channel_link || "").trim(),
+    channel_email: smtp.channelEmail,
+    smtp_host: smtp.smtpHost,
+    smtp_port: smtp.smtpPort,
+    smtp_secure: smtp.smtpSecure,
+    smtp_user: smtp.smtpUser,
+    smtp_from: smtp.smtpFrom,
+    has_smtp_pass: smtp.smtpPass.length > 0,
+    smtp_pass_masked: smtp.smtpPass ? "••••••••" : "",
+    smtp_source: smtp.source,
+    has_email_config: hasEmailConfig,
     payload_mode: normalizePayloadMode(row.payload_mode),
     app_base_url: (row.app_base_url || DEFAULT_APP_BASE_URL)
       .trim()
@@ -379,6 +489,75 @@ export async function sendTeamsWebhook(
   }
 }
 
+export async function sendTeamsChannelEmail(params: {
+  smtpHost: string;
+  smtpPort: number;
+  smtpSecure: boolean;
+  smtpUser: string;
+  smtpPass: string;
+  smtpFrom?: string;
+  toEmail: string;
+  subject: string;
+  devopsUrl: string;
+  qualityMaxUrl: string;
+}): Promise<void> {
+  const emailCheck = validateTeamsChannelEmail(params.toEmail);
+  if (!emailCheck.ok) {
+    throw new Error(emailCheck.error || "E-mail do canal Teams inválido.");
+  }
+
+  const host = (params.smtpHost || "").trim();
+  const user = (params.smtpUser || "").trim();
+  const pass = (params.smtpPass || "").trim();
+  const port = Number(params.smtpPort) || 587;
+  const secure = Boolean(params.smtpSecure) || port === 465;
+
+  if (!host || !user || !pass) {
+    throw new Error(
+      "Configure Servidor SMTP, Usuário e Senha (ou Senha de App) para enviar e-mails ao canal."
+    );
+  }
+
+  const transporter = nodemailer.createTransport({
+    host,
+    port,
+    secure,
+    auth: { user, pass },
+    connectionTimeout: 12000,
+    greetingTimeout: 12000,
+    socketTimeout: 15000,
+  });
+
+  const htmlLinks: string[] = [];
+  const plainLinks: string[] = [];
+
+  if (params.devopsUrl) {
+    const safeDevops = escapeHtml(params.devopsUrl);
+    htmlLinks.push(
+      `<div><a href="${safeDevops}" style="color:#2563eb;text-decoration:underline;">${safeDevops}</a></div>`
+    );
+    plainLinks.push(params.devopsUrl);
+  }
+
+  const safeQm = escapeHtml(params.qualityMaxUrl);
+  htmlLinks.push(
+    `<div><a href="${safeQm}" style="color:#4f46e5;text-decoration:underline;">${safeQm}</a></div>`
+  );
+  plainLinks.push(params.qualityMaxUrl);
+
+  const fromHeader = params.smtpFrom?.trim()
+    ? params.smtpFrom.trim()
+    : `Quality Max QA <${user}>`;
+
+  await transporter.sendMail({
+    from: fromHeader,
+    to: emailCheck.normalized,
+    subject: params.subject,
+    text: plainLinks.join("\n"),
+    html: `<div style="font-family:Segoe UI,Arial,sans-serif;font-size:14px;line-height:1.6;">${htmlLinks.join("")}</div>`,
+  });
+}
+
 export async function notifyTeamsForNewCard(cardId: string): Promise<{
   ok: boolean;
   sent?: boolean;
@@ -386,16 +565,26 @@ export async function notifyTeamsForNewCard(cardId: string): Promise<{
   reason?: string;
 }> {
   const settings = await loadTeamsSettingsRow();
-  const { webhookUrl } = resolveEffectiveTeamsWebhook(settings);
+  const mode = normalizeDeliveryMode(settings.delivery_mode);
 
   if (!settings.enabled) {
     return { ok: true, skipped: true, reason: "disabled" };
   }
-  if (normalizeDeliveryMode(settings.delivery_mode) === "desktop") {
+  if (mode === "desktop") {
     return { ok: true, skipped: true, reason: "desktop_mode" };
   }
-  if (!webhookUrl) {
+
+  const { webhookUrl } = resolveEffectiveTeamsWebhook(settings);
+  const smtp = resolveEffectiveSmtpConfig(settings);
+
+  if (mode === "webhook" && !webhookUrl) {
     return { ok: true, skipped: true, reason: "no_webhook" };
+  }
+  if (
+    mode === "email" &&
+    (!smtp.channelEmail || !smtp.smtpHost || !smtp.smtpUser || !smtp.smtpPass)
+  ) {
+    return { ok: true, skipped: true, reason: "no_email_config" };
   }
 
   const { data: cardData, error: cardErr } = await supabase
@@ -436,15 +625,29 @@ export async function notifyTeamsForNewCard(cardId: string): Promise<{
     appBaseUrl: settings.app_base_url,
   });
 
-  const payload = buildTeamsWebhookPayload({
-    ...links,
-    payloadMode: normalizePayloadMode(settings.payload_mode),
-  });
-
   const now = new Date().toISOString();
 
   try {
-    await sendTeamsWebhook(webhookUrl, payload);
+    if (mode === "email") {
+      await sendTeamsChannelEmail({
+        smtpHost: smtp.smtpHost,
+        smtpPort: smtp.smtpPort,
+        smtpSecure: smtp.smtpSecure,
+        smtpUser: smtp.smtpUser,
+        smtpPass: smtp.smtpPass,
+        smtpFrom: smtp.smtpFrom,
+        toEmail: smtp.channelEmail,
+        subject: links.subject,
+        devopsUrl: links.devopsUrl,
+        qualityMaxUrl: links.qualityMaxUrl,
+      });
+    } else {
+      const payload = buildTeamsWebhookPayload({
+        ...links,
+        payloadMode: normalizePayloadMode(settings.payload_mode),
+      });
+      await sendTeamsWebhook(webhookUrl, payload);
+    }
 
     await supabase
       .from("qa_board_cards")
@@ -454,7 +657,10 @@ export async function notifyTeamsForNewCard(cardId: string): Promise<{
     await supabase.from("qa_board_card_history").insert({
       card_id: card.id,
       action: "teams",
-      summary: `Postado no Teams (canal "${settings.channel_name || "Cards"}")`,
+      summary:
+        mode === "email"
+          ? `Postado no Teams por e-mail (canal "${settings.channel_name || "Cards"}")`
+          : `Postado no Teams (canal "${settings.channel_name || "Cards"}")`,
       developer_id: card.developer_id,
     });
 

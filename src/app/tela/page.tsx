@@ -880,7 +880,9 @@ function ScreenWorkspaceInner() {
               : `Verificação salva e card #${syncedCard.code} criado! Post do Teams copiado.`;
           } else if (
             !teamsConfig ||
-            (shouldNotifyTeams && teamsConfig.delivery_mode === "webhook")
+            (shouldNotifyTeams &&
+              (teamsConfig.delivery_mode === "webhook" ||
+                teamsConfig.delivery_mode === "email"))
           ) {
             try {
               const teamsRes = await notifyTeamsCardCreated(syncedCard.id);

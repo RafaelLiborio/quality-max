@@ -212,7 +212,7 @@ export interface QaAzureDevOpsSettingsPublic {
   updated_at: string;
 }
 
-export type QaTeamsDeliveryMode = "desktop" | "webhook";
+export type QaTeamsDeliveryMode = "email" | "desktop" | "webhook";
 
 export type QaTeamsPayloadMode =
   | "unified"
@@ -226,6 +226,16 @@ export interface QaTeamsSettingsPublic {
   team_name: string;
   channel_name: string;
   channel_link: string;
+  channel_email: string;
+  smtp_host: string;
+  smtp_port: number;
+  smtp_secure: boolean;
+  smtp_user: string;
+  smtp_from: string;
+  has_smtp_pass: boolean;
+  smtp_pass_masked: string;
+  smtp_source: "db" | "env" | "none";
+  has_email_config: boolean;
   payload_mode: QaTeamsPayloadMode;
   app_base_url: string;
   notify_on_card_create: boolean;

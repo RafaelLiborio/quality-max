@@ -5,6 +5,7 @@ import {
   normalizeDeliveryMode,
   normalizePayloadMode,
   toPublicTeamsSettings,
+  validateTeamsChannelEmail,
   validateTeamsWebhookUrl,
 } from "@/lib/teams";
 import { validateTeamsChannelLink } from "@/lib/teams-links";
@@ -37,6 +38,14 @@ export async function POST(req: Request) {
       team_name?: string;
       channel_name?: string;
       channel_link?: string;
+      channel_email?: string;
+      smtp_host?: string;
+      smtp_port?: number;
+      smtp_secure?: boolean;
+      smtp_user?: string;
+      smtp_pass?: string;
+      clear_smtp_pass?: boolean;
+      smtp_from?: string;
       webhook_url?: string;
       clear_webhook?: boolean;
       payload_mode?: QaTeamsPayloadMode;
@@ -56,6 +65,35 @@ export async function POST(req: Request) {
       }
       nextChannelLink = linkCheck.normalized;
     }
+
+    let nextChannelEmail = existing.channel_email || "";
+    if (body.channel_email !== undefined) {
+      const trimmedEmail = body.channel_email.trim();
+      if (!trimmedEmail) {
+        nextChannelEmail = "";
+      } else {
+        const emailCheck = validateTeamsChannelEmail(trimmedEmail);
+        if (!emailCheck.ok) {
+          return NextResponse.json(
+            { error: emailCheck.error },
+            { status: 400 }
+          );
+        }
+        nextChannelEmail = emailCheck.normalized;
+      }
+    }
+
+    let nextSmtpPass = existing.smtp_pass || "";
+    if (body.clear_smtp_pass) {
+      nextSmtpPass = "";
+    } else if (body.smtp_pass && body.smtp_pass.trim().length > 0) {
+      nextSmtpPass = body.smtp_pass.trim();
+    }
+
+    const nextSmtpPort =
+      body.smtp_port !== undefined && Number(body.smtp_port) > 0
+        ? Number(body.smtp_port)
+        : Number(existing.smtp_port) || 587;
 
     let nextWebhook = existing.webhook_url;
     if (body.clear_webhook) {
@@ -86,6 +124,13 @@ export async function POST(req: Request) {
         team_name: (body.team_name ?? existing.team_name).trim() || "GerenteMax Geral",
         channel_name: (body.channel_name ?? existing.channel_name).trim() || "Cards",
         channel_link: nextChannelLink,
+        channel_email: nextChannelEmail,
+        smtp_host: (body.smtp_host ?? existing.smtp_host ?? "").trim(),
+        smtp_port: nextSmtpPort,
+        smtp_secure: body.smtp_secure ?? existing.smtp_secure ?? false,
+        smtp_user: (body.smtp_user ?? existing.smtp_user ?? "").trim(),
+        smtp_pass: nextSmtpPass,
+        smtp_from: (body.smtp_from ?? existing.smtp_from ?? "").trim(),
         webhook_url: nextWebhook,
         payload_mode: normalizePayloadMode(
           body.payload_mode ?? existing.payload_mode

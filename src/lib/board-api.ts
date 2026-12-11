@@ -1415,6 +1415,14 @@ export async function saveTeamsConfig(payload: {
   team_name?: string;
   channel_name?: string;
   channel_link?: string;
+  channel_email?: string;
+  smtp_host?: string;
+  smtp_port?: number;
+  smtp_secure?: boolean;
+  smtp_user?: string;
+  smtp_pass?: string;
+  clear_smtp_pass?: boolean;
+  smtp_from?: string;
   webhook_url?: string;
   clear_webhook?: boolean;
   payload_mode?: import("./types").QaTeamsPayloadMode;
@@ -1435,11 +1443,25 @@ export async function saveTeamsConfig(payload: {
 }
 
 export async function testTeamsConnection(payload?: {
-  webhook_url?: string;
+  delivery_mode?: import("./types").QaTeamsDeliveryMode;
   channel_name?: string;
+  channel_email?: string;
+  smtp_host?: string;
+  smtp_port?: number;
+  smtp_secure?: boolean;
+  smtp_user?: string;
+  smtp_pass?: string;
+  smtp_from?: string;
+  webhook_url?: string;
   payload_mode?: import("./types").QaTeamsPayloadMode;
   app_base_url?: string;
-}): Promise<{ ok: boolean; channelName?: string; error?: string }> {
+}): Promise<{
+  ok: boolean;
+  mode?: import("./types").QaTeamsDeliveryMode;
+  channelName?: string;
+  channelEmail?: string;
+  error?: string;
+}> {
   const res = await fetch("/api/teams/test", {
     method: "POST",
     headers: { "Content-Type": "application/json" },

@@ -902,7 +902,9 @@ function BoardCardDrawerContent({
           teamsPreparedDesktop = true;
         } else if (
           !teamsConfig ||
-          (shouldNotifyTeams && teamsConfig.delivery_mode === "webhook")
+          (shouldNotifyTeams &&
+            (teamsConfig.delivery_mode === "webhook" ||
+              teamsConfig.delivery_mode === "email"))
         ) {
           try {
             const teamsRes = await notifyTeamsCardCreated(savedCard.id);

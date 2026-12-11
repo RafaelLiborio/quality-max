@@ -14,6 +14,7 @@ import {
   Link2,
   Loader2,
   Lock,
+  Mail,
   MessageSquareShare,
   Monitor,
   Save,
@@ -83,6 +84,30 @@ const PAYLOAD_MODE_OPTIONS: SelectOption[] = [
   },
 ];
 
+const SMTP_PRESETS = [
+  {
+    id: "gmail",
+    label: "Gmail (Senha de App)",
+    host: "smtp.gmail.com",
+    port: 465,
+    secure: true,
+  },
+  {
+    id: "office365",
+    label: "Microsoft 365 / Outlook",
+    host: "smtp.office365.com",
+    port: 587,
+    secure: false,
+  },
+  {
+    id: "brevo",
+    label: "Brevo (Grátis 300/dia)",
+    host: "smtp-relay.brevo.com",
+    port: 587,
+    secure: false,
+  },
+];
+
 export function TeamsConfigModal({
   open,
   config,
@@ -103,11 +128,27 @@ export function TeamsConfigModal({
     config?.channel_name || "Cards"
   );
   const [channelLink, setChannelLink] = useState(config?.channel_link || "");
+
+  // Campos de E-mail do Canal (SMTP 100% automático)
+  const [channelEmail, setChannelEmail] = useState(
+    config?.channel_email ||
+      "90d10cbc.gerentemax01.onmicrosoft.com@br.teams.ms"
+  );
+  const [smtpHost, setSmtpHost] = useState(config?.smtp_host || "");
+  const [smtpPort, setSmtpPort] = useState<number>(config?.smtp_port || 587);
+  const [smtpSecure, setSmtpSecure] = useState(config?.smtp_secure ?? false);
+  const [smtpUser, setSmtpUser] = useState(config?.smtp_user || "");
+  const [smtpPass, setSmtpPass] = useState("");
+  const [showSmtpPass, setShowSmtpPass] = useState(false);
+  const [smtpFrom, setSmtpFrom] = useState(config?.smtp_from || "");
+
+  // Campos de Webhook
   const [webhookUrl, setWebhookUrl] = useState("");
   const [showWebhook, setShowWebhook] = useState(false);
   const [payloadMode, setPayloadMode] = useState<QaTeamsPayloadMode>(
     config?.payload_mode ?? "unified"
   );
+
   const [appBaseUrl, setAppBaseUrl] = useState(
     config?.app_base_url || "https://quality-max.vercel.app"
   );
@@ -124,7 +165,9 @@ export function TeamsConfigModal({
   const [testing, setTesting] = useState(false);
   const [testResult, setTestResult] = useState<{
     ok: boolean;
+    mode?: QaTeamsDeliveryMode;
     channelName?: string;
+    channelEmail?: string;
     error?: string;
   } | null>(null);
 
@@ -135,6 +178,16 @@ export function TeamsConfigModal({
     setTeamName(config.team_name || "GerenteMax Geral");
     setChannelName(config.channel_name || "Cards");
     setChannelLink(config.channel_link || "");
+    setChannelEmail(
+      config.channel_email ||
+        "90d10cbc.gerentemax01.onmicrosoft.com@br.teams.ms"
+    );
+    setSmtpHost(config.smtp_host || "");
+    setSmtpPort(config.smtp_port || 587);
+    setSmtpSecure(config.smtp_secure ?? false);
+    setSmtpUser(config.smtp_user || "");
+    setSmtpPass("");
+    setSmtpFrom(config.smtp_from || "");
     setWebhookUrl("");
     setPayloadMode(config.payload_mode || "unified");
     setAppBaseUrl(config.app_base_url || "https://quality-max.vercel.app");
@@ -152,7 +205,10 @@ export function TeamsConfigModal({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [open, onClose]);
 
-  const handleSave = async (clearWebhook = false): Promise<boolean> => {
+  const handleSave = async (opts?: {
+    clearWebhook?: boolean;
+    clearSmtpPass?: boolean;
+  }): Promise<boolean> => {
     setSaving(true);
     try {
       const saved = await saveTeamsConfig({
@@ -161,20 +217,33 @@ export function TeamsConfigModal({
         team_name: teamName,
         channel_name: channelName,
         channel_link: channelLink,
+        channel_email: channelEmail,
+        smtp_host: smtpHost,
+        smtp_port: smtpPort,
+        smtp_secure: smtpSecure,
+        smtp_user: smtpUser,
+        smtp_pass: smtpPass.trim() ? smtpPass.trim() : undefined,
+        clear_smtp_pass: opts?.clearSmtpPass,
+        smtp_from: smtpFrom,
         webhook_url: webhookUrl.trim() ? webhookUrl.trim() : undefined,
-        clear_webhook: clearWebhook,
+        clear_webhook: opts?.clearWebhook,
         payload_mode: payloadMode,
         app_base_url: appBaseUrl,
         notify_on_card_create: notifyOnCardCreate,
         notify_on_bug_create: notifyOnBugCreate,
       });
       onConfigUpdated(saved);
-      if (webhookUrl.trim() || clearWebhook) {
+      if (webhookUrl.trim() || opts?.clearWebhook) {
         setWebhookUrl("");
       }
+      if (smtpPass.trim() || opts?.clearSmtpPass) {
+        setSmtpPass("");
+      }
       notify(
-        clearWebhook
+        opts?.clearWebhook
           ? "Webhook do Teams removido com segurança."
+          : opts?.clearSmtpPass
+          ? "Senha SMTP removida com segurança."
           : "Configurações do Microsoft Teams salvas!"
       );
       return true;
@@ -219,22 +288,32 @@ export function TeamsConfigModal({
     setTestResult(null);
     try {
       const res = await testTeamsConnection({
-        webhook_url: webhookUrl.trim() || undefined,
+        delivery_mode: deliveryMode,
         channel_name: channelName,
+        channel_email: channelEmail.trim() || undefined,
+        smtp_host: smtpHost.trim() || undefined,
+        smtp_port: smtpPort,
+        smtp_secure: smtpSecure,
+        smtp_user: smtpUser.trim() || undefined,
+        smtp_pass: smtpPass.trim() || undefined,
+        smtp_from: smtpFrom.trim() || undefined,
+        webhook_url: webhookUrl.trim() || undefined,
         payload_mode: payloadMode,
         app_base_url: appBaseUrl,
       });
       setTestResult(res);
       if (res.ok) {
         notify(
-          `Post de teste enviado para o canal "${res.channelName || channelName}" no Teams!`
+          res.mode === "email"
+            ? `E-mail de teste enviado para "${res.channelEmail || channelEmail}"! Confira o canal "${res.channelName || channelName}" no Teams.`
+            : `Post de teste enviado para o canal "${res.channelName || channelName}" no Teams!`
         );
       } else {
         notify(res.error || "Falha ao enviar teste para o Teams.", "error");
       }
     } catch (err) {
       const msg =
-        err instanceof Error ? err.message : "Erro ao testar webhook do Teams.";
+        err instanceof Error ? err.message : "Erro ao testar envio no Teams.";
       setTestResult({ ok: false, error: msg });
       notify(msg, "error");
     } finally {
@@ -258,6 +337,12 @@ export function TeamsConfigModal({
       ? `Ativo via variável de ambiente (${config.webhook_masked})`
       : `Webhook salvo com segurança (${config.webhook_masked})`
     : "Nenhum webhook configurado ainda";
+
+  const smtpPassStatusLabel = config?.has_smtp_pass
+    ? config.smtp_source === "env"
+      ? `Senha SMTP ativa via ambiente (${config.smtp_pass_masked})`
+      : `Senha SMTP salva com segurança (${config.smtp_pass_masked})`
+    : "Nenhuma senha salva";
 
   return (
     <AnimatePresence>
@@ -305,7 +390,7 @@ export function TeamsConfigModal({
                     Integração Microsoft Teams
                   </h2>
                   <p className="text-xs text-[var(--gmax-text-muted)]">
-                    Prepara ou posta no canal{" "}
+                    Posta no canal{" "}
                     <strong>{channelName || "Cards"}</strong>{" "}
                     <strong>apenas ao criar</strong> um Card ou Bug novo (nunca em edições ou sincronizações).
                   </p>
@@ -351,17 +436,52 @@ export function TeamsConfigModal({
                 </div>
               </div>
 
-              {/* Modo de Integração */}
+              {/* Modo de Integração (3 modos) */}
               <div>
                 <label className="mb-2 block text-xs font-bold text-[var(--gmax-text)]">
                   Modo de Integração
                 </label>
-                <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+                  <button
+                    type="button"
+                    onClick={() => setDeliveryMode("email")}
+                    className={cn(
+                      "flex items-start gap-2.5 rounded-2xl border p-3 text-left transition-colors",
+                      deliveryMode === "email"
+                        ? "border-indigo-500/70 bg-indigo-500/10"
+                        : "bg-[var(--gmax-bg)]/60 hover:border-indigo-400/50"
+                    )}
+                  >
+                    <div
+                      className={cn(
+                        "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl",
+                        deliveryMode === "email"
+                          ? "bg-indigo-600 text-white"
+                          : "bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)]"
+                      )}
+                    >
+                      <Mail className="h-4 w-4" />
+                    </div>
+                    <div className="min-w-0 flex-1">
+                      <div className="flex flex-wrap items-center gap-1">
+                        <span className="text-xs font-bold text-[var(--gmax-text)]">
+                          E-mail do Canal
+                        </span>
+                        <span className="rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9.5px] font-bold text-emerald-700 dark:text-emerald-300">
+                          100% Automático
+                        </span>
+                      </div>
+                      <p className="mt-0.5 text-[10.5px] leading-snug text-[var(--gmax-text-muted)]">
+                        Envia direto para <code>@br.teams.ms</code> e vira post automático.
+                      </p>
+                    </div>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => setDeliveryMode("desktop")}
                     className={cn(
-                      "flex items-start gap-3 rounded-2xl border p-3.5 text-left transition-colors",
+                      "flex items-start gap-2.5 rounded-2xl border p-3 text-left transition-colors",
                       deliveryMode === "desktop"
                         ? "border-indigo-500/70 bg-indigo-500/10"
                         : "bg-[var(--gmax-bg)]/60 hover:border-indigo-400/50"
@@ -378,16 +498,11 @@ export function TeamsConfigModal({
                       <Monitor className="h-4 w-4" />
                     </div>
                     <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        <span className="text-xs font-bold text-[var(--gmax-text)]">
-                          Teams Desktop (Sem login)
-                        </span>
-                        <span className="rounded-full bg-emerald-500/15 px-2 py-0.5 text-[10px] font-bold text-emerald-700 dark:text-emerald-300">
-                          Recomendado
-                        </span>
+                      <div className="text-xs font-bold text-[var(--gmax-text)]">
+                        Teams Desktop
                       </div>
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--gmax-text-muted)]">
-                        Prepara título e links prontos e abre o canal direto no Teams Desktop. Não conecta sua conta.
+                      <p className="mt-0.5 text-[10.5px] leading-snug text-[var(--gmax-text-muted)]">
+                        Sem login: copia título/links e abre o canal no Teams Desktop.
                       </p>
                     </div>
                   </button>
@@ -396,7 +511,7 @@ export function TeamsConfigModal({
                     type="button"
                     onClick={() => setDeliveryMode("webhook")}
                     className={cn(
-                      "flex items-start gap-3 rounded-2xl border p-3.5 text-left transition-colors",
+                      "flex items-start gap-2.5 rounded-2xl border p-3 text-left transition-colors",
                       deliveryMode === "webhook"
                         ? "border-indigo-500/70 bg-indigo-500/10"
                         : "bg-[var(--gmax-bg)]/60 hover:border-indigo-400/50"
@@ -414,10 +529,10 @@ export function TeamsConfigModal({
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="text-xs font-bold text-[var(--gmax-text)]">
-                        Webhook Automático
+                        Webhook
                       </div>
-                      <p className="mt-0.5 text-[11px] leading-relaxed text-[var(--gmax-text-muted)]">
-                        Envia direto por HTTP via URL do Power Automate / Workflows (opcional).
+                      <p className="mt-0.5 text-[10.5px] leading-snug text-[var(--gmax-text-muted)]">
+                        Post automático via URL do Power Automate / Workflows.
                       </p>
                     </div>
                   </button>
@@ -520,7 +635,199 @@ export function TeamsConfigModal({
                 </button>
               </div>
 
-              {deliveryMode === "desktop" ? (
+              {/* Campos específicos de cada modo */}
+              {deliveryMode === "email" && (
+                <div className="space-y-4">
+                  <div>
+                    <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-[var(--gmax-text)]">
+                      <Mail className="h-3.5 w-3.5 text-indigo-600 dark:text-indigo-400" />
+                      <span>E-mail oficial do Canal (@*.teams.ms)</span>
+                    </label>
+                    <input
+                      type="text"
+                      value={channelEmail}
+                      onChange={(e) => setChannelEmail(e.target.value)}
+                      placeholder="90d10cbc.gerentemax01.onmicrosoft.com@br.teams.ms"
+                      className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                    />
+                  </div>
+
+                  {/* Presets rápidos de SMTP */}
+                  <div>
+                    <span className="mb-1.5 block text-[11px] font-bold text-[var(--gmax-text-muted)]">
+                      Preenchimento rápido de SMTP:
+                    </span>
+                    <div className="flex flex-wrap gap-2">
+                      {SMTP_PRESETS.map((preset) => {
+                        const active = smtpHost === preset.host;
+                        return (
+                          <button
+                            key={preset.id}
+                            type="button"
+                            onClick={() => {
+                              setSmtpHost(preset.host);
+                              setSmtpPort(preset.port);
+                              setSmtpSecure(preset.secure);
+                            }}
+                            className={cn(
+                              "rounded-xl border px-3 py-1.5 text-[11px] font-semibold transition-colors",
+                              active
+                                ? "border-indigo-500 bg-indigo-500/12 text-indigo-700 dark:text-indigo-200"
+                                : "bg-[var(--gmax-bg)] text-[var(--gmax-text-muted)] hover:border-indigo-400 hover:text-[var(--gmax-text)]"
+                            )}
+                          >
+                            {preset.label}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-12">
+                    <div className="sm:col-span-6">
+                      <label className="mb-1 block text-xs font-bold text-[var(--gmax-text)]">
+                        Servidor SMTP
+                      </label>
+                      <input
+                        type="text"
+                        value={smtpHost}
+                        onChange={(e) => setSmtpHost(e.target.value)}
+                        placeholder="smtp.gmail.com ou smtp.office365.com"
+                        className="min-h-[40px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3 py-2 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-3">
+                      <label className="mb-1 block text-xs font-bold text-[var(--gmax-text)]">
+                        Porta
+                      </label>
+                      <input
+                        type="number"
+                        value={smtpPort}
+                        onChange={(e) => {
+                          const p = Number(e.target.value) || 587;
+                          setSmtpPort(p);
+                          if (p === 465) setSmtpSecure(true);
+                          if (p === 587) setSmtpSecure(false);
+                        }}
+                        className="min-h-[40px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3 py-2 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="flex items-end sm:col-span-3">
+                      <button
+                        type="button"
+                        onClick={() => setSmtpSecure((v) => !v)}
+                        className={cn(
+                          "flex h-[40px] w-full items-center justify-between gap-2 rounded-xl border px-3 text-xs font-semibold transition-colors",
+                          smtpSecure
+                            ? "border-indigo-500/60 bg-indigo-500/10 text-indigo-700 dark:text-indigo-200"
+                            : "bg-[var(--gmax-bg)] text-[var(--gmax-text-muted)]"
+                        )}
+                      >
+                        <span>SSL (465)</span>
+                        <span
+                          className={cn(
+                            "flex h-4 w-4 items-center justify-center rounded border",
+                            smtpSecure
+                              ? "border-indigo-600 bg-indigo-600 text-white"
+                              : "border-[var(--gmax-border)]"
+                          )}
+                        >
+                          {smtpSecure && <Check className="h-3 w-3" />}
+                        </span>
+                      </button>
+                    </div>
+
+                    <div className="sm:col-span-6">
+                      <label className="mb-1 block text-xs font-bold text-[var(--gmax-text)]">
+                        Usuário SMTP (E-mail remetente)
+                      </label>
+                      <input
+                        type="text"
+                        value={smtpUser}
+                        onChange={(e) => setSmtpUser(e.target.value)}
+                        placeholder="seu-email@gmail.com ou noreply@empresa.com"
+                        className="min-h-[40px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3 py-2 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                      />
+                    </div>
+
+                    <div className="sm:col-span-6">
+                      <div className="mb-1 flex items-center justify-between gap-2">
+                        <label className="text-xs font-bold text-[var(--gmax-text)]">
+                          Senha / Senha de App
+                        </label>
+                        <span className="text-[10.5px] text-[var(--gmax-text-muted)]">
+                          {smtpPassStatusLabel}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1.5">
+                        <div className="relative flex-1">
+                          <input
+                            type={showSmtpPass ? "text" : "password"}
+                            value={smtpPass}
+                            onChange={(e) => setSmtpPass(e.target.value)}
+                            placeholder={
+                              config?.has_smtp_pass
+                                ? "Manter senha salva..."
+                                : "Cole a senha de app..."
+                            }
+                            className="min-h-[40px] w-full rounded-xl border bg-[var(--gmax-bg)] py-2 pr-9 pl-3 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowSmtpPass((v) => !v)}
+                            className="absolute top-1/2 right-2 -translate-y-1/2 rounded p-1 text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+                          >
+                            {showSmtpPass ? (
+                              <EyeOff className="h-3.5 w-3.5" />
+                            ) : (
+                              <Eye className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        </div>
+                        {config?.has_smtp_pass && config.smtp_source === "db" && (
+                          <button
+                            type="button"
+                            disabled={saving}
+                            onClick={() =>
+                              void handleSave({ clearSmtpPass: true })
+                            }
+                            title="Remover senha SMTP salva"
+                            className="inline-flex h-[40px] items-center rounded-xl border border-rose-200 px-2.5 text-rose-600 hover:bg-rose-50 dark:border-rose-800 dark:text-rose-400"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+
+                    <div className="sm:col-span-12">
+                      <label className="mb-1 block text-xs font-bold text-[var(--gmax-text)]">
+                        Remetente exibido (From — opcional)
+                      </label>
+                      <input
+                        type="text"
+                        value={smtpFrom}
+                        onChange={(e) => setSmtpFrom(e.target.value)}
+                        placeholder="Quality Max QA <seu-email@dominio.com>"
+                        className="min-h-[40px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3 py-2 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="rounded-2xl border border-amber-200/80 bg-amber-50/70 p-3.5 text-[11.5px] leading-relaxed text-amber-950 dark:border-amber-800/60 dark:bg-amber-950/35 dark:text-amber-100">
+                    <strong>Regra do canal privado Cards 🔒:</strong> no Teams Desktop, clique nos{" "}
+                    <strong>3 pontinhos (...)</strong> do canal <strong>Cards 🔒</strong> →{" "}
+                    <strong>Obter endereço de email</strong> → <strong>Configurações avançadas</strong> e confira se está marcado{" "}
+                    <strong>&ldquo;Qualquer pessoa pode enviar emails para este endereço&rdquo;</strong>{" "}
+                    (ou use como Usuário SMTP um e-mail corporativo que seja membro desse canal). Se usar Gmail, crie uma{" "}
+                    <strong>Senha de App</strong> em Segurança da Conta Google.
+                  </div>
+                </div>
+              )}
+
+              {deliveryMode === "desktop" && (
                 <div className="space-y-4">
                   <div>
                     <label className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-[var(--gmax-text)]">
@@ -535,33 +842,14 @@ export function TeamsConfigModal({
                       className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
                     />
                     <p className="mt-1.5 text-[11px] text-[var(--gmax-text-muted)]">
-                      Opcional, mas recomendado: sem ele abre apenas o Teams Desktop; com o link do canal, abre direto dentro de{" "}
-                      <strong>{channelName || "Cards"} 🔒</strong>.
+                      Ao criar um Card ou Bug novo, copia Assunto + 2 links e abre direto o canal{" "}
+                      <strong>{channelName || "Cards"}</strong> no Teams Desktop.
                     </p>
                   </div>
-
-                  <div className="rounded-2xl border border-indigo-200/70 bg-indigo-50/60 p-4 text-xs text-indigo-950 dark:border-indigo-800/60 dark:bg-indigo-950/35 dark:text-indigo-100">
-                    <div className="mb-1.5 font-bold">
-                      Como pegar o link em 10 segundos no Teams Desktop (sem login):
-                    </div>
-                    <ol className="list-decimal space-y-1 pl-4 text-[11.5px] leading-relaxed opacity-95">
-                      <li>
-                        No seu <strong>Teams Desktop</strong>, clique nos{" "}
-                        <strong>3 pontinhos (...)</strong> ao lado do canal{" "}
-                        <strong>Cards 🔒</strong> → <strong>Copiar link do canal</strong>{" "}
-                        (<em>Obter link do canal</em>).
-                      </li>
-                      <li>
-                        Cole esse link no campo acima, ative{" "}
-                        <strong>Integração Ativa</strong> e clique em <strong>Salvar</strong>.
-                      </li>
-                      <li>
-                        Sempre que você criar um Card ou Bug novo no Quality Max, o sistema copia os textos no padrão exato e abre direto o canal no Teams Desktop para você colar e postar.
-                      </li>
-                    </ol>
-                  </div>
                 </div>
-              ) : (
+              )}
+
+              {deliveryMode === "webhook" && (
                 <div>
                   <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
                     <label className="text-xs font-bold text-[var(--gmax-text)]">
@@ -601,7 +889,7 @@ export function TeamsConfigModal({
                       <button
                         type="button"
                         disabled={saving}
-                        onClick={() => void handleSave(true)}
+                        onClick={() => void handleSave({ clearWebhook: true })}
                         title="Remover webhook salvo"
                         className="inline-flex h-[42px] items-center gap-1.5 rounded-xl border border-rose-200 px-3 text-xs font-semibold text-rose-600 hover:bg-rose-50 disabled:opacity-60 dark:border-rose-800 dark:text-rose-400"
                       >
@@ -641,7 +929,7 @@ export function TeamsConfigModal({
                   />
                 </div>
 
-                <div className={cn(deliveryMode === "desktop" && "sm:col-span-2")}>
+                <div className={cn(deliveryMode !== "webhook" && "sm:col-span-2")}>
                   <label className="mb-1.5 block text-xs font-bold text-[var(--gmax-text)]">
                     URL pública do Quality Max
                   </label>
@@ -734,8 +1022,8 @@ export function TeamsConfigModal({
                 </div>
               )}
 
-              {/* Resultado do teste (webhook) */}
-              {deliveryMode === "webhook" && testResult && (
+              {/* Resultado do teste */}
+              {deliveryMode !== "desktop" && testResult && (
                 <div
                   className={cn(
                     "rounded-2xl border p-4 text-xs",
@@ -748,8 +1036,9 @@ export function TeamsConfigModal({
                     <div className="flex items-center gap-2 font-bold">
                       <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-600" />
                       <span>
-                        Mensagem de teste aceita pelo Microsoft Teams para o canal &ldquo;
-                        {testResult.channelName || channelName}&rdquo;!
+                        {testResult.mode === "email"
+                          ? `E-mail de teste aceito para "${testResult.channelEmail}"! Verifique o canal "${testResult.channelName || channelName}" no Teams.`
+                          : `Mensagem de teste aceita pelo Microsoft Teams para o canal "${testResult.channelName || channelName}"!`}
                       </span>
                     </div>
                   ) : (
@@ -759,7 +1048,7 @@ export function TeamsConfigModal({
               )}
 
               {/* Último envio */}
-              {deliveryMode === "webhook" && config?.last_sent_at && (
+              {deliveryMode !== "desktop" && config?.last_sent_at && (
                 <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border bg-[var(--gmax-bg)]/50 px-3.5 py-2.5 text-xs text-[var(--gmax-text-muted)]">
                   <span>
                     Último envio ao Teams:{" "}
@@ -792,7 +1081,9 @@ export function TeamsConfigModal({
                   <Send className="h-3.5 w-3.5" />
                 )}
                 <span>
-                  {deliveryMode === "desktop"
+                  {deliveryMode === "email"
+                    ? "Enviar e-mail de teste ao Canal"
+                    : deliveryMode === "desktop"
                     ? "Testar no Teams Desktop"
                     : "Testar envio no Teams"}
                 </span>
@@ -809,7 +1100,7 @@ export function TeamsConfigModal({
                 <button
                   type="button"
                   disabled={saving}
-                  onClick={() => void handleSave(false)}
+                  onClick={() => void handleSave()}
                   className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--gmax-blue)] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[var(--gmax-blue-hover)] disabled:opacity-60"
                 >
                   <Save className="h-3.5 w-3.5" />
