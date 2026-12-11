@@ -51,6 +51,7 @@ import {
   createBoardCard,
   deleteBoardCard,
   deleteBoardCardAttachment,
+  notifyTeamsCardCreated,
   pushBoardCardToAzureDevOps,
   updateBoardCard,
   uploadBoardCardAttachment,
@@ -842,23 +843,56 @@ function BoardCardDrawerContent({
       const savedCard = await saveCardCore();
       if (!savedCard) return;
 
-      if (!card && pushToAzureOnCreate && azureCanPush) {
-        try {
-          const pushRes = await pushBoardCardToAzureDevOps(savedCard.id);
-          if (pushRes.azure_work_item_id) {
-            notify(
-              `Card criado e lançado no Azure DevOps (#${pushRes.azure_work_item_id})!`
-            );
-          } else {
-            notify("Card criado no board!");
+      if (!card) {
+        let azureCreatedId: number | null = null;
+        let azureErrorText: string | null = null;
+
+        if (pushToAzureOnCreate && azureCanPush) {
+          try {
+            const pushRes = await pushBoardCardToAzureDevOps(savedCard.id);
+            if (pushRes.azure_work_item_id) {
+              azureCreatedId = pushRes.azure_work_item_id;
+            }
+          } catch (pushErr) {
+            azureErrorText =
+              pushErr instanceof Error ? pushErr.message : "Erro";
           }
-        } catch (pushErr) {
+        }
+
+        // Notifica o Microsoft Teams APENAS na criação de um card/bug novo (isolado para não afetar DevOps)
+        let teamsPosted = false;
+        let teamsErrorText: string | null = null;
+        try {
+          const teamsRes = await notifyTeamsCardCreated(savedCard.id);
+          if (teamsRes.sent) teamsPosted = true;
+        } catch (teamsErr) {
+          teamsErrorText =
+            teamsErr instanceof Error
+              ? teamsErr.message
+              : "Erro ao postar no Teams.";
+        }
+
+        if (azureErrorText) {
           notify(
-            `Card salvo aqui, mas houve erro ao lançar no DevOps: ${
-              pushErr instanceof Error ? pushErr.message : "Erro"
-            }`,
+            `Card salvo aqui, mas houve erro ao lançar no DevOps: ${azureErrorText}`,
             "error"
           );
+        } else if (azureCreatedId != null) {
+          notify(
+            teamsPosted
+              ? `Card criado, lançado no Azure DevOps (#${azureCreatedId}) e postado no Teams!`
+              : `Card criado e lançado no Azure DevOps (#${azureCreatedId})!`
+          );
+        } else {
+          notify(
+            teamsPosted
+              ? "Card criado no board e postado no Teams!"
+              : "Card criado no board!"
+          );
+        }
+
+        if (teamsErrorText) {
+          notify(`Card salvo, mas erro no Teams: ${teamsErrorText}`, "error");
         }
       } else if (
         card &&
@@ -879,9 +913,7 @@ function BoardCardDrawerContent({
           );
         }
       } else {
-        notify(
-          card ? `Card #${card.code} atualizado!` : "Card criado no board!"
-        );
+        notify(`Card #${card.code} atualizado!`);
       }
 
       await onSaved();

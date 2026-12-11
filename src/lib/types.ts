@@ -212,6 +212,29 @@ export interface QaAzureDevOpsSettingsPublic {
   updated_at: string;
 }
 
+export type QaTeamsPayloadMode =
+  | "unified"
+  | "adaptive_card"
+  | "power_automate";
+
+export interface QaTeamsSettingsPublic {
+  id: string;
+  enabled: boolean;
+  team_name: string;
+  channel_name: string;
+  payload_mode: QaTeamsPayloadMode;
+  app_base_url: string;
+  notify_on_card_create: boolean;
+  notify_on_bug_create: boolean;
+  has_webhook: boolean;
+  webhook_masked: string;
+  webhook_source: "db" | "env" | "none";
+  last_sent_at: string | null;
+  last_status: string | null;
+  last_error: string | null;
+  updated_at: string;
+}
+
 export interface QaBoardColumn {
   id: string;
   title: string;
@@ -299,6 +322,7 @@ export interface QaBoardCard {
   azure_board_column?: string | null;
   azure_rev?: number | null;
   azure_synced_at?: string | null;
+  teams_notified_at?: string | null;
   position: number;
   created_at: string;
   updated_at: string;

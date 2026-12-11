@@ -1398,3 +1398,69 @@ export async function fetchAzureDevOpsMembers(): Promise<QaAzureMember[]> {
     return [];
   }
 }
+
+export async function fetchTeamsConfig(): Promise<
+  import("./types").QaTeamsSettingsPublic
+> {
+  const res = await fetch("/api/teams/config", { cache: "no-store" });
+  if (!res.ok) {
+    throw new Error("Erro ao carregar configurações do Microsoft Teams.");
+  }
+  return res.json();
+}
+
+export async function saveTeamsConfig(payload: {
+  enabled?: boolean;
+  team_name?: string;
+  channel_name?: string;
+  webhook_url?: string;
+  clear_webhook?: boolean;
+  payload_mode?: import("./types").QaTeamsPayloadMode;
+  app_base_url?: string;
+  notify_on_card_create?: boolean;
+  notify_on_bug_create?: boolean;
+}): Promise<import("./types").QaTeamsSettingsPublic> {
+  const res = await fetch("/api/teams/config", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  const data = await res.json();
+  if (!res.ok) {
+    throw new Error(data?.error || "Erro ao salvar config do Microsoft Teams.");
+  }
+  return data as import("./types").QaTeamsSettingsPublic;
+}
+
+export async function testTeamsConnection(payload?: {
+  webhook_url?: string;
+  channel_name?: string;
+  payload_mode?: import("./types").QaTeamsPayloadMode;
+  app_base_url?: string;
+}): Promise<{ ok: boolean; channelName?: string; error?: string }> {
+  const res = await fetch("/api/teams/test", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(payload ?? {}),
+  });
+  return res.json();
+}
+
+export async function notifyTeamsCardCreated(cardId: string): Promise<{
+  ok: boolean;
+  sent?: boolean;
+  skipped?: boolean;
+  reason?: string;
+  error?: string;
+}> {
+  const res = await fetch("/api/teams/notify-card", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ cardId }),
+  });
+  const data = await res.json();
+  if (!res.ok || !data?.ok) {
+    throw new Error(data?.error || "Erro ao postar no Microsoft Teams.");
+  }
+  return data;
+}

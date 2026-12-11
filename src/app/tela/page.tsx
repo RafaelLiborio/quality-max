@@ -59,6 +59,7 @@ import {
   extractDescriptionImages,
   fetchAzureDevOpsConfig,
   fetchScreenBoardContext,
+  notifyTeamsCardCreated,
   pushBoardCardToAzureDevOps,
   resolveTargetColumnForStatus,
   stripDescriptionImages,
@@ -768,6 +769,7 @@ function ScreenWorkspaceInner() {
       let boardSyncError: string | null = null;
       let azureSyncMsg: string | null = null;
       let azureSyncError: string | null = null;
+      let teamsError: string | null = null;
 
       try {
         syncedCard = await syncScreenReviewToBoardCard({
@@ -828,6 +830,23 @@ function ScreenWorkspaceInner() {
             }
           }
         }
+
+        // Notifica Microsoft Teams APENAS quando cria um card novo (isolado para nunca afetar DevOps)
+        if (isCreatingCard && syncedCard) {
+          try {
+            const teamsRes = await notifyTeamsCardCreated(syncedCard.id);
+            if (teamsRes.sent) {
+              azureSyncMsg = azureSyncMsg
+                ? `${azureSyncMsg.replace(/!$/, "")} e postado no Teams!`
+                : `Verificação salva, card #${syncedCard.code} criado e postado no Teams!`;
+            }
+          } catch (tErr) {
+            teamsError =
+              tErr instanceof Error
+                ? tErr.message
+                : "Erro ao postar no Microsoft Teams.";
+          }
+        }
       } catch (syncErr) {
         boardSyncError =
           syncErr instanceof Error
@@ -861,6 +880,13 @@ function ScreenWorkspaceInner() {
       } else {
         notify(
           `Verificação de "${screenMeta.label}" salva e sincronizada no Board!`
+        );
+      }
+
+      if (teamsError) {
+        notify(
+          `Card criado, mas erro ao notificar o Teams: ${teamsError}`,
+          "error"
         );
       }
     } catch (err) {

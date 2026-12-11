@@ -1,6 +1,6 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useMemo, useState } from "react";
+import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -10,6 +10,7 @@ import {
   Columns3,
   History,
   Kanban,
+  MessageSquareShare,
   Plus,
   RefreshCw,
   Search,
@@ -27,10 +28,12 @@ import {
   BoardWorkspaceFilter,
   useBoardWorkspaceState,
 } from "@/components/boards/BoardWorkspaceFilter";
+import { TeamsConfigModal } from "@/components/boards/TeamsConfigModal";
 import { RetentionConfigModal } from "@/components/qa/RetentionConfigModal";
 import {
   fetchAzureDevOpsConfig,
   fetchBoardData,
+  fetchTeamsConfig,
   getBoardMemoryCache,
   isBoardCacheFresh,
   moveBoardCard,
@@ -45,6 +48,7 @@ import {
   type QaBoardCard,
   type QaBoardColumn,
   type QaBoardWorkItemType,
+  type QaTeamsSettingsPublic,
 } from "@/lib/types";
 import { cn, matchesSearchQuery } from "@/lib/utils";
 
@@ -75,6 +79,10 @@ function BoardsWorkspaceInner() {
     useState<QaAzureDevOpsSettingsPublic | null>(null);
   const [azureModalOpen, setAzureModalOpen] = useState(false);
   const [azureSyncing, setAzureSyncing] = useState(false);
+  const [teamsConfig, setTeamsConfig] =
+    useState<QaTeamsSettingsPublic | null>(null);
+  const [teamsModalOpen, setTeamsModalOpen] = useState(false);
+  const handledCardDeepLinkRef = useRef<string | null>(null);
 
   // Filtros
   const [searchQuery, setSearchQuery] = useState("");
@@ -143,7 +151,29 @@ function BoardsWorkspaceInner() {
     fetchAzureDevOpsConfig()
       .then(setAzureConfig)
       .catch(() => {});
+    fetchTeamsConfig()
+      .then(setTeamsConfig)
+      .catch(() => {});
   }, []);
+
+  useEffect(() => {
+    const cardParam = searchParams.get("card")?.trim();
+    if (!cardParam || cards.length === 0) return;
+    if (handledCardDeepLinkRef.current === cardParam) return;
+    const found = cards.find(
+      (c) =>
+        c.id === cardParam ||
+        String(c.code) === cardParam ||
+        (c.azure_work_item_id != null &&
+          String(c.azure_work_item_id) === cardParam)
+    );
+    if (!found) return;
+    handledCardDeepLinkRef.current = cardParam;
+    setBugParentCard(null);
+    setEditingCardId(found.id);
+    setDefaultColForNew(found.column_id);
+    setCardModalOpen(true);
+  }, [searchParams, cards]);
 
   const devMap = useMemo(() => {
     const map = new Map<string, (typeof developers)[number]>();
@@ -910,6 +940,24 @@ function BoardsWorkspaceInner() {
 
           <button
             type="button"
+            onClick={() => setTeamsModalOpen(true)}
+            className={cn(
+              "inline-flex h-10 items-center gap-2 rounded-xl border px-3.5 text-sm font-semibold transition-transform active:scale-97",
+              teamsConfig?.enabled && teamsConfig?.has_webhook
+                ? "border-indigo-300 bg-indigo-50 text-indigo-800 hover:bg-indigo-100 dark:border-indigo-800 dark:bg-indigo-950/60 dark:text-indigo-200"
+                : "bg-[var(--gmax-surface)] text-[var(--gmax-text)] hover:border-indigo-500 hover:text-indigo-600 dark:hover:text-indigo-300"
+            )}
+            title="Configurar notificações de novos cards e bugs no Microsoft Teams"
+          >
+            <MessageSquareShare className="h-4 w-4" />
+            <span>Teams</span>
+            {teamsConfig?.enabled && teamsConfig?.has_webhook && (
+              <span className="h-2 w-2 rounded-full bg-emerald-500" />
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => setColumnsDrawerOpen(true)}
             className="inline-flex h-10 items-center gap-2 rounded-xl border bg-[var(--gmax-surface)] px-3.5 text-sm font-semibold text-[var(--gmax-text)] transition-transform hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)] active:scale-97"
           >
@@ -1309,6 +1357,13 @@ function BoardsWorkspaceInner() {
         onClose={() => setAzureModalOpen(false)}
         onConfigUpdated={setAzureConfig}
         onSynced={handleBoardReload}
+      />
+
+      <TeamsConfigModal
+        open={teamsModalOpen}
+        config={teamsConfig}
+        onClose={() => setTeamsModalOpen(false)}
+        onConfigUpdated={setTeamsConfig}
       />
     </div>
   );
