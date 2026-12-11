@@ -19,6 +19,16 @@ interface TeamsDesktopPostModalProps {
   onClose: () => void;
 }
 
+function launchTeamsDesktopProtocol(desktopUrl: string) {
+  if (typeof document === "undefined") return;
+  const anchor = document.createElement("a");
+  anchor.href = desktopUrl || "msteams:";
+  anchor.style.display = "none";
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+}
+
 export function TeamsDesktopPostModal({
   post,
   channelName = "Cards",
@@ -26,16 +36,25 @@ export function TeamsDesktopPostModal({
 }: TeamsDesktopPostModalProps) {
   const { notify } = useQa();
   const backdropMouseDownRef = useRef(false);
+  const autoLaunchedKeyRef = useRef<string | null>(null);
   const [copiedField, setCopiedField] = useState<
     "subject" | "links" | "all" | null
   >(null);
 
   useEffect(() => {
-    if (!post) return;
+    if (!post) {
+      autoLaunchedKeyRef.current = null;
+      return;
+    }
     setCopiedField(null);
-    // Tenta copiar o post completo automaticamente para agilizar o Ctrl+V no Teams Desktop
-    if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
-      navigator.clipboard.writeText(post.fullText).catch(() => {});
+    const launchKey = `${post.cardId}:${post.subject}`;
+    if (autoLaunchedKeyRef.current !== launchKey) {
+      autoLaunchedKeyRef.current = launchKey;
+      // Copia o post completo e já abre o Teams Desktop direto no canal configurado
+      if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+        navigator.clipboard.writeText(post.fullText).catch(() => {});
+      }
+      launchTeamsDesktopProtocol(post.desktopUrl || "msteams:");
     }
   }, [post]);
 
@@ -70,7 +89,7 @@ export function TeamsDesktopPostModal({
     if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
       navigator.clipboard.writeText(post.fullText).catch(() => {});
     }
-    window.location.href = post.desktopUrl || "msteams:";
+    launchTeamsDesktopProtocol(post.desktopUrl || "msteams:");
   };
 
   return (
@@ -196,6 +215,11 @@ export function TeamsDesktopPostModal({
                   </div>
                 </div>
               </div>
+
+              <p className="rounded-xl border border-indigo-200/70 bg-indigo-50/60 px-3 py-2 text-[11.5px] leading-relaxed text-indigo-950 dark:border-indigo-800/60 dark:bg-indigo-950/35 dark:text-indigo-100">
+                O canal <strong>&ldquo;{channelName}&rdquo;</strong> já foi acionado automaticamente no Teams Desktop. Na primeira vez que o navegador pedir confirmação, marque{" "}
+                <strong>&ldquo;Sempre permitir&rdquo;</strong> para abrir direto nos próximos cards.
+              </p>
             </div>
 
             {/* Footer */}
