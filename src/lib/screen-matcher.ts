@@ -1,4 +1,5 @@
 import type { FlatErpScreen } from "@/data/erp-navigation";
+import { richTextToPlainText } from "./rich-text";
 
 export interface DetectScreenInput {
   title?: string | null;
@@ -275,7 +276,7 @@ export function detectScreenForCard(
   if (!screens || screens.length === 0) return null;
 
   const rawTitle = (input.title || "").trim();
-  const rawDesc = (input.description || "").trim();
+  const rawDesc = richTextToPlainText(input.description);
   const normTitle = normalizeText(rawTitle);
 
   if (!normTitle && !rawDesc) return null;

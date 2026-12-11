@@ -1,3 +1,8 @@
+import {
+  escapeHtmlText,
+  isRichHtml,
+  markdownToEditorHtml,
+} from "./rich-text";
 import type {
   QaCardChecklistItemSnapshot,
   QaCardChecklistSnapshot,
@@ -176,20 +181,127 @@ function escapeRegExp(str: string): string {
   return str.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 }
 
-const QA_AUTO_BLOCK_REGEX = new RegExp(
+export const QA_AUTO_BLOCK_REGEX = new RegExp(
   `\\n*${escapeRegExp(QA_AUTO_BLOCK_START)}[\\s\\S]*?${escapeRegExp(
     QA_AUTO_BLOCK_END
   )}\\n*`,
   "g"
 );
 
+const QA_AUTO_HTML_COMMENT_REGEX =
+  /<!--QA_AUTO_START-->[\s\S]*?<!--QA_AUTO_END-->/g;
+
+export function formatQaAutoBlockHtml(data: QaAutoTemplateInput): string {
+  const screenTypes = (data.screenTypes ?? [])
+    .map((s) => s.trim())
+    .filter(Boolean);
+  const browsers = (data.browsers ?? []).map((b) => b.trim()).filter(Boolean);
+  const testedSystem = (data.testedSystem ?? "").trim();
+  const checklists = data.checklists ?? [];
+
+  if (
+    screenTypes.length === 0 &&
+    browsers.length === 0 &&
+    !testedSystem &&
+    checklists.length === 0
+  ) {
+    return "";
+  }
+
+  const rows: string[] = [
+    `<div><strong>${escapeHtmlText(QA_AUTO_BLOCK_START)}</strong></div>`,
+  ];
+
+  if (screenTypes.length > 0) {
+    rows.push(
+      `<div><strong>Tipo de tela:</strong> ${escapeHtmlText(
+        screenTypes.join(", ")
+      )}</div>`
+    );
+  }
+  if (browsers.length > 0) {
+    rows.push(
+      `<div><strong>Navegador:</strong> ${escapeHtmlText(
+        browsers.join(", ")
+      )}</div>`
+    );
+  }
+  if (testedSystem) {
+    rows.push(
+      `<div><strong>Sistema testado:</strong> ${escapeHtmlText(
+        testedSystem
+      )}</div>`
+    );
+  }
+
+  for (const ck of checklists) {
+    if (rows.length > 1) rows.push("<div><br /></div>");
+    rows.push(
+      `<div><strong>Checklist:</strong> ${escapeHtmlText(ck.title)}</div>`
+    );
+    for (const item of ck.items) {
+      if (item.options && item.options.length > 0) {
+        rows.push(`<div>${escapeHtmlText(item.title)}</div>`);
+        const checkedSet = new Set(item.checked_options ?? []);
+        item.options.forEach((opt, idx) => {
+          rows.push(
+            `<div>${escapeHtmlText(opt)} [${
+              checkedSet.has(idx) ? "x" : " "
+            }]</div>`
+          );
+        });
+      } else {
+        const checked = (item.checked_options ?? []).includes(0);
+        rows.push(
+          `<div>${escapeHtmlText(item.title)} [${checked ? "x" : " "}]</div>`
+        );
+      }
+      if (item.note?.trim()) {
+        rows.push(
+          `<div><em>Obs: ${escapeHtmlText(item.note.trim())}</em></div>`
+        );
+      }
+    }
+  }
+
+  rows.push(
+    `<div><strong>${escapeHtmlText(QA_AUTO_BLOCK_END)}</strong></div>`
+  );
+
+  return `<!--QA_AUTO_START--><div data-qa-auto-block="true" style="background-color: rgba(76, 56, 171, 0.05); border-radius: 8px;">${rows.join(
+    ""
+  )}</div><!--QA_AUTO_END-->`;
+}
+
+function stripLegacyQaHtmlContainer(html: string): string {
+  // Remove bloco <div data-qa-auto-block="true"> sem comentários ou marcadores de texto em parágrafos/divs
+  return html
+    .replace(QA_AUTO_HTML_COMMENT_REGEX, "")
+    .replace(
+      /<div[^>]*data-qa-auto-block\s*=\s*["'](?:true|1)["'][^>]*>[\s\S]*?--- Fim Dados QA ---<\/strong><\/div><\/div>/gi,
+      ""
+    )
+    .replace(
+      /(?:<[^>]+>)*\s*--- Dados do Teste &amp; Checklist QA ---[\s\S]*?--- Fim Dados QA ---\s*(?:<\/[^>]+>)*/gi,
+      ""
+    )
+    .trim();
+}
+
 export function syncQaAutoBlockIntoDescription(
   currentDescription: string,
   data: QaAutoTemplateInput
 ): string {
-  const block = formatQaAutoBlock(data);
   const base = currentDescription || "";
 
+  if (isRichHtml(base)) {
+    const htmlBlock = formatQaAutoBlockHtml(data);
+    const cleanBody = stripLegacyQaHtmlContainer(base);
+    if (!htmlBlock) return cleanBody;
+    return cleanBody ? `${htmlBlock}<p><br /></p>${cleanBody}` : `${htmlBlock}<p><br /></p>`;
+  }
+
+  const block = formatQaAutoBlock(data);
   if (QA_AUTO_BLOCK_REGEX.test(base)) {
     QA_AUTO_BLOCK_REGEX.lastIndex = 0;
     const stripped = base
@@ -202,7 +314,11 @@ export function syncQaAutoBlockIntoDescription(
 
   if (!block) return base;
   const trimmed = base.trim();
-  return trimmed ? `${block}\n\n${trimmed}` : block;
+  // Se houver conteúdo ou se já estamos iniciando, mantém Markdown compatível; o editor converte suavemente para HTML
+  if (!trimmed) return formatQaAutoBlockHtml(data) || block;
+  const existingAsHtml = markdownToEditorHtml(trimmed);
+  const htmlBlock = formatQaAutoBlockHtml(data);
+  return htmlBlock ? `${htmlBlock}<p><br /></p>${existingAsHtml}` : existingAsHtml;
 }
 
 export function parseAzureDevOpsBoardUrl(url: string): {

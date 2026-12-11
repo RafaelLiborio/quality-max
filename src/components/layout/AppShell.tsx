@@ -15,6 +15,7 @@ import {
   Layers,
   Maximize2,
   Menu,
+  MonitorSmartphone,
   Moon,
   Palette,
   RefreshCw,
@@ -74,6 +75,12 @@ const CMD_SYSTEM_PAGES = [
     subtitle: "Plataforma QA › Estrutura ERP",
     keywords: "telas modulos sidebar cadastro",
   },
+  {
+    href: "/dispositivos",
+    label: "Dispositivos",
+    subtitle: "Plataforma QA › Dispositivos, Navegadores e Sistemas",
+    keywords: "dispositivos telas celular pc tablet tv navegadores ambiente",
+  },
 ];
 
 const TOP_NAV_LINKS = [
@@ -82,6 +89,7 @@ const TOP_NAV_LINKS = [
   { href: "/boards", label: "Boards", icon: SquareKanban },
   { href: "/desenvolvedores", label: "Desenvolvedores", icon: Users },
   { href: "/modulos", label: "Telas & Módulos", icon: Layers },
+  { href: "/dispositivos", label: "Dispositivos", icon: MonitorSmartphone },
 ];
 
 const MOBILE_NAV_LINKS = [
@@ -418,7 +426,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accentMenuOpen, setAccentMenuOpen] = useState(false);
+  const [compactSearchButton, setCompactSearchButton] = useState(true);
   const accentMenuRef = useRef<HTMLDivElement | null>(null);
+  const headerRef = useRef<HTMLElement | null>(null);
+  const navRef = useRef<HTMLElement | null>(null);
   const {
     darkMode,
     toggleDarkMode,
@@ -433,6 +444,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setMobileMenuOpen(false);
     setAccentMenuOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    const checkHeaderSpace = () => {
+      const headerEl = headerRef.current;
+      const navEl = navRef.current;
+      if (!headerEl) return;
+      const headerWidth = headerEl.clientWidth;
+      const navOverflow = navEl ? navEl.scrollWidth > navEl.clientWidth + 4 : false;
+      // Colapsa para ícone de lupa quando a largura do header é apertada ou quando o nav precisaria rolar
+      setCompactSearchButton(headerWidth < 1560 || navOverflow);
+    };
+    checkHeaderSpace();
+    if (typeof ResizeObserver === "undefined") {
+      window.addEventListener("resize", checkHeaderSpace);
+      return () => window.removeEventListener("resize", checkHeaderSpace);
+    }
+    const ro = new ResizeObserver(checkHeaderSpace);
+    if (headerRef.current) ro.observe(headerRef.current);
+    if (navRef.current) ro.observe(navRef.current);
+    return () => ro.disconnect();
+  }, []);
 
   useEffect(() => {
     if (!accentMenuOpen) return;
@@ -481,13 +513,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
         {/* Topbar responsiva sem sobreposição entre navegação e ações */}
-        <header className="no-print relative flex h-[72px] shrink-0 items-center justify-between gap-2 border-b bg-[var(--gmax-surface)] px-3 sm:gap-3 sm:px-5">
+        <header
+          ref={headerRef}
+          className="no-print relative flex h-[72px] shrink-0 items-center justify-between gap-2 border-b bg-[var(--gmax-surface)] px-3 sm:gap-3 sm:px-5"
+        >
           <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden lg:gap-4">
             <Link href="/" className="flex shrink-0 items-center py-1">
               <QualityMaxWordmark size="sm" />
             </Link>
 
-            <nav className="qa-rail-scroll hidden min-w-0 flex-1 items-center gap-0.5 overflow-x-auto md:flex lg:gap-1">
+            <nav
+              ref={navRef}
+              className="qa-rail-scroll hidden min-w-0 flex-1 items-center gap-0.5 overflow-x-auto md:flex lg:gap-1"
+            >
               {TOP_NAV_LINKS.map((item) => {
                 const active = pathname === item.href;
                 const Icon = item.icon;
@@ -496,7 +534,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     key={item.href}
                     href={item.href}
                     className={cn(
-                      "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2 text-[12.5px] font-semibold transition-colors xl:px-3 xl:text-[13px]",
+                      "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2 text-[12.5px] font-semibold transition-colors xl:px-2.5 xl:text-[13px]",
                       active
                         ? "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
                         : "text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
@@ -515,13 +553,21 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               type="button"
               onClick={() => window.dispatchEvent(new CustomEvent("qa:open-cmd"))}
               title="Buscar tela (Ctrl+K)"
-              className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-xl border bg-[var(--gmax-bg)] px-2.5 text-[13px] text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-text)] active:scale-97 xl:px-3"
+              aria-label="Buscar tela (Ctrl+K)"
+              className={cn(
+                "inline-flex h-9 shrink-0 items-center justify-center whitespace-nowrap rounded-xl border bg-[var(--gmax-bg)] text-[13px] text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-text)] active:scale-97",
+                compactSearchButton ? "w-9 px-0" : "gap-2 px-3"
+              )}
             >
               <Search className="h-4 w-4 shrink-0" />
-              <span className="hidden xl:inline">Buscar tela...</span>
-              <kbd className="hidden rounded border bg-[var(--gmax-surface)] px-1.5 py-0.5 text-[11px] font-semibold 2xl:inline">
-                Ctrl+K
-              </kbd>
+              {!compactSearchButton && (
+                <>
+                  <span>Buscar tela...</span>
+                  <kbd className="rounded border bg-[var(--gmax-surface)] px-1.5 py-0.5 text-[11px] font-semibold">
+                    Ctrl+K
+                  </kbd>
+                </>
+              )}
             </button>
 
             <button

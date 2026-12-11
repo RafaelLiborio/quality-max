@@ -23,6 +23,10 @@ import { BoardCardItem } from "@/components/boards/BoardCardItem";
 import { BoardCardDrawer } from "@/components/boards/BoardCardDrawer";
 import { BoardColumnsConfigDrawer } from "@/components/boards/BoardColumnsConfigDrawer";
 import { BoardHistoryView } from "@/components/boards/BoardHistoryView";
+import {
+  BoardWorkspaceFilter,
+  useBoardWorkspaceState,
+} from "@/components/boards/BoardWorkspaceFilter";
 import { RetentionConfigModal } from "@/components/qa/RetentionConfigModal";
 import {
   fetchAzureDevOpsConfig,
@@ -87,8 +91,18 @@ function BoardsWorkspaceInner() {
   // Modais / Drawers
   const [cardModalOpen, setCardModalOpen] = useState(false);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
+  const [bugParentCard, setBugParentCard] = useState<QaBoardCard | null>(null);
   const [defaultColForNew, setDefaultColForNew] = useState("");
   const [columnsDrawerOpen, setColumnsDrawerOpen] = useState(false);
+
+  const { visibleColumnIds, setVisibleColumnIds } =
+    useBoardWorkspaceState(columns);
+
+  const visibleColumns = useMemo(() => {
+    if (visibleColumnIds === null) return columns;
+    const set = new Set(visibleColumnIds);
+    return columns.filter((c) => set.has(c.id));
+  }, [columns, visibleColumnIds]);
 
   useEffect(() => {
     if (initialScreenParam) {
@@ -233,6 +247,8 @@ function BoardsWorkspaceInner() {
           `#${c.code}`,
           devopsQueryStr,
           devName,
+          c.qa_responsible_name,
+          c.qa_responsible_email,
           (c.tags ?? []).join(" ")
         );
         if (!ok) return false;
@@ -526,6 +542,55 @@ function BoardsWorkspaceInner() {
     [activeBoardCards, matchesFilters]
   );
 
+  const cardById = useMemo(() => {
+    const map = new Map<string, QaBoardCard>();
+    for (const c of cards) map.set(c.id, c);
+    return map;
+  }, [cards]);
+
+  const cardByAzureId = useMemo(() => {
+    const map = new Map<number, QaBoardCard>();
+    for (const c of cards) {
+      if (c.azure_work_item_id != null) {
+        map.set(c.azure_work_item_id, c);
+      }
+    }
+    return map;
+  }, [cards]);
+
+  const resolveParentCard = useCallback(
+    (card: QaBoardCard): QaBoardCard | null => {
+      if (card.parent_card_id) {
+        return cardById.get(card.parent_card_id) ?? null;
+      }
+      if (card.azure_parent_work_item_id != null) {
+        return cardByAzureId.get(card.azure_parent_work_item_id) ?? null;
+      }
+      return null;
+    },
+    [cardById, cardByAzureId]
+  );
+
+  const childBugsByParentId = useMemo(() => {
+    const map = new Map<string, QaBoardCard[]>();
+    for (const c of activeBoardCards) {
+      const parent = resolveParentCard(c);
+      if (!parent) continue;
+      const arr = map.get(parent.id) ?? [];
+      arr.push(c);
+      map.set(parent.id, arr);
+    }
+    return map;
+  }, [activeBoardCards, resolveParentCard]);
+
+  const activeColCountMap = useMemo(() => {
+    const map = new Map<string, number>();
+    for (const c of activeBoardCards) {
+      map.set(c.column_id, (map.get(c.column_id) ?? 0) + 1);
+    }
+    return map;
+  }, [activeBoardCards]);
+
   const cardsByColumn = useMemo(() => {
     const map = new Map<string, QaBoardCard[]>();
     for (const col of columns) {
@@ -568,6 +633,7 @@ function BoardsWorkspaceInner() {
   const openNewCard = useCallback(
     (colId?: string) => {
       setEditingCardId(null);
+      setBugParentCard(null);
       setDefaultColForNew(colId || columns[0]?.id || "");
       setCardModalOpen(true);
     },
@@ -575,8 +641,16 @@ function BoardsWorkspaceInner() {
   );
 
   const openExistingCard = useCallback((card: QaBoardCard) => {
+    setBugParentCard(null);
     setEditingCardId(card.id);
     setDefaultColForNew(card.column_id);
+    setCardModalOpen(true);
+  }, []);
+
+  const openLaunchBugModal = useCallback((parent: QaBoardCard) => {
+    setEditingCardId(null);
+    setBugParentCard(parent);
+    setDefaultColForNew(parent.column_id);
     setCardModalOpen(true);
   }, []);
 
@@ -596,6 +670,7 @@ function BoardsWorkspaceInner() {
 
   const handleCloseCardModal = useCallback(() => {
     setCardModalOpen(false);
+    setBugParentCard(null);
   }, []);
 
   const handleCloseColumnsDrawer = useCallback(() => {
@@ -698,41 +773,53 @@ function BoardsWorkspaceInner() {
   return (
     <div className="flex h-full flex-col gap-3 pb-1">
       {/* Cabeçalho do Board Kanban */}
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-[var(--gmax-surface)] p-4 shadow-xs sm:p-5">
-        <div className="flex items-center gap-3.5">
-          <div className="flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
-            <Kanban className="h-5.5 w-5.5" />
-          </div>
-          <div>
-            <div className="flex flex-wrap items-center gap-2.5">
-              <h1 className="text-xl font-extrabold text-[var(--gmax-text)] sm:text-2xl">
-                Boards QA & Bugs
-              </h1>
-              <span className="rounded-full bg-[var(--gmax-blue-soft)] px-2.5 py-0.5 text-xs font-bold text-[var(--gmax-blue)]">
-                {filteredCards.length} item(ns)
-              </span>
-              <button
-                type="button"
-                onClick={() => setRetentionModalOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-full border bg-[var(--gmax-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
-                title="Configurar prazo de limpeza semanal do Board"
-              >
-                <Clock className="h-3 w-3" />
-                <span>{describeBoardRetention(retentionSettings)}</span>
-              </button>
-              {archivedBoardCardsCount > 0 && (
-                <Link
-                  href="/historico?tab=boards"
-                  className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
-                >
-                  <History className="h-3 w-3" />
-                  <span>{archivedBoardCardsCount} no Histórico Geral →</span>
-                </Link>
-              )}
+      <div className="flex flex-col gap-4 rounded-2xl border bg-[var(--gmax-surface)] p-4 shadow-xs sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-3">
+          <div className="flex items-center gap-3.5">
+            <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
+              <Kanban className="h-5.5 w-5.5" />
             </div>
-            <p className="text-xs text-[var(--gmax-text-muted)] sm:text-sm">
-              Arraste cards entre colunas para gerenciar bugs, alterações e acompanhar o status de progressão das telas.
-            </p>
+            <div>
+              <div className="flex flex-wrap items-center gap-2.5">
+                <h1 className="text-xl font-extrabold text-[var(--gmax-text)] sm:text-2xl">
+                  Boards QA & Bugs
+                </h1>
+                <span className="rounded-full bg-[var(--gmax-blue-soft)] px-2.5 py-0.5 text-xs font-bold text-[var(--gmax-blue)]">
+                  {filteredCards.length} item(ns)
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setRetentionModalOpen(true)}
+                  className="inline-flex items-center gap-1.5 rounded-full border bg-[var(--gmax-bg)] px-2.5 py-0.5 text-[11px] font-semibold text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+                  title="Configurar prazo de limpeza semanal do Board"
+                >
+                  <Clock className="h-3 w-3" />
+                  <span>{describeBoardRetention(retentionSettings)}</span>
+                </button>
+                {archivedBoardCardsCount > 0 && (
+                  <Link
+                    href="/historico?tab=boards"
+                    className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2.5 py-0.5 text-[11px] font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                  >
+                    <History className="h-3 w-3" />
+                    <span>{archivedBoardCardsCount} no Histórico Geral →</span>
+                  </Link>
+                )}
+              </div>
+              <p className="text-xs text-[var(--gmax-text-muted)] sm:text-sm">
+                Arraste cards entre colunas para gerenciar bugs, alterações e acompanhar o status de progressão das telas.
+              </p>
+            </div>
+          </div>
+
+          {/* Filtro Workspace (canto superior direito do cabeçalho) */}
+          <div className="ml-auto flex shrink-0 items-center">
+            <BoardWorkspaceFilter
+              columns={columns}
+              cardCountByColId={activeColCountMap}
+              visibleColumnIds={visibleColumnIds}
+              onChangeVisibleColumnIds={setVisibleColumnIds}
+            />
           </div>
         </div>
 
@@ -1012,15 +1099,41 @@ function BoardsWorkspaceInner() {
       {/* Área Principal: Quadro Kanban de Colunas ou Histórico */}
       {viewMode === "history" ? (
         <BoardHistoryView cards={filteredCards} onOpenCard={openExistingCard} />
+      ) : visibleColumns.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed bg-[var(--gmax-surface)] py-16 text-center">
+          <Columns3 className="mb-3 h-9 w-9 text-[var(--gmax-blue)]" />
+          <p className="text-base font-bold text-[var(--gmax-text)]">
+            Nenhuma coluna selecionada no Workspace
+          </p>
+          <p className="mt-1 text-xs text-[var(--gmax-text-muted)]">
+            Nenhuma coluna foi removida do DevOps. Selecione pelo menos uma coluna no filtro Workspace acima ou exiba todas novamente.
+          </p>
+          <button
+            type="button"
+            onClick={() => setVisibleColumnIds(null)}
+            className="mt-4 rounded-xl bg-[var(--gmax-blue)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--gmax-blue-hover)]"
+          >
+            Mostrar todas as colunas
+          </button>
+        </div>
       ) : (
         <div className="qa-scroll min-h-0 flex-1 overflow-x-auto pb-1">
           <div className="grid min-h-full min-w-full grid-flow-col auto-cols-[minmax(300px,1fr)] items-stretch gap-5">
-            {columns.map((col) => {
-              const colCards = cardsByColumn.get(col.id) ?? [];
+            {visibleColumns.map((col) => {
+              const allColCards = cardsByColumn.get(col.id) ?? [];
+              const colCardIds = new Set(allColCards.map((x) => x.id));
+              const forceShowChildBugs =
+                typeFilter === "bug" || Boolean(searchQuery.trim());
+              const colCards = forceShowChildBugs
+                ? allColCards
+                : allColCards.filter((c) => {
+                    const p = resolveParentCard(c);
+                    return !p || !colCardIds.has(p.id);
+                  });
               const isDropTarget = dragOverColId === col.id;
               const wipExceeded =
                 Boolean(col.wip_limit) &&
-                colCards.length > (col.wip_limit ?? 0);
+                allColCards.length > (col.wip_limit ?? 0);
 
               return (
                 <div
@@ -1103,10 +1216,13 @@ function BoardsWorkspaceInner() {
                             ? getScreenProgressionStatus(card.screen_key)
                             : null
                         }
+                        childBugs={childBugsByParentId.get(card.id) ?? []}
+                        parentCard={resolveParentCard(card)}
                         isDragging={dragCardId === card.id}
                         onDragStart={handleDragStart}
                         onDragEnd={handleDragEnd}
                         onSelectCard={openExistingCard}
+                        onLaunchBug={openLaunchBugModal}
                       />
                     ))}
 
@@ -1151,9 +1267,13 @@ function BoardsWorkspaceInner() {
         columns={columns}
         defaultColumnId={defaultColForNew}
         defaultScreenKey={screenFilter}
+        parentCardForBug={bugParentCard}
+        allCards={cards}
         azureConfig={azureConfig}
         onClose={handleCloseCardModal}
         onSaved={handleBoardReload}
+        onSwitchToCard={openExistingCard}
+        onStartLaunchBug={openLaunchBugModal}
       />
 
       {/* Drawer Configuração das Colunas */}

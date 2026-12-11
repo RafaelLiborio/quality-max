@@ -1,5 +1,9 @@
 import { QA_ATTACHMENTS_BUCKET, supabase } from "./supabase";
 import {
+  extractAllImageUrls,
+  richTextToPlainText,
+} from "./rich-text";
+import {
   QA_AUTO_BLOCK_END,
   QA_AUTO_BLOCK_START,
   checklistRunToCardSnapshot,
@@ -10,6 +14,7 @@ import {
   BOARD_TYPE_META,
   QA_STATUS_META,
   type QaAzureDevOpsSettingsPublic,
+  type QaAzureMember,
   type QaBoardCard,
   type QaBoardCardAttachment,
   type QaBoardCardHistory,
@@ -345,6 +350,11 @@ export async function createBoardCard(payload: {
   module_name: string;
   developer_id: string | null;
   developer_name?: string;
+  qa_responsible_name?: string;
+  qa_responsible_email?: string;
+  parent_card_id?: string | null;
+  azure_parent_work_item_id?: number | null;
+  severity?: string | null;
   occurred_at: string;
   due_date: string | null;
   tags: string[];
@@ -370,6 +380,11 @@ export async function createBoardCard(payload: {
       screen_name: payload.screen_name,
       module_name: payload.module_name,
       developer_id: payload.developer_id || null,
+      qa_responsible_name: (payload.qa_responsible_name ?? "").trim(),
+      qa_responsible_email: (payload.qa_responsible_email ?? "").trim(),
+      parent_card_id: payload.parent_card_id ?? null,
+      azure_parent_work_item_id: payload.azure_parent_work_item_id ?? null,
+      severity: payload.severity || "3 - Medium",
       occurred_at: payload.occurred_at || new Date().toISOString(),
       due_date: payload.due_date || null,
       tags: payload.tags,
@@ -393,6 +408,8 @@ export async function createBoardCard(payload: {
   ];
   if (payload.screen_name) parts.push(`Tela: ${payload.screen_name}`);
   if (payload.developer_name) parts.push(`Responsável: ${payload.developer_name}`);
+  if (payload.qa_responsible_name?.trim())
+    parts.push(`QA: ${payload.qa_responsible_name.trim()}`);
 
   await supabase.from("qa_board_card_history").insert({
     card_id: card.id,
@@ -402,6 +419,15 @@ export async function createBoardCard(payload: {
     to_lane_title: payload.lane_title || null,
     developer_id: payload.developer_id || null,
   });
+
+  if (payload.parent_card_id) {
+    await supabase.from("qa_board_card_history").insert({
+      card_id: payload.parent_card_id,
+      action: "bug_filho",
+      summary: `Bug vinculado lançado: #${card.code} — ${card.title}`,
+      developer_id: payload.developer_id || null,
+    });
+  }
 
   if (payload.pendingFiles && payload.pendingFiles.length > 0) {
     for (const file of payload.pendingFiles) {
@@ -431,6 +457,9 @@ export async function updateBoardCard(
     module_name: string;
     developer_id: string | null;
     developer_name?: string;
+    qa_responsible_name?: string;
+    qa_responsible_email?: string;
+    severity?: string | null;
     occurred_at: string;
     due_date: string | null;
     tags: string[];
@@ -457,6 +486,15 @@ export async function updateBoardCard(
     tags: payload.tags,
     updated_at: now,
   };
+  if (payload.qa_responsible_name !== undefined) {
+    updateBody.qa_responsible_name = payload.qa_responsible_name.trim();
+  }
+  if (payload.qa_responsible_email !== undefined) {
+    updateBody.qa_responsible_email = payload.qa_responsible_email.trim();
+  }
+  if (payload.severity !== undefined) {
+    updateBody.severity = payload.severity || "3 - Medium";
+  }
   if (payload.lane_id !== undefined) {
     updateBody.lane_id = payload.lane_id;
   }
@@ -712,22 +750,12 @@ export async function deleteBoardCardAttachment(
   if (error) throw error;
 }
 
-const INLINE_IMG_REGEX = /!\[([^\]]*)\]\(([^)\s]+)\)/g;
-
 export function extractDescriptionImages(description: string): string[] {
-  if (!description) return [];
-  const urls: string[] = [];
-  let match: RegExpExecArray | null;
-  const regex = new RegExp(INLINE_IMG_REGEX.source, "g");
-  while ((match = regex.exec(description)) !== null) {
-    if (match[2]) urls.push(match[2]);
-  }
-  return urls;
+  return extractAllImageUrls(description);
 }
 
 export function stripDescriptionImages(description: string): string {
-  if (!description) return "";
-  return description.replace(INLINE_IMG_REGEX, "").trim();
+  return richTextToPlainText(description);
 }
 
 export async function uploadBoardInlineImage(file: File): Promise<string> {
@@ -1060,6 +1088,8 @@ export async function syncScreenReviewToBoardCard(params: {
       module_name: review.module_name,
       developer_id: review.developer_id,
       developer_name: developerName,
+      qa_responsible_name: review.qa_responsible_name ?? existingCard.qa_responsible_name ?? "",
+      qa_responsible_email: review.qa_responsible_email ?? existingCard.qa_responsible_email ?? "",
       occurred_at: occurredAt,
       due_date: existingCard.due_date ?? null,
       tags: mergedTags,
@@ -1095,6 +1125,8 @@ export async function syncScreenReviewToBoardCard(params: {
     module_name: review.module_name,
     developer_id: review.developer_id,
     developer_name: developerName,
+    qa_responsible_name: review.qa_responsible_name ?? "",
+    qa_responsible_email: review.qa_responsible_email ?? "",
     occurred_at: occurredAt,
     due_date: null,
     tags: baseTags,
@@ -1293,4 +1325,18 @@ export async function pushBoardCardToAzureDevOps(
   }
   clearBoardMemoryCache();
   return data;
+}
+
+export async function fetchAzureDevOpsMembers(): Promise<QaAzureMember[]> {
+  try {
+    const res = await fetch("/api/azure-devops/members", { cache: "no-store" });
+    if (!res.ok) return [];
+    const data = (await res.json()) as {
+      ok?: boolean;
+      members?: QaAzureMember[];
+    };
+    return Array.isArray(data?.members) ? data.members : [];
+  } catch {
+    return [];
+  }
 }

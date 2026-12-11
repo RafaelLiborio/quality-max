@@ -16,12 +16,14 @@ import {
   type FlatErpScreen,
   type ParentTargetOption,
 } from "@/data/erp-navigation";
+import { fetchAzureDevOpsMembers } from "@/lib/board-api";
 import {
   fetchAttachments,
   fetchChecklistRuns,
   fetchChecklists,
   fetchCustomNodes,
   fetchDevelopers,
+  fetchDevices,
   fetchProgressionStatuses,
   fetchRetentionSettings,
   fetchScreenReviews,
@@ -32,10 +34,12 @@ import {
 } from "@/lib/retention";
 import type {
   QaAttachment,
+  QaAzureMember,
   QaChecklist,
   QaChecklistRun,
   QaCustomNode,
   QaDeveloper,
+  QaDevice,
   QaProgressionStatus,
   QaScreenReview,
 } from "@/lib/types";
@@ -95,6 +99,8 @@ interface QaContextValue {
   loading: boolean;
   error: string | null;
   developers: QaDeveloper[];
+  devices: QaDevice[];
+  azureMembers: QaAzureMember[];
   screenReviews: QaScreenReview[];
   reviewsByKey: Map<string, QaScreenReview>;
   progressionStatuses: QaProgressionStatus[];
@@ -104,6 +110,8 @@ interface QaContextValue {
   retentionSettings: QaRetentionSettings;
   patchScreenReview: (saved: QaScreenReview) => void;
   refreshProgressionStatuses: () => Promise<void>;
+  refreshDevices: () => Promise<void>;
+  refreshAzureMembers: () => Promise<void>;
   setRetentionSettingsLocal: (next: QaRetentionSettings) => void;
   checklists: QaChecklist[];
   runs: QaChecklistRun[];
@@ -135,6 +143,8 @@ const QA_SESSION_CACHE_KEY = "qualitymax_qa_cache_v1";
 
 interface QaSessionSnapshot {
   developers: QaDeveloper[];
+  devices: QaDevice[];
+  azureMembers: QaAzureMember[];
   screenReviews: QaScreenReview[];
   progressionStatuses: QaProgressionStatus[];
   retentionSettings: QaRetentionSettings;
@@ -162,6 +172,8 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [developers, setDevelopers] = useState<QaDeveloper[]>([]);
+  const [devices, setDevices] = useState<QaDevice[]>([]);
+  const [azureMembers, setAzureMembers] = useState<QaAzureMember[]>([]);
   const [screenReviews, setScreenReviews] = useState<QaScreenReview[]>([]);
   const [progressionStatuses, setProgressionStatuses] = useState<
     QaProgressionStatus[]
@@ -215,9 +227,10 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
     const run = (async () => {
       try {
         setError(null);
-        const [devs, revs, progStatuses, retention, chks, rns, atts, nodes] =
+        const [devs, devsList, revs, progStatuses, retention, chks, rns, atts, nodes] =
           await Promise.all([
             fetchDevelopers(),
+            fetchDevices().catch(() => [] as QaDevice[]),
             fetchScreenReviews(),
             fetchProgressionStatuses(),
             fetchRetentionSettings(),
@@ -227,6 +240,7 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
             fetchCustomNodes(),
           ]);
         setDevelopers(devs);
+        setDevices(devsList);
         setScreenReviews(revs);
         setProgressionStatuses(progStatuses);
         setRetentionSettings(retention);
@@ -236,6 +250,7 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
         setCustomNodes(nodes);
         writeQaSessionSnapshot({
           developers: devs,
+          devices: devsList,
           screenReviews: revs,
           progressionStatuses: progStatuses,
           retentionSettings: retention,
@@ -243,6 +258,14 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
           runs: rns,
           attachments: atts,
           customNodes: nodes,
+        });
+
+        // Carrega membros do Azure DevOps em paralelo sem bloquear o carregamento inicial
+        void fetchAzureDevOpsMembers().then((members) => {
+          if (members.length > 0) {
+            setAzureMembers(members);
+            writeQaSessionSnapshot({ azureMembers: members });
+          }
         });
       } catch (err) {
         const msg =
@@ -278,6 +301,18 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
     writeQaSessionSnapshot({ progressionStatuses: next });
   }, []);
 
+  const refreshDevices = useCallback(async () => {
+    const next = await fetchDevices();
+    setDevices(next);
+    writeQaSessionSnapshot({ devices: next });
+  }, []);
+
+  const refreshAzureMembers = useCallback(async () => {
+    const next = await fetchAzureDevOpsMembers();
+    setAzureMembers(next);
+    writeQaSessionSnapshot({ azureMembers: next });
+  }, []);
+
   const setRetentionSettingsLocal = useCallback((next: QaRetentionSettings) => {
     setRetentionSettings(next);
     writeQaSessionSnapshot({ retentionSettings: next });
@@ -289,6 +324,8 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       if (raw) {
         const cached = JSON.parse(raw) as Partial<QaSessionSnapshot>;
         if (Array.isArray(cached.developers)) setDevelopers(cached.developers);
+        if (Array.isArray(cached.devices)) setDevices(cached.devices);
+        if (Array.isArray(cached.azureMembers)) setAzureMembers(cached.azureMembers);
         if (Array.isArray(cached.screenReviews))
           setScreenReviews(cached.screenReviews);
         if (Array.isArray(cached.progressionStatuses))
@@ -463,6 +500,8 @@ function applyDynamicFavicon(accent: QaAccentColor) {
       loading,
       error,
       developers,
+      devices,
+      azureMembers,
       screenReviews,
       reviewsByKey,
       progressionStatuses,
@@ -472,6 +511,8 @@ function applyDynamicFavicon(accent: QaAccentColor) {
       retentionSettings,
       patchScreenReview,
       refreshProgressionStatuses,
+      refreshDevices,
+      refreshAzureMembers,
       setRetentionSettingsLocal,
       checklists,
       runs,
@@ -496,6 +537,8 @@ function applyDynamicFavicon(accent: QaAccentColor) {
       loading,
       error,
       developers,
+      devices,
+      azureMembers,
       screenReviews,
       reviewsByKey,
       progressionStatuses,
@@ -505,6 +548,8 @@ function applyDynamicFavicon(accent: QaAccentColor) {
       retentionSettings,
       patchScreenReview,
       refreshProgressionStatuses,
+      refreshDevices,
+      refreshAzureMembers,
       setRetentionSettingsLocal,
       checklists,
       runs,

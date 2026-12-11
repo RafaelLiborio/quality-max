@@ -5,6 +5,7 @@ import { AnimatePresence, motion } from "framer-motion";
 import {
   Activity,
   AppWindow,
+  Bug,
   Calendar,
   Check,
   ChevronDown,
@@ -17,10 +18,13 @@ import {
   Hash,
   History,
   Layers,
+  Link2,
   Maximize2,
   Paperclip,
+  Plus,
   Save,
   Send,
+  ShieldAlert,
   ShieldCheck,
   SlidersHorizontal,
   Sparkles,
@@ -59,6 +63,7 @@ import { hasInlineDataImageHtml } from "@/lib/clipboard-html";
 import { detectScreenForCard } from "@/lib/screen-matcher";
 import {
   BOARD_TYPE_META,
+  BUG_SEVERITY_OPTIONS,
   type QaAzureDevOpsSettingsPublic,
   type QaBoardCard,
   type QaBoardCardAttachment,
@@ -74,9 +79,13 @@ interface BoardCardDrawerProps {
   columns: QaBoardColumn[];
   defaultColumnId: string;
   defaultScreenKey?: string;
+  parentCardForBug?: QaBoardCard | null;
+  allCards?: QaBoardCard[];
   azureConfig?: QaAzureDevOpsSettingsPublic | null;
   onClose: () => void;
   onSaved: () => Promise<void>;
+  onSwitchToCard?: (target: QaBoardCard) => void;
+  onStartLaunchBug?: (parent: QaBoardCard) => void;
 }
 
 function toLocalDateTimeInput(iso?: string | null): string {
@@ -116,10 +125,30 @@ export function BoardCardDrawer(props: BoardCardDrawerProps) {
   return (
     <AnimatePresence>
       {props.open && (
-        <BoardCardDrawerContent key={props.card?.id ?? "new"} {...props} />
+        <BoardCardDrawerContent
+          key={`${props.card?.id ?? "new"}-${props.parentCardForBug?.id ?? "root"}`}
+          {...props}
+        />
       )}
     </AnimatePresence>
   );
+}
+
+function encodeQaIdentity(name: string, email: string): string {
+  const n = name.trim();
+  const e = email.trim();
+  if (!n && !e) return "";
+  return `${e}|||${n}`;
+}
+
+function decodeQaIdentity(encoded: string): { name: string; email: string } {
+  if (!encoded) return { name: "", email: "" };
+  const idx = encoded.indexOf("|||");
+  if (idx === -1) return { name: encoded.trim(), email: "" };
+  return {
+    email: encoded.slice(0, idx).trim(),
+    name: encoded.slice(idx + 3).trim(),
+  };
 }
 
 function BoardCardDrawerContent({
@@ -128,12 +157,17 @@ function BoardCardDrawerContent({
   columns,
   defaultColumnId,
   defaultScreenKey = "",
+  parentCardForBug = null,
+  allCards = [],
   azureConfig = null,
   onClose,
   onSaved,
+  onSwitchToCard,
+  onStartLaunchBug,
 }: BoardCardDrawerProps) {
   const {
     developers,
+    azureMembers,
     allScreens,
     findScreenByKey,
     progressionStatuses,
@@ -155,14 +189,15 @@ function BoardCardDrawerContent({
   const [progressionStatusId, setProgressionStatusId] = useState("");
   const [screenKey, setScreenKey] = useState("");
   const [developerId, setDeveloperId] = useState("");
+  const [qaResponsibleName, setQaResponsibleName] = useState("");
+  const [qaResponsibleEmail, setQaResponsibleEmail] = useState("");
+  const [severity, setSeverity] = useState("3 - Medium");
   const [occurredAt, setOccurredAt] = useState(toLocalDateTimeInput());
   const [tagsText, setTagsText] = useState("");
 
   // Campos estruturados de QA com inscrição automática na descrição
   const [screenTypes, setScreenTypes] = useState<string[]>([]);
-  const [customScreenType, setCustomScreenType] = useState("");
   const [browsers, setBrowsers] = useState<string[]>([]);
-  const [customBrowser, setCustomBrowser] = useState("");
   const [testedSystem, setTestedSystem] = useState("");
   const [linkedRunIds, setLinkedRunIds] = useState<string[]>([]);
   const [cardChecklists, setCardChecklists] = useState<
@@ -190,6 +225,33 @@ function BoardCardDrawerContent({
   const azureCanPush = Boolean(
     azureConfig?.enabled && azureConfig?.has_token
   );
+  const isChildBugMode = Boolean(!card && parentCardForBug);
+  const parentCard = useMemo(() => {
+    if (parentCardForBug) return parentCardForBug;
+    if (!card) return null;
+    if (card.parent_card_id) {
+      return allCards.find((c) => c.id === card.parent_card_id) ?? null;
+    }
+    if (card.azure_parent_work_item_id != null) {
+      return (
+        allCards.find(
+          (c) => c.azure_work_item_id === card.azure_parent_work_item_id
+        ) ?? null
+      );
+    }
+    return null;
+  }, [parentCardForBug, card, allCards]);
+
+  const childBugs = useMemo(() => {
+    if (!card) return [];
+    return allCards.filter(
+      (c) =>
+        c.id !== card.id &&
+        (c.parent_card_id === card.id ||
+          (card.azure_work_item_id != null &&
+            c.azure_parent_work_item_id === card.azure_work_item_id))
+    );
+  }, [card, allCards]);
 
   useEffect(() => {
     if (!open) return;
@@ -208,6 +270,9 @@ function BoardCardDrawerContent({
           : ""
       );
       setDeveloperId(card.developer_id ?? "");
+      setQaResponsibleName(card.qa_responsible_name ?? "");
+      setQaResponsibleEmail(card.qa_responsible_email ?? "");
+      setSeverity(card.severity || "3 - Medium");
       setOccurredAt(toLocalDateTimeInput(card.occurred_at));
       setTagsText((card.tags ?? []).join(", "));
       setScreenTypes(card.screen_types ?? []);
@@ -215,6 +280,40 @@ function BoardCardDrawerContent({
       setTestedSystem(card.tested_system ?? "");
       setLinkedRunIds(card.linked_checklist_run_ids ?? []);
       setCardChecklists(card.card_checklists ?? []);
+    } else if (parentCardForBug) {
+      const initialKey = parentCardForBug.screen_key ?? defaultScreenKey;
+      setTitle("");
+      setDescription("");
+      setWorkItemType("bug");
+      setColumnId(
+        parentCardForBug.column_id || defaultColumnId || columns[0]?.id || ""
+      );
+      setScreenKey(initialKey);
+      setProgressionStatusId(
+        initialKey
+          ? getScreenProgressionStatus(initialKey)?.id ??
+              defaultProgressionStatus?.id ??
+              ""
+          : ""
+      );
+      setDeveloperId(parentCardForBug.developer_id ?? "");
+      setQaResponsibleName(parentCardForBug.qa_responsible_name ?? "");
+      setQaResponsibleEmail(parentCardForBug.qa_responsible_email ?? "");
+      setSeverity("3 - Medium");
+      setOccurredAt(toLocalDateTimeInput());
+      setTagsText(
+        (parentCardForBug.tags ?? [])
+          .filter((t) => t !== "Azure DevOps" && t !== "QualityMax QA")
+          .join(", ")
+      );
+      setScreenTypes(parentCardForBug.screen_types ?? []);
+      setBrowsers(parentCardForBug.browsers ?? []);
+      setTestedSystem(parentCardForBug.tested_system ?? "");
+      setLinkedRunIds([]);
+      setCardChecklists([]);
+      setPushToAzureOnCreate(
+        Boolean(azureConfig?.enabled && azureConfig?.has_token)
+      );
     } else {
       const initialKey = defaultScreenKey;
       setTitle("");
@@ -230,6 +329,9 @@ function BoardCardDrawerContent({
           : ""
       );
       setDeveloperId("");
+      setQaResponsibleName("");
+      setQaResponsibleEmail("");
+      setSeverity("3 - Medium");
       setOccurredAt(toLocalDateTimeInput());
       setTagsText("");
       setScreenTypes([]);
@@ -245,13 +347,12 @@ function BoardCardDrawerContent({
         )
       );
     }
-    setCustomScreenType("");
-    setCustomBrowser("");
     setUploadingInline(false);
     setHistoryNote("");
   }, [
     open,
     card,
+    parentCardForBug,
     defaultColumnId,
     defaultScreenKey,
     columns,
@@ -339,41 +440,13 @@ function BoardCardDrawerContent({
     );
   };
 
-  const handleToggleScreenType = (label: string) => {
-    const next = screenTypes.includes(label)
-      ? screenTypes.filter((t) => t !== label)
-      : [...screenTypes, label];
+  const handleScreenTypesChange = (next: string[]) => {
     setScreenTypes(next);
     applyQaFieldsToDescription(next, browsers, testedSystem, cardChecklists);
   };
 
-  const handleAddCustomScreenType = () => {
-    const trimmed = customScreenType.trim();
-    if (!trimmed) return;
-    const next = screenTypes.includes(trimmed)
-      ? screenTypes
-      : [...screenTypes, trimmed];
-    setScreenTypes(next);
-    setCustomScreenType("");
-    applyQaFieldsToDescription(next, browsers, testedSystem, cardChecklists);
-  };
-
-  const handleToggleBrowser = (label: string) => {
-    const next = browsers.includes(label)
-      ? browsers.filter((b) => b !== label)
-      : [...browsers, label];
+  const handleBrowsersChange = (next: string[]) => {
     setBrowsers(next);
-    applyQaFieldsToDescription(screenTypes, next, testedSystem, cardChecklists);
-  };
-
-  const handleAddCustomBrowser = () => {
-    const trimmed = customBrowser.trim();
-    if (!trimmed) return;
-    const next = browsers.includes(trimmed)
-      ? browsers
-      : [...browsers, trimmed];
-    setBrowsers(next);
-    setCustomBrowser("");
     applyQaFieldsToDescription(screenTypes, next, testedSystem, cardChecklists);
   };
 
@@ -542,6 +615,74 @@ function BoardCardDrawerContent({
     [developers, developerId]
   );
 
+  const qaSelectValue = useMemo(
+    () => encodeQaIdentity(qaResponsibleName, qaResponsibleEmail),
+    [qaResponsibleName, qaResponsibleEmail]
+  );
+
+  const qaOptions: SelectOption[] = useMemo(() => {
+    const opts: SelectOption[] = [
+      { value: "", label: "Sem QA responsável" },
+    ];
+    const seen = new Set<string>();
+
+    for (const m of azureMembers) {
+      const encoded = encodeQaIdentity(m.displayName, m.uniqueName);
+      const dedupe = (m.uniqueName || m.displayName).toLowerCase();
+      if (seen.has(dedupe)) continue;
+      seen.add(dedupe);
+      opts.push({
+        value: encoded,
+        label: m.displayName,
+        description: m.uniqueName !== m.displayName ? m.uniqueName : "Azure DevOps",
+        avatarText: m.displayName.slice(0, 2).toUpperCase(),
+        avatarColor: "#059669",
+        badge: "DevOps",
+      });
+    }
+
+    for (const d of developers) {
+      if (!/qa|quality|teste/i.test(d.role)) continue;
+      const dedupe = (d.email || d.name).toLowerCase();
+      if (seen.has(dedupe)) continue;
+      seen.add(dedupe);
+      opts.push({
+        value: encodeQaIdentity(d.name, d.email || ""),
+        label: d.name,
+        description: d.email || d.role,
+        avatarText: d.name.slice(0, 2).toUpperCase(),
+        avatarColor: d.avatar_color,
+      });
+    }
+
+    if (
+      qaSelectValue &&
+      !opts.some((o) => o.value === qaSelectValue)
+    ) {
+      opts.push({
+        value: qaSelectValue,
+        label: qaResponsibleName || qaResponsibleEmail,
+        description: qaResponsibleEmail || undefined,
+        avatarText: (qaResponsibleName || qaResponsibleEmail)
+          .slice(0, 2)
+          .toUpperCase(),
+        avatarColor: "#059669",
+      });
+    }
+
+    return opts;
+  }, [azureMembers, developers, qaSelectValue, qaResponsibleName, qaResponsibleEmail]);
+
+  const severityOptions: SelectOption[] = useMemo(
+    () =>
+      BUG_SEVERITY_OPTIONS.map((s) => ({
+        value: s.value,
+        label: s.label,
+        dotColor: s.color,
+      })),
+    []
+  );
+
   const devMap = useMemo(() => {
     const map = new Map<string, string>();
     for (const d of developers) map.set(d.id, d.name);
@@ -595,6 +736,9 @@ function BoardCardDrawerContent({
         module_name: screenMeta?.moduleName ?? "",
         developer_id: developerId || null,
         developer_name: devName,
+        qa_responsible_name: qaResponsibleName,
+        qa_responsible_email: qaResponsibleEmail,
+        severity,
         occurred_at: isoOccurred,
         due_date: null,
         tags,
@@ -613,12 +757,18 @@ function BoardCardDrawerContent({
         title,
         description,
         work_item_type: workItemType,
-        priority: "media",
+        priority: isChildBugMode ? "alta" : "media",
         screen_key: screenKey || null,
         screen_name: screenMeta?.label ?? "",
         module_name: screenMeta?.moduleName ?? "",
         developer_id: developerId || null,
         developer_name: devName,
+        qa_responsible_name: qaResponsibleName,
+        qa_responsible_email: qaResponsibleEmail,
+        parent_card_id: parentCardForBug?.id ?? null,
+        azure_parent_work_item_id:
+          parentCardForBug?.azure_work_item_id ?? null,
+        severity,
         occurred_at: isoOccurred,
         due_date: null,
         tags,
@@ -833,8 +983,18 @@ function BoardCardDrawerContent({
                 <h2 className="text-lg font-extrabold text-[var(--gmax-text)]">
                   {card
                     ? `${BOARD_TYPE_META[card.work_item_type].label} #${card.code}`
+                    : isChildBugMode && parentCardForBug
+                    ? `Lançar Bug no Card #${parentCardForBug.code}`
                     : "Novo Card / Bug no Board"}
                 </h2>
+                {isChildBugMode && parentCardForBug?.azure_work_item_id != null && (
+                  <span className="inline-flex items-center gap-1 rounded-full border border-rose-200 bg-rose-50 px-2.5 py-0.5 text-xs font-bold text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
+                    <Link2 className="h-3 w-3" />
+                    <span>
+                      Vinculado ao DevOps #{parentCardForBug.azure_work_item_id}
+                    </span>
+                  </span>
+                )}
                 {card?.azure_work_item_id != null && (
                   <a
                     href={card.azure_work_item_url || "#"}
@@ -851,12 +1011,29 @@ function BoardCardDrawerContent({
               <p className="text-xs text-[var(--gmax-text-muted)]">
                 {card
                   ? `Criado em ${formatShortDateBr(card.created_at)}`
-                  : "Preencha ambiente, checklist e cole prints diretamente na descrição com Ctrl+V"}
+                  : isChildBugMode && parentCardForBug
+                  ? `Criando Bug filho de "${parentCardForBug.title}" (mesmo fluxo Add Bug do Azure DevOps)`
+                  : "Preencha ambiente, checklist, editor estilo Word e cole prints com Ctrl+V"}
               </p>
             </div>
           </div>
 
           <div className="flex items-center gap-2">
+            {card &&
+              !card.parent_card_id &&
+              !card.azure_parent_work_item_id &&
+              onStartLaunchBug && (
+                <button
+                  type="button"
+                  onClick={() => onStartLaunchBug(card)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300/80 bg-rose-50 px-3 py-1.5 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-600 hover:text-white dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
+                  title="Lançar um Bug filho vinculado a este card (sem alterar o card pai)"
+                >
+                  <Bug className="h-3.5 w-3.5" />
+                  <span>Lançar Bug</span>
+                </button>
+              )}
+
             {card &&
               card.azure_work_item_id == null &&
               azureCanPush && (
@@ -899,6 +1076,47 @@ function BoardCardDrawerContent({
           onSubmit={handleSubmit}
           className="qa-scroll flex-1 overflow-y-auto p-6"
         >
+          {isChildBugMode && parentCardForBug && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-rose-200 bg-rose-50/75 px-4 py-2.5 text-xs text-rose-900 dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-200">
+              <div className="flex items-center gap-2">
+                <Bug className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
+                <span>
+                  Este Bug será criado como <strong>filho</strong> do card{" "}
+                  <strong>#{parentCardForBug.code}</strong>
+                  {parentCardForBug.azure_work_item_id != null && (
+                    <> (DevOps #{parentCardForBug.azure_work_item_id})</>
+                  )}
+                  , herdando Área e Sprint no Azure DevOps sem alterar o card pai.
+                </span>
+              </div>
+            </div>
+          )}
+
+          {card && (parentCard || card.azure_parent_work_item_id != null) && (
+            <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200/80 bg-rose-50/50 px-4 py-2.5 text-xs text-rose-900 dark:border-rose-800/60 dark:bg-rose-950/30 dark:text-rose-200">
+              <div className="flex items-center gap-2">
+                <Link2 className="h-4 w-4 shrink-0 text-rose-600" />
+                <span>
+                  Bug vinculado ao card pai:{" "}
+                  <strong>
+                    {parentCard
+                      ? `#${parentCard.code} — ${parentCard.title}`
+                      : `DevOps #${card.azure_parent_work_item_id}`}
+                  </strong>
+                </span>
+              </div>
+              {parentCard && onSwitchToCard && (
+                <button
+                  type="button"
+                  onClick={() => onSwitchToCard(parentCard)}
+                  className="rounded-lg border border-rose-300 bg-white/80 px-2.5 py-1 text-[11px] font-bold text-rose-700 hover:bg-rose-600 hover:text-white dark:bg-black/30 dark:text-rose-200"
+                >
+                  Abrir card pai
+                </button>
+              )}
+            </div>
+          )}
+
           {card?.azure_origin === "azure" && (
             <div className="mb-5 flex items-center gap-2.5 rounded-xl border border-sky-200 bg-sky-50/70 px-4 py-2.5 text-xs text-sky-900 dark:border-sky-800/70 dark:bg-sky-950/40 dark:text-sky-200">
               <ShieldCheck className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
@@ -932,15 +1150,9 @@ function BoardCardDrawerContent({
                 open={qaPanelOpen}
                 onToggleOpen={() => setQaPanelOpen((v) => !v)}
                 screenTypes={screenTypes}
-                onToggleScreenType={handleToggleScreenType}
-                customScreenType={customScreenType}
-                onCustomScreenTypeChange={setCustomScreenType}
-                onAddCustomScreenType={handleAddCustomScreenType}
+                onScreenTypesChange={handleScreenTypesChange}
                 browsers={browsers}
-                onToggleBrowser={handleToggleBrowser}
-                customBrowser={customBrowser}
-                onCustomBrowserChange={setCustomBrowser}
-                onAddCustomBrowser={handleAddCustomBrowser}
+                onBrowsersChange={handleBrowsersChange}
                 testedSystem={testedSystem}
                 onTestedSystemChange={handleTestedSystemChange}
                 cardChecklists={cardChecklists}
@@ -1221,6 +1433,38 @@ function BoardCardDrawerContent({
 
               <div>
                 <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
+                  <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                  <span>QA Responsável (DevOps)</span>
+                </label>
+                <CustomSelect
+                  searchable
+                  value={qaSelectValue}
+                  onChange={(encoded) => {
+                    const parsed = decodeQaIdentity(encoded);
+                    setQaResponsibleName(parsed.name);
+                    setQaResponsibleEmail(parsed.email);
+                  }}
+                  options={qaOptions}
+                  placeholder="Selecionar QA responsável..."
+                />
+              </div>
+
+              {workItemType === "bug" && (
+                <div>
+                  <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
+                    <ShieldAlert className="h-3.5 w-3.5 text-rose-500" />
+                    <span>Gravidade do Bug (Severity)</span>
+                  </label>
+                  <CustomSelect
+                    value={severity}
+                    onChange={setSeverity}
+                    options={severityOptions}
+                  />
+                </div>
+              )}
+
+              <div>
+                <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
                   <AppWindow className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
                   <span>Tela do Sistema (ERP)</span>
                 </label>
@@ -1283,6 +1527,71 @@ function BoardCardDrawerContent({
               />
             </div>
           </div>
+
+          {/* Bugs vinculados (Child Bugs) em cards pai */}
+          {card && !card.parent_card_id && !card.azure_parent_work_item_id && (
+            <div className="mt-6 rounded-2xl border border-rose-200/70 bg-rose-50/35 p-4 dark:border-rose-900/50 dark:bg-rose-950/20">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2">
+                  <Bug className="h-4.5 w-4.5 text-rose-600 dark:text-rose-400" />
+                  <h3 className="text-sm font-bold text-[var(--gmax-text)]">
+                    Bugs Vinculados ({childBugs.length})
+                  </h3>
+                </div>
+                {onStartLaunchBug && (
+                  <button
+                    type="button"
+                    onClick={() => onStartLaunchBug(card)}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-3 py-1.5 text-xs font-bold text-white shadow-2xs hover:bg-rose-700"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    <span>Lançar Bug neste Card</span>
+                  </button>
+                )}
+              </div>
+
+              {childBugs.length === 0 ? (
+                <p className="mt-2 text-xs text-[var(--gmax-text-muted)]">
+                  Nenhum bug vinculado a este card ainda. Clique em &ldquo;Lançar Bug neste Card&rdquo; para abrir um Bug filho vinculado aqui e no Azure DevOps.
+                </p>
+              ) : (
+                <div className="mt-3 grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {childBugs.map((bug) => (
+                    <button
+                      key={bug.id}
+                      type="button"
+                      onClick={() => onSwitchToCard?.(bug)}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-rose-200/70 bg-[var(--gmax-surface)] px-3 py-2 text-left text-xs transition-colors hover:border-rose-400 hover:shadow-2xs dark:border-rose-800/50"
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          <span className="font-mono text-[11px] font-bold text-rose-600">
+                            #{bug.code}
+                          </span>
+                          {bug.azure_work_item_id != null && (
+                            <span className="rounded border border-sky-200 bg-sky-50 px-1.5 py-0.5 text-[10px] font-bold text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300">
+                              DevOps #{bug.azure_work_item_id}
+                            </span>
+                          )}
+                          {bug.qa_responsible_name && (
+                            <span className="truncate text-[10.5px] font-semibold text-emerald-700 dark:text-emerald-300">
+                              • QA: {bug.qa_responsible_name.split(" ")[0]}
+                            </span>
+                          )}
+                        </div>
+                        <div className="mt-0.5 truncate font-semibold text-[var(--gmax-text)]">
+                          {bug.title}
+                        </div>
+                      </div>
+                      <span className="shrink-0 rounded-md bg-[var(--gmax-surface-muted)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--gmax-text-muted)]">
+                        {bug.azure_state || "New"}
+                      </span>
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
 
           {/* Histórico do Card (em modo edição) */}
           {card && (

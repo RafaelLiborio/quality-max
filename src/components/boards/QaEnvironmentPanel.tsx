@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useMemo } from "react";
+import React, { useMemo, useState } from "react";
+import Link from "next/link";
 import {
   AppWindow,
   Check,
@@ -26,7 +27,12 @@ import {
   Tv,
   X,
 } from "lucide-react";
+import { useQa } from "@/context/QaContext";
 import { AnimatedCollapse } from "@/components/ui/AnimatedCollapse";
+import {
+  CustomMultiSelect,
+  type MultiSelectOption,
+} from "@/components/ui/CustomMultiSelect";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
 import {
   QA_BROWSER_PRESETS,
@@ -35,47 +41,48 @@ import {
 import type { QaCardChecklistSnapshot, QaChecklistRun } from "@/lib/types";
 import { cn } from "@/lib/utils";
 
-function getScreenTypeIcon(label: string) {
-  const n = label.toLowerCase();
-  if (n.includes("pc") || n.includes("desktop") || n.includes("computador")) {
-    return Monitor;
-  }
-  if (n.includes("celular") || n.includes("mobile") || n.includes("phone")) {
-    return Smartphone;
-  }
-  if (n.includes("tablet") || n.includes("ipad")) {
-    return Tablet;
-  }
-  if (n.includes("telev") || n.includes("tv")) {
-    return Tv;
-  }
-  return Laptop;
-}
-
-function getBrowserIcon(label: string) {
-  const n = label.toLowerCase();
-  if (n.includes("chrome")) return Chrome;
-  if (n.includes("firefox")) return Flame;
-  if (n.includes("safari")) return Compass;
-  if (n.includes("opera")) return CircleDot;
-  if (n.includes("brave")) return Shield;
-  if (n.includes("app") || n.includes("mobile")) return Smartphone;
-  return Globe;
+function getDeviceIconNode(label: string, iconHint?: string) {
+  const key = (iconHint || label).toLowerCase();
+  if (key.includes("chrome")) return <Chrome className="h-3.5 w-3.5" />;
+  if (key.includes("firefox") || key.includes("flame"))
+    return <Flame className="h-3.5 w-3.5" />;
+  if (key.includes("safari") || key.includes("compass"))
+    return <Compass className="h-3.5 w-3.5" />;
+  if (key.includes("opera") || key.includes("circle-dot"))
+    return <CircleDot className="h-3.5 w-3.5" />;
+  if (key.includes("brave") || key.includes("shield"))
+    return <Shield className="h-3.5 w-3.5" />;
+  if (key.includes("edge") || key.includes("globe"))
+    return <Globe className="h-3.5 w-3.5" />;
+  if (key.includes("celular") || key.includes("mobile") || key.includes("smartphone"))
+    return <Smartphone className="h-3.5 w-3.5" />;
+  if (key.includes("tablet") || key.includes("ipad"))
+    return <Tablet className="h-3.5 w-3.5" />;
+  if (key.includes("telev") || key === "tv")
+    return <Tv className="h-3.5 w-3.5" />;
+  if (key.includes("laptop")) return <Laptop className="h-3.5 w-3.5" />;
+  if (key.includes("pc") || key.includes("desktop") || key.includes("monitor"))
+    return <Monitor className="h-3.5 w-3.5" />;
+  if (key.includes("app-window"))
+    return <AppWindow className="h-3.5 w-3.5" />;
+  return <Cpu className="h-3.5 w-3.5" />;
 }
 
 export interface QaEnvironmentPanelProps {
   open: boolean;
   onToggleOpen: () => void;
   screenTypes: string[];
-  onToggleScreenType: (label: string) => void;
-  customScreenType: string;
-  onCustomScreenTypeChange: (value: string) => void;
-  onAddCustomScreenType: () => void;
+  onScreenTypesChange?: (next: string[]) => void;
+  onToggleScreenType?: (label: string) => void;
+  customScreenType?: string;
+  onCustomScreenTypeChange?: (value: string) => void;
+  onAddCustomScreenType?: () => void;
   browsers: string[];
-  onToggleBrowser: (label: string) => void;
-  customBrowser: string;
-  onCustomBrowserChange: (value: string) => void;
-  onAddCustomBrowser: () => void;
+  onBrowsersChange?: (next: string[]) => void;
+  onToggleBrowser?: (label: string) => void;
+  customBrowser?: string;
+  onCustomBrowserChange?: (value: string) => void;
+  onAddCustomBrowser?: () => void;
   testedSystem: string;
   onTestedSystemChange: (value: string) => void;
   cardChecklists: QaCardChecklistSnapshot[];
@@ -92,19 +99,17 @@ export interface QaEnvironmentPanelProps {
   onToggleRunLink: (runId: string) => void;
 }
 
+const CUSTOM_SYSTEM_SENTINEL = "__custom_system__";
+
 export function QaEnvironmentPanel({
   open,
   onToggleOpen,
   screenTypes,
+  onScreenTypesChange,
   onToggleScreenType,
-  customScreenType,
-  onCustomScreenTypeChange,
-  onAddCustomScreenType,
   browsers,
+  onBrowsersChange,
   onToggleBrowser,
-  customBrowser,
-  onCustomBrowserChange,
-  onAddCustomBrowser,
   testedSystem,
   onTestedSystemChange,
   cardChecklists,
@@ -116,15 +121,164 @@ export function QaEnvironmentPanel({
   linkedRunIds,
   onToggleRunLink,
 }: QaEnvironmentPanelProps) {
-  const allScreenTypeChoices = useMemo(
-    () => Array.from(new Set([...QA_SCREEN_TYPE_PRESETS, ...screenTypes])),
-    [screenTypes]
+  const { devices } = useQa();
+  const [forceManualSystem, setForceManualSystem] = useState(false);
+
+  const screenTypeOptions: MultiSelectOption[] = useMemo(() => {
+    const activeRegistered = devices.filter(
+      (d) => d.category === "dispositivo" && d.active
+    );
+    const seen = new Set<string>();
+    const opts: MultiSelectOption[] = [];
+
+    const sourceList =
+      activeRegistered.length > 0
+        ? activeRegistered.map((d) => ({
+            name: d.name,
+            description: d.description,
+            icon: d.icon,
+          }))
+        : QA_SCREEN_TYPE_PRESETS.map((name) => ({
+            name,
+            description: "",
+            icon: name,
+          }));
+
+    for (const item of sourceList) {
+      if (seen.has(item.name)) continue;
+      seen.add(item.name);
+      opts.push({
+        value: item.name,
+        label: item.name,
+        description: item.description || undefined,
+        icon: getDeviceIconNode(item.name, item.icon),
+      });
+    }
+
+    for (const existing of screenTypes) {
+      if (!seen.has(existing)) {
+        seen.add(existing);
+        opts.push({
+          value: existing,
+          label: existing,
+          icon: getDeviceIconNode(existing),
+        });
+      }
+    }
+
+    return opts;
+  }, [devices, screenTypes]);
+
+  const browserOptions: MultiSelectOption[] = useMemo(() => {
+    const activeRegistered = devices.filter(
+      (d) => d.category === "navegador" && d.active
+    );
+    const seen = new Set<string>();
+    const opts: MultiSelectOption[] = [];
+
+    const sourceList =
+      activeRegistered.length > 0
+        ? activeRegistered.map((d) => ({
+            name: d.name,
+            description: d.description,
+            icon: d.icon,
+          }))
+        : QA_BROWSER_PRESETS.map((name) => ({
+            name,
+            description: "",
+            icon: name,
+          }));
+
+    for (const item of sourceList) {
+      if (seen.has(item.name)) continue;
+      seen.add(item.name);
+      opts.push({
+        value: item.name,
+        label: item.name,
+        description: item.description || undefined,
+        icon: getDeviceIconNode(item.name, item.icon),
+      });
+    }
+
+    for (const existing of browsers) {
+      if (!seen.has(existing)) {
+        seen.add(existing);
+        opts.push({
+          value: existing,
+          label: existing,
+          icon: getDeviceIconNode(existing),
+        });
+      }
+    }
+
+    return opts;
+  }, [devices, browsers]);
+
+  const registeredSystems = useMemo(
+    () => devices.filter((d) => d.category === "sistema" && d.active),
+    [devices]
   );
 
-  const allBrowserChoices = useMemo(
-    () => Array.from(new Set([...QA_BROWSER_PRESETS, ...browsers])),
-    [browsers]
+  const isKnownSystem = useMemo(
+    () =>
+      !testedSystem.trim() ||
+      registeredSystems.some((s) => s.name === testedSystem),
+    [registeredSystems, testedSystem]
   );
+
+  const systemSelectValue = useMemo(() => {
+    if (forceManualSystem || (testedSystem.trim() && !isKnownSystem)) {
+      return CUSTOM_SYSTEM_SENTINEL;
+    }
+    return testedSystem;
+  }, [forceManualSystem, testedSystem, isKnownSystem]);
+
+  const systemOptions: SelectOption[] = useMemo(
+    () => [
+      { value: "", label: "Selecionar sistema testado..." },
+      ...registeredSystems.map((s) => ({
+        value: s.name,
+        label: s.name,
+        description: s.description || undefined,
+      })),
+      {
+        value: CUSTOM_SYSTEM_SENTINEL,
+        label: "Outro sistema / versão personalizada...",
+        description: "Digitar manualmente o nome ou versão",
+      },
+    ],
+    [registeredSystems]
+  );
+
+  const applyScreenTypesChange = (next: string[]) => {
+    if (onScreenTypesChange) {
+      onScreenTypesChange(next);
+      return;
+    }
+    if (onToggleScreenType) {
+      for (const v of next) {
+        if (!screenTypes.includes(v)) onToggleScreenType(v);
+      }
+      for (const v of screenTypes) {
+        if (!next.includes(v)) onToggleScreenType(v);
+      }
+    }
+  };
+
+  const applyBrowsersChange = (next: string[]) => {
+    if (onBrowsersChange) {
+      onBrowsersChange(next);
+      return;
+    }
+    if (onToggleBrowser) {
+      for (const v of next) {
+        if (!browsers.includes(v)) onToggleBrowser(v);
+      }
+      for (const v of browsers) {
+        if (!next.includes(v)) onToggleBrowser(v);
+      }
+    }
+  };
 
   const activeCount =
     screenTypes.length +
@@ -170,75 +324,54 @@ export function QaEnvironmentPanel({
 
       <AnimatedCollapse open={open}>
         <div className="mt-4 space-y-3.5">
-          {/* Tipos de Tela + Qual Navegador (altura alinhada) */}
+          {/* Campos Select: Tipos de Tela (Dispositivos) + Qual Navegador? */}
           <div className="grid grid-cols-1 items-stretch gap-3.5 md:grid-cols-2">
-            {/* Tipos de tela */}
+            {/* Tipos de tela / Dispositivos */}
             <div className="flex flex-col justify-between rounded-xl border border-[var(--gmax-border)]/80 bg-[var(--gmax-surface)] p-3.5 shadow-2xs">
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label className="flex items-center gap-1.5 text-xs font-bold text-[var(--gmax-text)]">
                     <MonitorSmartphone className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
-                    <span>Tipos de Tela</span>
+                    <span>Tipos de Tela / Dispositivos</span>
                   </label>
-                  {screenTypes.length > 0 && (
-                    <span className="rounded-full bg-[var(--gmax-blue-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--gmax-blue)]">
-                      {screenTypes.length}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-2">
+                    {screenTypes.length > 0 && (
+                      <span className="rounded-full bg-[var(--gmax-blue-soft)] px-2 py-0.5 text-[10px] font-bold text-[var(--gmax-blue)]">
+                        {screenTypes.length}
+                      </span>
+                    )}
+                    <Link
+                      href="/dispositivos"
+                      className="text-[11px] font-semibold text-[var(--gmax-blue)] hover:underline"
+                    >
+                      Gerenciar
+                    </Link>
+                  </div>
                 </div>
-                <div className="flex flex-wrap content-start gap-1.5">
-                  {allScreenTypeChoices.map((opt) => {
-                    const active = screenTypes.includes(opt);
-                    const DevIcon = getScreenTypeIcon(opt);
-                    return (
-                      <button
-                        key={opt}
-                        type="button"
-                        onClick={() => onToggleScreenType(opt)}
-                        className={cn(
-                          "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all",
-                          active
-                            ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue)] text-white shadow-2xs"
-                            : "border-[var(--gmax-border)] bg-[var(--gmax-bg)]/60 text-[var(--gmax-text)] hover:border-[var(--gmax-blue)]/60 hover:bg-[var(--gmax-blue-soft)]/50"
-                        )}
-                      >
-                        <DevIcon className="h-3.5 w-3.5 shrink-0" />
-                        <span>{opt}</span>
-                        {active && <Check className="h-3 w-3 shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
 
-              <div className="mt-3 flex items-center gap-1.5 border-t border-[var(--gmax-border)]/60 pt-2.5">
-                <input
-                  type="text"
-                  value={customScreenType}
-                  onChange={(e) => onCustomScreenTypeChange(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      onAddCustomScreenType();
-                    }
-                  }}
-                  placeholder="+ Outro tipo de tela..."
-                  className="h-8 flex-1 rounded-lg border bg-[var(--gmax-bg)]/70 px-2.5 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                <CustomMultiSelect
+                  values={screenTypes}
+                  onChange={applyScreenTypesChange}
+                  options={screenTypeOptions}
+                  placeholder="Selecionar dispositivos..."
+                  allowCreate
+                  createLabelPrefix="Adicionar dispositivo"
+                  footerAction={
+                    <Link
+                      href="/dispositivos"
+                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--gmax-blue)] hover:underline"
+                    >
+                      <MonitorSmartphone className="h-3.5 w-3.5" />
+                      <span>Cadastrar novos dispositivos em Dispositivos →</span>
+                    </Link>
+                  }
                 />
-                <button
-                  type="button"
-                  onClick={onAddCustomScreenType}
-                  title="Adicionar tipo de tela"
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border bg-[var(--gmax-bg)]/70 text-xs font-semibold text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue-soft)] hover:text-[var(--gmax-blue)]"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
               </div>
             </div>
 
             {/* Qual Navegador? */}
             <div className="flex flex-col justify-between rounded-xl border border-[var(--gmax-border)]/80 bg-[var(--gmax-surface)] p-3.5 shadow-2xs">
-              <div className="space-y-2.5">
+              <div className="space-y-2">
                 <div className="flex items-center justify-between gap-2">
                   <label className="flex items-center gap-1.5 text-xs font-bold text-[var(--gmax-text)]">
                     <Globe className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
@@ -250,58 +383,29 @@ export function QaEnvironmentPanel({
                     </span>
                   )}
                 </div>
-                <div className="flex flex-wrap content-start gap-1.5">
-                  {allBrowserChoices.map((opt) => {
-                    const active = browsers.includes(opt);
-                    const BrowserIcon = getBrowserIcon(opt);
-                    return (
-                      <button
-                        key={opt}
-                        type="button"
-                        onClick={() => onToggleBrowser(opt)}
-                        className={cn(
-                          "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs font-semibold transition-all",
-                          active
-                            ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue)] text-white shadow-2xs"
-                            : "border-[var(--gmax-border)] bg-[var(--gmax-bg)]/60 text-[var(--gmax-text)] hover:border-[var(--gmax-blue)]/60 hover:bg-[var(--gmax-blue-soft)]/50"
-                        )}
-                      >
-                        <BrowserIcon className="h-3.5 w-3.5 shrink-0" />
-                        <span>{opt}</span>
-                        {active && <Check className="h-3 w-3 shrink-0" />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
 
-              <div className="mt-3 flex items-center gap-1.5 border-t border-[var(--gmax-border)]/60 pt-2.5">
-                <input
-                  type="text"
-                  value={customBrowser}
-                  onChange={(e) => onCustomBrowserChange(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === "Enter") {
-                      e.preventDefault();
-                      onAddCustomBrowser();
-                    }
-                  }}
-                  placeholder="+ Outro navegador..."
-                  className="h-8 flex-1 rounded-lg border bg-[var(--gmax-bg)]/70 px-2.5 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                <CustomMultiSelect
+                  values={browsers}
+                  onChange={applyBrowsersChange}
+                  options={browserOptions}
+                  placeholder="Selecionar navegadores..."
+                  allowCreate
+                  createLabelPrefix="Adicionar navegador"
+                  footerAction={
+                    <Link
+                      href="/dispositivos"
+                      className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[var(--gmax-blue)] hover:underline"
+                    >
+                      <Globe className="h-3.5 w-3.5" />
+                      <span>Gerenciar navegadores em Dispositivos →</span>
+                    </Link>
+                  }
                 />
-                <button
-                  type="button"
-                  onClick={onAddCustomBrowser}
-                  title="Adicionar navegador"
-                  className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border bg-[var(--gmax-bg)]/70 text-xs font-semibold text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue-soft)] hover:text-[var(--gmax-blue)]"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                </button>
               </div>
             </div>
           </div>
 
-          {/* Qual Sistema foi Testado? */}
+          {/* Qual Sistema foi Testado? (Select + opção manual) */}
           <div className="rounded-xl border border-[var(--gmax-border)]/80 bg-[var(--gmax-surface)] p-3.5 shadow-2xs">
             <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
               <label className="flex items-center gap-1.5 text-xs font-bold text-[var(--gmax-text)]">
@@ -313,15 +417,46 @@ export function QaEnvironmentPanel({
                 <span>Escreve automaticamente no topo do texto</span>
               </span>
             </div>
-            <div className="relative flex items-center">
-              <AppWindow className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--gmax-text-muted)]" />
-              <input
-                type="text"
-                value={testedSystem}
-                onChange={(e) => onTestedSystemChange(e.target.value)}
-                placeholder="Ex: GerenteMax Web v2.14 • Produção / Homologação..."
-                className="min-h-[38px] w-full rounded-xl border bg-[var(--gmax-bg)]/70 py-2 pr-3.5 pl-9 text-xs font-medium text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
-              />
+
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-12">
+              <div
+                className={cn(
+                  systemSelectValue === CUSTOM_SYSTEM_SENTINEL
+                    ? "sm:col-span-5"
+                    : "sm:col-span-12"
+                )}
+              >
+                <CustomSelect
+                  searchable
+                  size="sm"
+                  value={systemSelectValue}
+                  onChange={(val) => {
+                    if (val === CUSTOM_SYSTEM_SENTINEL) {
+                      setForceManualSystem(true);
+                      if (isKnownSystem) onTestedSystemChange("");
+                    } else {
+                      setForceManualSystem(false);
+                      onTestedSystemChange(val);
+                    }
+                  }}
+                  options={systemOptions}
+                  placeholder="Selecionar sistema testado..."
+                />
+              </div>
+
+              {systemSelectValue === CUSTOM_SYSTEM_SENTINEL && (
+                <div className="relative flex items-center sm:col-span-7">
+                  <AppWindow className="pointer-events-none absolute left-3 h-3.5 w-3.5 text-[var(--gmax-text-muted)]" />
+                  <input
+                    type="text"
+                    autoFocus
+                    value={testedSystem}
+                    onChange={(e) => onTestedSystemChange(e.target.value)}
+                    placeholder="Ex: GerenteMax Web v2.14 • Produção / Homologação..."
+                    className="min-h-[36px] w-full rounded-xl border bg-[var(--gmax-bg)]/70 py-1.5 pr-3 pl-8.5 text-xs font-medium text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                  />
+                </div>
+              )}
             </div>
           </div>
 

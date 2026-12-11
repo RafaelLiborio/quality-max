@@ -20,6 +20,39 @@ export interface QaDeveloper {
   updated_at: string;
 }
 
+export type QaDeviceCategory = "dispositivo" | "navegador" | "sistema";
+
+export interface QaDevice {
+  id: string;
+  name: string;
+  category: QaDeviceCategory;
+  description: string;
+  icon: string;
+  active: boolean;
+  position: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QaAzureMember {
+  id: string;
+  displayName: string;
+  uniqueName: string;
+}
+
+export type QaBugSeverity =
+  | "1 - Critical"
+  | "2 - High"
+  | "3 - Medium"
+  | "4 - Low";
+
+export const BUG_SEVERITY_OPTIONS: { value: QaBugSeverity; label: string; color: string }[] = [
+  { value: "1 - Critical", label: "1 - Crítica", color: "#E11D48" },
+  { value: "2 - High", label: "2 - Alta", color: "#EA580C" },
+  { value: "3 - Medium", label: "3 - Média", color: "#D97706" },
+  { value: "4 - Low", label: "4 - Baixa", color: "#64748B" },
+];
+
 export interface QaProgressionStatus {
   id: string;
   name: string;
@@ -41,6 +74,8 @@ export interface QaScreenReview {
   status: QaScreenStatus;
   has_changes: boolean;
   developer_id: string | null;
+  qa_responsible_name?: string;
+  qa_responsible_email?: string;
   progression_status_id?: string | null;
   notes: string;
   verified_at: string | null;
@@ -243,6 +278,11 @@ export interface QaBoardCard {
   screen_name: string;
   module_name: string;
   developer_id: string | null;
+  qa_responsible_name?: string;
+  qa_responsible_email?: string;
+  parent_card_id?: string | null;
+  azure_parent_work_item_id?: number | null;
+  severity?: string | null;
   occurred_at: string;
   due_date: string | null;
   tags: string[];

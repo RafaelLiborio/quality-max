@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  Bug,
   Calendar,
   Check,
   CheckCircle2,
@@ -22,6 +23,7 @@ import {
   Layers,
   Plus,
   Save,
+  ShieldCheck,
   SlidersHorizontal,
   SquareKanban,
   Star,
@@ -131,6 +133,7 @@ function ScreenWorkspaceInner() {
 
   const {
     developers,
+    azureMembers,
     reviewsByKey,
     runs,
     checklists,
@@ -166,6 +169,8 @@ function ScreenWorkspaceInner() {
   const [status, setStatus] = useState<QaScreenStatus>("pendente");
   const [hasChanges, setHasChanges] = useState(false);
   const [developerId, setDeveloperId] = useState<string>("");
+  const [qaResponsibleName, setQaResponsibleName] = useState<string>("");
+  const [qaResponsibleEmail, setQaResponsibleEmail] = useState<string>("");
   const [notes, setNotes] = useState("");
   const [savingReview, setSavingReview] = useState(false);
   const [savingProgression, setSavingProgression] = useState(false);
@@ -198,9 +203,7 @@ function ScreenWorkspaceInner() {
 
   // Campos de Ambiente de Teste & Checklists (auto-inscrição no topo das observações)
   const [screenTypes, setScreenTypes] = useState<string[]>([]);
-  const [customScreenType, setCustomScreenType] = useState("");
   const [browsers, setBrowsers] = useState<string[]>([]);
-  const [customBrowser, setCustomBrowser] = useState("");
   const [testedSystem, setTestedSystem] = useState("");
   const [linkedRunIds, setLinkedRunIds] = useState<string[]>([]);
   const [cardChecklists, setCardChecklists] = useState<
@@ -214,6 +217,8 @@ function ScreenWorkspaceInner() {
   const [drawerEditingCardId, setDrawerEditingCardId] = useState<string | null>(
     null
   );
+  const [drawerBugParentCard, setDrawerBugParentCard] =
+    useState<QaBoardCard | null>(null);
   const drawerEditingCard = useMemo(
     () =>
       drawerEditingCardId
@@ -350,12 +355,12 @@ function ScreenWorkspaceInner() {
     setOccurredAt(toLocalDateTimeInput());
     setTagsText("");
     setScreenTypes([]);
-    setCustomScreenType("");
     setBrowsers([]);
-    setCustomBrowser("");
     setTestedSystem("");
     setLinkedRunIds([]);
     setCardChecklists([]);
+    setQaResponsibleName("");
+    setQaResponsibleEmail("");
   }, [screenKey]);
 
   useEffect(() => {
@@ -363,11 +368,15 @@ function ScreenWorkspaceInner() {
       setStatus(existingReview.status);
       setHasChanges(existingReview.has_changes);
       setDeveloperId(existingReview.developer_id ?? "");
+      setQaResponsibleName(existingReview.qa_responsible_name ?? "");
+      setQaResponsibleEmail(existingReview.qa_responsible_email ?? "");
       setNotes(existingReview.notes ?? "");
     } else {
       setStatus("pendente");
       setHasChanges(false);
       setDeveloperId("");
+      setQaResponsibleName("");
+      setQaResponsibleEmail("");
       setNotes("");
     }
 
@@ -414,6 +423,15 @@ function ScreenWorkspaceInner() {
       setTestedSystem(linkedReviewCard.tested_system ?? "");
       setLinkedRunIds(linkedReviewCard.linked_checklist_run_ids ?? []);
       setCardChecklists(linkedReviewCard.card_checklists ?? []);
+      if (
+        !qaResponsibleName &&
+        !qaResponsibleEmail &&
+        (linkedReviewCard.qa_responsible_name ||
+          linkedReviewCard.qa_responsible_email)
+      ) {
+        setQaResponsibleName(linkedReviewCard.qa_responsible_name ?? "");
+        setQaResponsibleEmail(linkedReviewCard.qa_responsible_email ?? "");
+      }
       if (linkedReviewCard.description) {
         setNotes((prev) => prev || linkedReviewCard.description);
       }
@@ -487,41 +505,13 @@ function ScreenWorkspaceInner() {
     );
   };
 
-  const handleToggleScreenType = (label: string) => {
-    const next = screenTypes.includes(label)
-      ? screenTypes.filter((t) => t !== label)
-      : [...screenTypes, label];
+  const handleScreenTypesChange = (next: string[]) => {
     setScreenTypes(next);
     applyQaFieldsToNotes(next, browsers, testedSystem, cardChecklists);
   };
 
-  const handleAddCustomScreenType = () => {
-    const trimmed = customScreenType.trim();
-    if (!trimmed) return;
-    const next = screenTypes.includes(trimmed)
-      ? screenTypes
-      : [...screenTypes, trimmed];
-    setScreenTypes(next);
-    setCustomScreenType("");
-    applyQaFieldsToNotes(next, browsers, testedSystem, cardChecklists);
-  };
-
-  const handleToggleBrowser = (label: string) => {
-    const next = browsers.includes(label)
-      ? browsers.filter((b) => b !== label)
-      : [...browsers, label];
+  const handleBrowsersChange = (next: string[]) => {
     setBrowsers(next);
-    applyQaFieldsToNotes(screenTypes, next, testedSystem, cardChecklists);
-  };
-
-  const handleAddCustomBrowser = () => {
-    const trimmed = customBrowser.trim();
-    if (!trimmed) return;
-    const next = browsers.includes(trimmed)
-      ? browsers
-      : [...browsers, trimmed];
-    setBrowsers(next);
-    setCustomBrowser("");
     applyQaFieldsToNotes(screenTypes, next, testedSystem, cardChecklists);
   };
 
@@ -630,6 +620,58 @@ function ScreenWorkspaceInner() {
     [developers, developerId]
   );
 
+  const qaSelectValue = useMemo(() => {
+    const n = qaResponsibleName.trim();
+    const e = qaResponsibleEmail.trim();
+    return n || e ? `${e}|||${n}` : "";
+  }, [qaResponsibleName, qaResponsibleEmail]);
+
+  const qaSelectOptions: SelectOption[] = useMemo(() => {
+    const opts: SelectOption[] = [
+      { value: "", label: "Sem QA responsável" },
+    ];
+    const seen = new Set<string>();
+    for (const m of azureMembers) {
+      const dedupe = (m.uniqueName || m.displayName).toLowerCase();
+      if (seen.has(dedupe)) continue;
+      seen.add(dedupe);
+      opts.push({
+        value: `${m.uniqueName}|||${m.displayName}`,
+        label: m.displayName,
+        description:
+          m.uniqueName !== m.displayName ? m.uniqueName : "Azure DevOps",
+        avatarText: m.displayName.slice(0, 2).toUpperCase(),
+        avatarColor: "#059669",
+        badge: "DevOps",
+      });
+    }
+    for (const d of developers) {
+      if (!/qa|quality|teste/i.test(d.role)) continue;
+      const dedupe = (d.email || d.name).toLowerCase();
+      if (seen.has(dedupe)) continue;
+      seen.add(dedupe);
+      opts.push({
+        value: `${d.email || ""}|||${d.name}`,
+        label: d.name,
+        description: d.email || d.role,
+        avatarText: d.name.slice(0, 2).toUpperCase(),
+        avatarColor: d.avatar_color,
+      });
+    }
+    if (qaSelectValue && !opts.some((o) => o.value === qaSelectValue)) {
+      opts.push({
+        value: qaSelectValue,
+        label: qaResponsibleName || qaResponsibleEmail,
+        description: qaResponsibleEmail || undefined,
+        avatarText: (qaResponsibleName || qaResponsibleEmail)
+          .slice(0, 2)
+          .toUpperCase(),
+        avatarColor: "#059669",
+      });
+    }
+    return opts;
+  }, [azureMembers, developers, qaSelectValue, qaResponsibleName, qaResponsibleEmail]);
+
   const activeProgression = getScreenProgressionStatus(screenKey);
   const selectedProgressionId =
     existingReview?.progression_status_id ?? defaultProgressionStatus?.id ?? "";
@@ -692,6 +734,8 @@ function ScreenWorkspaceInner() {
         status,
         has_changes: hasChanges,
         developer_id: developerId || null,
+        qa_responsible_name: qaResponsibleName,
+        qa_responsible_email: qaResponsibleEmail,
         progression_status_id:
           existingReview?.progression_status_id ??
           defaultProgressionStatus?.id ??
@@ -1060,6 +1104,7 @@ function ScreenWorkspaceInner() {
               type="button"
               onClick={() => {
                 setDrawerEditingCardId(null);
+                setDrawerBugParentCard(null);
                 setCardDrawerOpen(true);
               }}
               className="inline-flex items-center gap-1.5 rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-xs font-semibold text-[var(--gmax-text)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
@@ -1068,6 +1113,21 @@ function ScreenWorkspaceInner() {
               <Plus className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
               <span>Novo Card Avulso</span>
             </button>
+            {!reviewExpired && linkedReviewCard && !linkedReviewCard.parent_card_id && (
+              <button
+                type="button"
+                onClick={() => {
+                  setDrawerEditingCardId(null);
+                  setDrawerBugParentCard(linkedReviewCard);
+                  setCardDrawerOpen(true);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-rose-300/80 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-600 hover:text-white dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
+                title="Lançar Bug filho vinculado a este card no Board e no DevOps"
+              >
+                <Bug className="h-3.5 w-3.5" />
+                <span>Lançar Bug</span>
+              </button>
+            )}
             <Link
               href="/desenvolvedores"
               className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--gmax-blue)]/30 bg-[var(--gmax-blue-soft)] px-3.5 py-2 text-xs font-semibold text-[var(--gmax-blue)] transition-colors hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue)] hover:text-white"
@@ -1136,15 +1196,9 @@ function ScreenWorkspaceInner() {
               open={qaPanelOpen}
               onToggleOpen={() => setQaPanelOpen((v) => !v)}
               screenTypes={screenTypes}
-              onToggleScreenType={handleToggleScreenType}
-              customScreenType={customScreenType}
-              onCustomScreenTypeChange={setCustomScreenType}
-              onAddCustomScreenType={handleAddCustomScreenType}
+              onScreenTypesChange={handleScreenTypesChange}
               browsers={browsers}
-              onToggleBrowser={handleToggleBrowser}
-              customBrowser={customBrowser}
-              onCustomBrowserChange={setCustomBrowser}
-              onAddCustomBrowser={handleAddCustomBrowser}
+              onBrowsersChange={handleBrowsersChange}
               testedSystem={testedSystem}
               onTestedSystemChange={handleTestedSystemChange}
               cardChecklists={cardChecklists}
@@ -1283,6 +1337,34 @@ function ScreenWorkspaceInner() {
                 onChange={setDeveloperId}
                 options={devSelectOptions}
                 placeholder="Selecionar desenvolvedor..."
+              />
+            </div>
+
+            <div>
+              <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                <span>QA Responsável (DevOps)</span>
+              </label>
+              <CustomSelect
+                searchable
+                value={qaSelectValue}
+                onChange={(encoded) => {
+                  if (!encoded) {
+                    setQaResponsibleName("");
+                    setQaResponsibleEmail("");
+                    return;
+                  }
+                  const idx = encoded.indexOf("|||");
+                  if (idx === -1) {
+                    setQaResponsibleEmail("");
+                    setQaResponsibleName(encoded.trim());
+                  } else {
+                    setQaResponsibleEmail(encoded.slice(0, idx).trim());
+                    setQaResponsibleName(encoded.slice(idx + 3).trim());
+                  }
+                }}
+                options={qaSelectOptions}
+                placeholder="Selecionar QA responsável..."
               />
             </div>
 
@@ -1573,9 +1655,34 @@ function ScreenWorkspaceInner() {
                         </div>
                       </div>
 
-                      <div className="flex items-center justify-between border-t border-[var(--gmax-border)]/60 pt-2 text-[11px] text-[var(--gmax-text-muted)]">
-                        <span>{devName || "Sem Dev"}</span>
-                        <span>{formatShortDateBr(sc.occurred_at || sc.created_at)}</span>
+                      <div className="flex items-center justify-between gap-2 border-t border-[var(--gmax-border)]/60 pt-2 text-[11px] text-[var(--gmax-text-muted)]">
+                        <div className="flex min-w-0 items-center gap-2">
+                          <span className="truncate">{devName || "Sem Dev"}</span>
+                          {sc.qa_responsible_name && (
+                            <span className="truncate font-semibold text-emerald-700 dark:text-emerald-300">
+                              • QA: {sc.qa_responsible_name.split(" ")[0]}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex shrink-0 items-center gap-2">
+                          {!sc.parent_card_id && !sc.azure_parent_work_item_id && (
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                setDrawerEditingCardId(null);
+                                setDrawerBugParentCard(sc);
+                                setCardDrawerOpen(true);
+                              }}
+                              className="inline-flex items-center gap-0.5 rounded-md border border-rose-200 bg-rose-50 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 hover:bg-rose-600 hover:text-white dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300"
+                              title="Lançar Bug neste card"
+                            >
+                              <Plus className="h-2.5 w-2.5" />
+                              <span>Bug</span>
+                            </button>
+                          )}
+                          <span>{formatShortDateBr(sc.occurred_at || sc.created_at)}</span>
+                        </div>
                       </div>
                     </div>
                   );
@@ -1831,14 +1938,25 @@ function ScreenWorkspaceInner() {
         columns={boardColumns}
         defaultColumnId={columnId || boardColumns[0]?.id || ""}
         defaultScreenKey={screenKey}
+        parentCardForBug={drawerBugParentCard}
+        allCards={screenCards}
         azureConfig={azureConfig}
         onClose={() => {
           setCardDrawerOpen(false);
           setDrawerEditingCardId(null);
+          setDrawerBugParentCard(null);
         }}
         onSaved={async () => {
           hydratedCardMarkerRef.current = "";
           await loadScreenBoard();
+        }}
+        onSwitchToCard={(target) => {
+          setDrawerBugParentCard(null);
+          setDrawerEditingCardId(target.id);
+        }}
+        onStartLaunchBug={(parent) => {
+          setDrawerEditingCardId(null);
+          setDrawerBugParentCard(parent);
         }}
       />
     </div>

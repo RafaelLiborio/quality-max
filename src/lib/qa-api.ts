@@ -11,6 +11,8 @@ import type {
   QaChecklistRunItem,
   QaCustomNode,
   QaDeveloper,
+  QaDevice,
+  QaDeviceCategory,
   QaProgressionStatus,
   QaRunItemStatus,
   QaRunStatus,
@@ -83,6 +85,78 @@ export async function deleteDeveloper(id: string): Promise<void> {
 }
 
 // ============================================================================
+// DEVICES / AMBIENTE DE TESTE (qa_devices)
+// ============================================================================
+
+export async function fetchDevices(): Promise<QaDevice[]> {
+  const { data, error } = await supabase
+    .from("qa_devices")
+    .select("*")
+    .order("position", { ascending: true })
+    .order("name", { ascending: true });
+  if (error) throw error;
+  return (data ?? []) as QaDevice[];
+}
+
+export async function createDevice(payload: {
+  name: string;
+  category: QaDeviceCategory;
+  description?: string;
+  icon?: string;
+  active?: boolean;
+  position?: number;
+}): Promise<QaDevice> {
+  const { data, error } = await supabase
+    .from("qa_devices")
+    .insert({
+      name: payload.name.trim(),
+      category: payload.category,
+      description: (payload.description ?? "").trim(),
+      icon: payload.icon || "monitor",
+      active: payload.active ?? true,
+      position: payload.position ?? 0,
+    })
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaDevice;
+}
+
+export async function updateDevice(
+  id: string,
+  payload: Partial<{
+    name: string;
+    category: QaDeviceCategory;
+    description: string;
+    icon: string;
+    active: boolean;
+    position: number;
+  }>
+): Promise<QaDevice> {
+  const updateBody: Record<string, unknown> = {
+    ...payload,
+    updated_at: new Date().toISOString(),
+  };
+  if (payload.name !== undefined) updateBody.name = payload.name.trim();
+  if (payload.description !== undefined)
+    updateBody.description = payload.description.trim();
+
+  const { data, error } = await supabase
+    .from("qa_devices")
+    .update(updateBody)
+    .eq("id", id)
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaDevice;
+}
+
+export async function deleteDevice(id: string): Promise<void> {
+  const { error } = await supabase.from("qa_devices").delete().eq("id", id);
+  if (error) throw error;
+}
+
+// ============================================================================
 // SCREEN REVIEWS & HISTORY
 // ============================================================================
 
@@ -127,6 +201,8 @@ export async function upsertScreenReview(payload: {
   status: QaScreenStatus;
   has_changes: boolean;
   developer_id: string | null;
+  qa_responsible_name?: string;
+  qa_responsible_email?: string;
   progression_status_id?: string | null;
   notes: string;
   verified_by?: string;
@@ -144,6 +220,12 @@ export async function upsertScreenReview(payload: {
     verified_at: now,
     updated_at: now,
   };
+  if (payload.qa_responsible_name !== undefined) {
+    upsertRow.qa_responsible_name = payload.qa_responsible_name;
+  }
+  if (payload.qa_responsible_email !== undefined) {
+    upsertRow.qa_responsible_email = payload.qa_responsible_email;
+  }
   if (payload.progression_status_id !== undefined) {
     upsertRow.progression_status_id = payload.progression_status_id;
   }

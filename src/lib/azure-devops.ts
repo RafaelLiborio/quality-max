@@ -2,8 +2,14 @@ import { buildMergedNavigation } from "@/data/erp-navigation";
 import { detectScreenForCard } from "./screen-matcher";
 import { supabase } from "./supabase";
 import { QA_AUTO_BLOCK_END, QA_AUTO_BLOCK_START } from "./board-card-template";
+import {
+  isRichHtml,
+  richTextToPlainText,
+  sanitizeRichHtml,
+} from "./rich-text";
 import type {
   QaAzureDevOpsSettingsPublic,
+  QaAzureMember,
   QaBoardCard,
   QaBoardColumn,
   QaBoardPriority,
@@ -69,11 +75,133 @@ export interface AzureWorkItemParsed {
   boardColumn: string;
   tags: string[];
   priority: QaBoardPriority;
+  severity: string;
   assignedName: string;
   assignedEmail: string;
+  qaResponsibleName: string;
+  qaResponsibleEmail: string;
+  parentWorkItemId: number | null;
+  childWorkItemIds: number[];
   createdDate: string;
   changedDate: string;
   attachments: AzureWorkItemAttachmentMeta[];
+}
+
+let cachedAzureMembers: {
+  key: string;
+  fetchedAt: number;
+  members: QaAzureMember[];
+} | null = null;
+
+export async function fetchAzureProjectMembers(
+  config: Pick<QaAzureDevOpsSettingsRow, "organization" | "project">,
+  pat: string
+): Promise<QaAzureMember[]> {
+  const orgRaw = config.organization?.trim() || "";
+  const projRaw = config.project?.trim() || "";
+  if (!orgRaw || !projRaw || !pat) return [];
+
+  const cacheKey = `${orgRaw}/${projRaw}`;
+  if (
+    cachedAzureMembers &&
+    cachedAzureMembers.key === cacheKey &&
+    Date.now() - cachedAzureMembers.fetchedAt < 5 * 60 * 1000
+  ) {
+    return cachedAzureMembers.members;
+  }
+
+  const org = encodeURIComponent(orgRaw);
+  const project = encodeURIComponent(projRaw);
+
+  const teamsRes = await azureFetch<{
+    value?: { id: string; name: string }[];
+  }>(
+    `https://dev.azure.com/${org}/_apis/projects/${project}/teams?api-version=7.1`,
+    pat
+  );
+
+  const teams = teamsRes.value ?? [];
+  const memberLists = await Promise.all(
+    teams.map((t) =>
+      azureFetch<{
+        value?: {
+          identity?: {
+            id?: string;
+            displayName?: string;
+            uniqueName?: string;
+          };
+        }[];
+      }>(
+        `https://dev.azure.com/${org}/_apis/projects/${project}/teams/${encodeURIComponent(
+          t.id
+        )}/members?api-version=7.1`,
+        pat
+      ).catch(() => ({ value: [] }))
+    )
+  );
+
+  const byKey = new Map<string, QaAzureMember>();
+  for (const list of memberLists) {
+    for (const item of list.value ?? []) {
+      const id = item.identity?.id?.trim() || "";
+      const displayName = item.identity?.displayName?.trim() || "";
+      const uniqueName = item.identity?.uniqueName?.trim() || "";
+      if (!displayName && !uniqueName) continue;
+      const dedupeKey = (uniqueName || id || displayName).toLowerCase();
+      if (!byKey.has(dedupeKey)) {
+        byKey.set(dedupeKey, {
+          id: id || dedupeKey,
+          displayName: displayName || uniqueName,
+          uniqueName: uniqueName || displayName,
+        });
+      }
+    }
+  }
+
+  const members = Array.from(byKey.values()).sort((a, b) =>
+    a.displayName.localeCompare(b.displayName, "pt-BR")
+  );
+  cachedAzureMembers = {
+    key: cacheKey,
+    fetchedAt: Date.now(),
+    members,
+  };
+  return members;
+}
+
+export async function fetchAzureWorkItemHierarchyInfo(
+  config: Pick<QaAzureDevOpsSettingsRow, "organization" | "project">,
+  pat: string,
+  workItemId: number
+): Promise<{
+  areaPath: string;
+  iterationPath: string;
+  canonicalUrl: string;
+}> {
+  const org = encodeURIComponent(config.organization.trim());
+  const project = encodeURIComponent(config.project.trim());
+  const wiUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems/${workItemId}?api-version=7.1`;
+
+  const wi = await azureFetch<{
+    id: number;
+    url?: string;
+    fields?: Record<string, unknown>;
+  }>(wiUrl, pat);
+
+  const f = wi.fields ?? {};
+  return {
+    areaPath:
+      typeof f["System.AreaPath"] === "string"
+        ? String(f["System.AreaPath"])
+        : config.project.trim(),
+    iterationPath:
+      typeof f["System.IterationPath"] === "string"
+        ? String(f["System.IterationPath"])
+        : config.project.trim(),
+    canonicalUrl:
+      wi.url ||
+      `https://dev.azure.com/${org}/${project}/_apis/wit/workItems/${workItemId}`,
+  };
 }
 
 function normalizeMatch(val: string): string {
@@ -374,11 +502,13 @@ function classifyAzureAttachment(fileName: string): {
 
 export function azureHtmlToMarkdown(html?: string | null): string {
   if (!html) return "";
-  let text = html;
+  let rewritten = html;
 
   // Converte imagens do Azure DevOps para rota proxy autenticada e preserva data URIs e links externos
-  text = text.replace(/<img\b[^>]*src=["']([^"']+)["'][^>]*>/gi, (_, src) => {
-    const cleanSrc = decodeHtmlEntities(src).trim();
+  rewritten = rewritten.replace(/<img\b([^>]*)>/gi, (full, attrs: string) => {
+    const srcMatch = attrs.match(/\bsrc\s*=\s*["']([^"']+)["']/i);
+    if (!srcMatch?.[1]) return full;
+    const cleanSrc = decodeHtmlEntities(srcMatch[1]).trim();
     if (cleanSrc.includes("/_apis/wit/attachments/")) {
       let fileName = "";
       try {
@@ -394,30 +524,22 @@ export function azureHtmlToMarkdown(html?: string | null): string {
           }
         }
       }
-      const safeAlt = (fileName || "Print").replace(/[\]\r\n]/g, " ");
-      return `\n![${safeAlt}](${buildAzureAttachmentProxyUrl(cleanSrc, fileName)})\n`;
+      const safeAlt = (fileName || "Print").replace(/"/g, "&quot;");
+      const proxy = buildAzureAttachmentProxyUrl(cleanSrc, fileName);
+      return `<img src="${escapeHtml(proxy)}" alt="${escapeHtml(safeAlt)}" style="max-width: 100%; border-radius: 8px;" />`;
     }
     if (cleanSrc.startsWith("data:image/")) {
       const compact = cleanSrc.replace(/\s+/g, "");
-      return `\n![Print](${compact})\n`;
+      return `<img src="${escapeHtml(compact)}" alt="Print" style="max-width: 100%; border-radius: 8px;" />`;
     }
-    if (cleanSrc.startsWith("http://") || cleanSrc.startsWith("https://")) {
-      return `\n![Print](${cleanSrc})\n`;
-    }
-    return "";
+    return full;
   });
 
-  text = text
-    .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|li|tr|h[1-6])>/gi, "\n")
-    .replace(/<li[^>]*>/gi, "- ")
-    .replace(/<hr\s*\/?>/gi, "\n---\n")
-    .replace(/<[^>]+>/g, "");
+  if (isRichHtml(rewritten)) {
+    return sanitizeRichHtml(rewritten);
+  }
 
-  return decodeHtmlEntities(text)
-    .replace(/\r\n/g, "\n")
-    .replace(/\n{3,}/g, "\n\n")
-    .trim();
+  return decodeHtmlEntities(rewritten).trim();
 }
 
 function escapeHtml(str: string): string {
@@ -430,6 +552,13 @@ function escapeHtml(str: string): string {
 
 export function markdownToAzureHtml(markdown?: string | null): string {
   if (!markdown?.trim()) return "";
+
+  if (isRichHtml(markdown)) {
+    return sanitizeRichHtml(markdown)
+      .replace(/<!--QA_AUTO_START-->|<!--QA_AUTO_END-->/g, "")
+      .trim();
+  }
+
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
   const htmlParts: string[] = [];
 
@@ -550,118 +679,192 @@ export async function fetchAzureBoardWorkItems(
   const ids = (wiqlRes.workItems ?? []).map((w) => w.id).slice(0, 200);
   if (ids.length === 0) return [];
 
+  type RawAzureWorkItem = {
+    id: number;
+    rev?: number;
+    _links?: { html?: { href?: string } };
+    fields?: Record<string, unknown>;
+    relations?: {
+      rel?: string;
+      url?: string;
+      attributes?: {
+        name?: string;
+        resourceSize?: number;
+      };
+    }[];
+  };
+
+  const parseRawWorkItem = (wi: RawAzureWorkItem): AzureWorkItemParsed => {
+    const f = wi.fields ?? {};
+    const wiType = String(f["System.WorkItemType"] ?? "User Story");
+    const rawDesc =
+      normalizeMatch(wiType).includes("bug") &&
+      typeof f["Microsoft.VSTS.TCM.ReproSteps"] === "string" &&
+      String(f["Microsoft.VSTS.TCM.ReproSteps"]).trim()
+        ? String(f["Microsoft.VSTS.TCM.ReproSteps"])
+        : typeof f["System.Description"] === "string"
+        ? String(f["System.Description"])
+        : "";
+    const rawAcceptance =
+      typeof f["Microsoft.VSTS.Common.AcceptanceCriteria"] === "string"
+        ? String(f["Microsoft.VSTS.Common.AcceptanceCriteria"])
+        : "";
+
+    const descHtml = azureHtmlToMarkdown(rawDesc);
+    const acHtml = azureHtmlToMarkdown(rawAcceptance);
+    const combinedDesc =
+      descHtml && acHtml
+        ? `${descHtml}<p><br /></p><p><strong>Critérios de Aceite:</strong></p>${acHtml}`
+        : descHtml || acHtml;
+
+    const attachments: AzureWorkItemAttachmentMeta[] = [];
+    const childWorkItemIds: number[] = [];
+    let parentFromRel: number | null = null;
+
+    for (const rel of wi.relations ?? []) {
+      if (rel.rel === "AttachedFile" && rel.url) {
+        const fileName = rel.attributes?.name?.trim() || `anexo-${wi.id}`;
+        const azureId = extractAzureAttachmentGuid(rel.url);
+        const { fileType, mimeType } = classifyAzureAttachment(fileName);
+        attachments.push({
+          azureId,
+          url: rel.url,
+          proxyUrl: buildAzureAttachmentProxyUrl(rel.url, fileName),
+          fileName,
+          fileSize: Number(rel.attributes?.resourceSize ?? 0),
+          fileType,
+          mimeType,
+        });
+      } else if (rel.rel === "System.LinkTypes.Hierarchy-Forward" && rel.url) {
+        const childId = Number(rel.url.split("/").pop());
+        if (Number.isFinite(childId) && childId > 0) {
+          childWorkItemIds.push(childId);
+        }
+      } else if (rel.rel === "System.LinkTypes.Hierarchy-Reverse" && rel.url) {
+        const pid = Number(rel.url.split("/").pop());
+        if (Number.isFinite(pid) && pid > 0) {
+          parentFromRel = pid;
+        }
+      }
+    }
+
+    const parentFieldVal = Number(f["System.Parent"]);
+    const parentWorkItemId =
+      parentFromRel ??
+      (Number.isFinite(parentFieldVal) && parentFieldVal > 0
+        ? parentFieldVal
+        : null);
+
+    const assigned = f["System.AssignedTo"] as
+      | { displayName?: string; uniqueName?: string }
+      | string
+      | undefined;
+    const assignedName =
+      typeof assigned === "string" ? assigned : assigned?.displayName ?? "";
+    const assignedEmail =
+      typeof assigned === "object" && assigned?.uniqueName
+        ? assigned.uniqueName
+        : "";
+
+    const qaResp = f["Custom.QAResponsavel"] as
+      | { displayName?: string; uniqueName?: string }
+      | string
+      | undefined;
+    const qaResponsibleName =
+      typeof qaResp === "string" ? qaResp : qaResp?.displayName ?? "";
+    const qaResponsibleEmail =
+      typeof qaResp === "object" && qaResp?.uniqueName
+        ? qaResp.uniqueName
+        : "";
+
+    const rawTags = typeof f["System.Tags"] === "string" ? f["System.Tags"] : "";
+    const tags = rawTags
+      .split(";")
+      .map((t) => t.trim())
+      .filter(Boolean);
+
+    const boardColVal =
+      (typeof f[boardMeta.columnFieldRef] === "string"
+        ? String(f[boardMeta.columnFieldRef])
+        : "") ||
+      (typeof f["System.BoardColumn"] === "string"
+        ? String(f["System.BoardColumn"])
+        : "");
+
+    const htmlUrl =
+      wi._links?.html?.href ||
+      `https://dev.azure.com/${org}/${project}/_workitems/edit/${wi.id}`;
+
+    return {
+      id: wi.id,
+      rev: wi.rev ?? 1,
+      url: htmlUrl,
+      workItemType: wiType,
+      title: String(f["System.Title"] ?? `Item #${wi.id}`),
+      description: combinedDesc,
+      state: String(f["System.State"] ?? ""),
+      boardColumn: boardColVal,
+      tags,
+      priority: mapAzurePriority(f["Microsoft.VSTS.Common.Priority"]),
+      severity:
+        typeof f["Microsoft.VSTS.Common.Severity"] === "string"
+          ? String(f["Microsoft.VSTS.Common.Severity"])
+          : "3 - Medium",
+      assignedName,
+      assignedEmail,
+      qaResponsibleName,
+      qaResponsibleEmail,
+      parentWorkItemId,
+      childWorkItemIds,
+      createdDate: String(f["System.CreatedDate"] ?? new Date().toISOString()),
+      changedDate: String(f["System.ChangedDate"] ?? new Date().toISOString()),
+      attachments,
+    };
+  };
+
   const parsedItems: AzureWorkItemParsed[] = [];
+  const seenIds = new Set<number>();
+
   for (let i = 0; i < ids.length; i += 100) {
     const chunk = ids.slice(i, i + 100);
     const batchUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems?ids=${chunk.join(
       ","
     )}&$expand=all&api-version=7.1`;
-    const batch = await azureFetch<{
-      value?: {
-        id: number;
-        rev?: number;
-        _links?: { html?: { href?: string } };
-        fields?: Record<string, unknown>;
-        relations?: {
-          rel?: string;
-          url?: string;
-          attributes?: {
-            name?: string;
-            resourceSize?: number;
-          };
-        }[];
-      }[];
-    }>(batchUrl, pat);
+    const batch = await azureFetch<{ value?: RawAzureWorkItem[] }>(batchUrl, pat);
+
+    for (const wi of batch.value ?? []) {
+      seenIds.add(wi.id);
+      parsedItems.push(parseRawWorkItem(wi));
+    }
+  }
+
+  // Busca Child Bugs vinculados via Hierarchy-Forward às Stories/Cards do Board (somente leitura)
+  const missingChildIds = Array.from(
+    new Set(
+      parsedItems
+        .flatMap((it) => it.childWorkItemIds)
+        .filter((cid) => !seenIds.has(cid))
+    )
+  ).slice(0, 200);
+
+  for (let i = 0; i < missingChildIds.length; i += 100) {
+    const chunk = missingChildIds.slice(i, i + 100);
+    const batchUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems?ids=${chunk.join(
+      ","
+    )}&$expand=all&api-version=7.1`;
+    const batch = await azureFetch<{ value?: RawAzureWorkItem[] }>(
+      batchUrl,
+      pat
+    ).catch(() => ({ value: [] as RawAzureWorkItem[] }));
 
     for (const wi of batch.value ?? []) {
       const f = wi.fields ?? {};
-      const wiType = String(f["System.WorkItemType"] ?? "User Story");
-      const rawDesc =
-        normalizeMatch(wiType).includes("bug") &&
-        typeof f["Microsoft.VSTS.TCM.ReproSteps"] === "string" &&
-        String(f["Microsoft.VSTS.TCM.ReproSteps"]).trim()
-          ? String(f["Microsoft.VSTS.TCM.ReproSteps"])
-          : typeof f["System.Description"] === "string"
-          ? String(f["System.Description"])
-          : "";
-      const rawAcceptance =
-        typeof f["Microsoft.VSTS.Common.AcceptanceCriteria"] === "string"
-          ? String(f["Microsoft.VSTS.Common.AcceptanceCriteria"])
-          : "";
-
-      const descMd = azureHtmlToMarkdown(rawDesc);
-      const acMd = azureHtmlToMarkdown(rawAcceptance);
-      const combinedDesc =
-        descMd && acMd
-          ? `${descMd}\n\nCritérios de Aceite:\n${acMd}`
-          : descMd || acMd;
-
-      const attachments: AzureWorkItemAttachmentMeta[] = [];
-      for (const rel of wi.relations ?? []) {
-        if (rel.rel === "AttachedFile" && rel.url) {
-          const fileName = rel.attributes?.name?.trim() || `anexo-${wi.id}`;
-          const azureId = extractAzureAttachmentGuid(rel.url);
-          const { fileType, mimeType } = classifyAzureAttachment(fileName);
-          attachments.push({
-            azureId,
-            url: rel.url,
-            proxyUrl: buildAzureAttachmentProxyUrl(rel.url, fileName),
-            fileName,
-            fileSize: Number(rel.attributes?.resourceSize ?? 0),
-            fileType,
-            mimeType,
-          });
-        }
+      const wiType = String(f["System.WorkItemType"] ?? "");
+      const wiState = String(f["System.State"] ?? "");
+      if (normalizeMatch(wiType).includes("bug") && normalizeMatch(wiState) !== "removed") {
+        seenIds.add(wi.id);
+        parsedItems.push(parseRawWorkItem(wi));
       }
-
-      const assigned = f["System.AssignedTo"] as
-        | { displayName?: string; uniqueName?: string }
-        | string
-        | undefined;
-      const assignedName =
-        typeof assigned === "string"
-          ? assigned
-          : assigned?.displayName ?? "";
-      const assignedEmail =
-        typeof assigned === "object" && assigned?.uniqueName
-          ? assigned.uniqueName
-          : "";
-
-      const rawTags = typeof f["System.Tags"] === "string" ? f["System.Tags"] : "";
-      const tags = rawTags
-        .split(";")
-        .map((t) => t.trim())
-        .filter(Boolean);
-
-      const boardColVal =
-        (typeof f[boardMeta.columnFieldRef] === "string"
-          ? String(f[boardMeta.columnFieldRef])
-          : "") ||
-        (typeof f["System.BoardColumn"] === "string"
-          ? String(f["System.BoardColumn"])
-          : "");
-
-      const htmlUrl =
-        wi._links?.html?.href ||
-        `https://dev.azure.com/${org}/${project}/_workitems/edit/${wi.id}`;
-
-      parsedItems.push({
-        id: wi.id,
-        rev: wi.rev ?? 1,
-        url: htmlUrl,
-        workItemType: wiType,
-        title: String(f["System.Title"] ?? `Item #${wi.id}`),
-        description: combinedDesc,
-        state: String(f["System.State"] ?? ""),
-        boardColumn: boardColVal,
-        tags,
-        priority: mapAzurePriority(f["Microsoft.VSTS.Common.Priority"]),
-        assignedName,
-        assignedEmail,
-        createdDate: String(f["System.CreatedDate"] ?? new Date().toISOString()),
-        changedDate: String(f["System.ChangedDate"] ?? new Date().toISOString()),
-        attachments,
-      });
     }
   }
 
@@ -779,6 +982,8 @@ export async function createAzureWorkItemFromCard(params: {
   boardMeta: AzureBoardMetadata;
   card: QaBoardCard;
   targetColumn?: QaBoardColumn | null;
+  parentAzureWorkItemId?: number | null;
+  assignedEmail?: string | null;
 }): Promise<{
   id: number;
   rev: number;
@@ -787,7 +992,15 @@ export async function createAzureWorkItemFromCard(params: {
   state: string;
   boardColumn: string;
 }> {
-  const { config, pat, boardMeta, card, targetColumn } = params;
+  const {
+    config,
+    pat,
+    boardMeta,
+    card,
+    targetColumn,
+    parentAzureWorkItemId,
+    assignedEmail,
+  } = params;
   // REGRA DE SEGURANÇA: nunca recria nem altera um card que veio do Azure DevOps ou já possui azure_work_item_id
   if (card.azure_origin === "azure" || card.azure_work_item_id != null) {
     throw new Error(
@@ -798,44 +1011,74 @@ export async function createAzureWorkItemFromCard(params: {
   const org = encodeURIComponent(config.organization.trim());
   const project = encodeURIComponent(config.project.trim());
 
+  const effectiveParentId =
+    parentAzureWorkItemId ?? card.azure_parent_work_item_id ?? null;
+  const isChildBug =
+    effectiveParentId != null || Boolean(card.parent_card_id);
+
   const desiredType =
-    card.work_item_type === "bug"
+    isChildBug || card.work_item_type === "bug"
       ? config.bug_work_item_type || "Bug"
       : config.default_work_item_type || "User Story";
 
-  const matchedBoardType =
-    boardMeta.workItemTypes.find(
-      (t) => normalizeMatch(t) === normalizeMatch(desiredType)
-    ) ??
-    (card.work_item_type === "bug"
-      ? desiredType
-      : boardMeta.workItemTypes[0] ?? desiredType);
+  const matchedBoardType = isChildBug
+    ? desiredType
+    : boardMeta.workItemTypes.find(
+        (t) => normalizeMatch(t) === normalizeMatch(desiredType)
+      ) ??
+      (card.work_item_type === "bug"
+        ? desiredType
+        : boardMeta.workItemTypes[0] ?? desiredType);
+
+  let areaPath = boardMeta.defaultAreaPath;
+  let iterationPath = boardMeta.defaultIterationPath;
+  let parentCanonicalUrl: string | null = null;
+
+  if (effectiveParentId != null) {
+    try {
+      const parentInfo = await fetchAzureWorkItemHierarchyInfo(
+        config,
+        pat,
+        effectiveParentId
+      );
+      areaPath = parentInfo.areaPath || areaPath;
+      iterationPath = parentInfo.iterationPath || iterationPath;
+      parentCanonicalUrl = parentInfo.canonicalUrl;
+    } catch {
+      parentCanonicalUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workItems/${effectiveParentId}`;
+    }
+  }
 
   const htmlBody = markdownToAzureHtml(card.description);
   const isBug = normalizeMatch(matchedBoardType).includes("bug");
   const descFieldPath = isBug
     ? "/fields/Microsoft.VSTS.TCM.ReproSteps"
     : "/fields/System.Description";
+  const qaIdentity = (
+    card.qa_responsible_email ||
+    card.qa_responsible_name ||
+    ""
+  ).trim();
 
-  const buildOps = (includePriority: boolean, descPath: string) => {
+  const buildOps = (includeOptionals: boolean, descPath: string) => {
     const ops: { op: "add"; path: string; value: unknown }[] = [
       { op: "add", path: "/fields/System.Title", value: card.title.trim() },
     ];
     if (htmlBody) {
       ops.push({ op: "add", path: descPath, value: htmlBody });
     }
-    if (boardMeta.defaultAreaPath) {
+    if (areaPath) {
       ops.push({
         op: "add",
         path: "/fields/System.AreaPath",
-        value: boardMeta.defaultAreaPath,
+        value: areaPath,
       });
     }
-    if (boardMeta.defaultIterationPath) {
+    if (iterationPath) {
       ops.push({
         op: "add",
         path: "/fields/System.IterationPath",
-        value: boardMeta.defaultIterationPath,
+        value: iterationPath,
       });
     }
     const cleanTags = Array.from(
@@ -848,12 +1091,44 @@ export async function createAzureWorkItemFromCard(params: {
         value: cleanTags.join("; "),
       });
     }
-    if (includePriority) {
+    if (parentCanonicalUrl) {
+      ops.push({
+        op: "add",
+        path: "/relations/-",
+        value: {
+          rel: "System.LinkTypes.Hierarchy-Reverse",
+          url: parentCanonicalUrl,
+          attributes: { name: "Parent" },
+        },
+      });
+    }
+    if (includeOptionals) {
       ops.push({
         op: "add",
         path: "/fields/Microsoft.VSTS.Common.Priority",
         value: mapLocalPriorityToAzure(card.priority),
       });
+      if (isBug && card.severity) {
+        ops.push({
+          op: "add",
+          path: "/fields/Microsoft.VSTS.Common.Severity",
+          value: card.severity,
+        });
+      }
+      if (qaIdentity) {
+        ops.push({
+          op: "add",
+          path: "/fields/Custom.QAResponsavel",
+          value: qaIdentity,
+        });
+      }
+      if (assignedEmail?.trim()) {
+        ops.push({
+          op: "add",
+          path: "/fields/System.AssignedTo",
+          value: assignedEmail.trim(),
+        });
+      }
     }
     return ops;
   };
@@ -879,11 +1154,11 @@ export async function createAzureWorkItemFromCard(params: {
     createdWi = await azureFetch(createUrl, pat, {
       method: "POST",
       headers: { "Content-Type": "application/json-patch+json" },
-      body: JSON.stringify(buildOps(false, "/fields/System.Description")),
+      body: JSON.stringify(buildOps(false, descFieldPath)),
     });
   }
 
-  // Posiciona apenas o item recém-criado na coluna/estado correspondente, se aplicável (best-effort)
+  // Posiciona apenas cards independentes na coluna/estado correspondente; Child Bugs ficam vinculados sob o Card Pai em New
   let finalRev = createdWi.rev ?? 1;
   let finalState = String(createdWi.fields?.["System.State"] ?? "");
   let finalBoardCol = String(
@@ -892,7 +1167,7 @@ export async function createAzureWorkItemFromCard(params: {
       ""
   );
 
-  if (targetColumn) {
+  if (targetColumn && !isChildBug) {
     const azCol =
       boardMeta.columns.find(
         (c) =>
@@ -971,6 +1246,7 @@ export async function updateAzureWorkItemFromQualityMaxCard(params: {
   boardMeta: AzureBoardMetadata;
   card: QaBoardCard;
   targetColumn?: QaBoardColumn | null;
+  assignedEmail?: string | null;
 }): Promise<{
   id: number;
   rev: number;
@@ -979,7 +1255,7 @@ export async function updateAzureWorkItemFromQualityMaxCard(params: {
   state: string;
   boardColumn: string;
 }> {
-  const { config, pat, boardMeta, card, targetColumn } = params;
+  const { config, pat, boardMeta, card, targetColumn, assignedEmail } = params;
   // REGRA DE SEGURANÇA ABSOLUTA: nunca modifica ou apaga um card originado no Azure DevOps
   if (card.azure_origin !== "qualitymax" || card.azure_work_item_id == null) {
     throw new Error(
@@ -1000,8 +1276,13 @@ export async function updateAzureWorkItemFromQualityMaxCard(params: {
     ? "/fields/Microsoft.VSTS.TCM.ReproSteps"
     : "/fields/System.Description";
   const htmlBody = markdownToAzureHtml(card.description);
+  const qaIdentity = (
+    card.qa_responsible_email ||
+    card.qa_responsible_name ||
+    ""
+  ).trim();
 
-  const buildOps = (includePriority: boolean, descPath: string) => {
+  const buildOps = (includeOptionals: boolean, descPath: string) => {
     const ops: { op: "add" | "replace"; path: string; value: unknown }[] = [
       { op: "replace", path: "/fields/System.Title", value: card.title.trim() },
       { op: "add", path: descPath, value: htmlBody },
@@ -1016,12 +1297,33 @@ export async function updateAzureWorkItemFromQualityMaxCard(params: {
         value: cleanTags.join("; "),
       });
     }
-    if (includePriority) {
+    if (includeOptionals) {
       ops.push({
         op: "add",
         path: "/fields/Microsoft.VSTS.Common.Priority",
         value: mapLocalPriorityToAzure(card.priority),
       });
+      if (isBug && card.severity) {
+        ops.push({
+          op: "add",
+          path: "/fields/Microsoft.VSTS.Common.Severity",
+          value: card.severity,
+        });
+      }
+      if (qaIdentity) {
+        ops.push({
+          op: "add",
+          path: "/fields/Custom.QAResponsavel",
+          value: qaIdentity,
+        });
+      }
+      if (assignedEmail?.trim()) {
+        ops.push({
+          op: "add",
+          path: "/fields/System.AssignedTo",
+          value: assignedEmail.trim(),
+        });
+      }
     }
     return ops;
   };
@@ -1045,7 +1347,7 @@ export async function updateAzureWorkItemFromQualityMaxCard(params: {
     patchedWi = await azureFetch(patchUrl, pat, {
       method: "PATCH",
       headers: { "Content-Type": "application/json-patch+json" },
-      body: JSON.stringify(buildOps(false, "/fields/System.Description")),
+      body: JSON.stringify(buildOps(false, descFieldPath)),
     });
   }
 
@@ -1060,7 +1362,7 @@ export async function updateAzureWorkItemFromQualityMaxCard(params: {
       ""
   );
 
-  if (targetColumn) {
+  if (targetColumn && card.azure_parent_work_item_id == null) {
     const azCol =
       boardMeta.columns.find(
         (c) =>
@@ -1316,20 +1618,40 @@ export async function syncAzureDevOpsBoard(options?: {
       }
     };
 
-    for (const wi of workItems) {
-      const targetCol = resolveLocalColumnForAzureItem(wi, allCols);
+    // Processa primeiro itens raiz e depois Child Bugs para garantir vínculo com parent_card_id local
+    const orderedWorkItems = [...workItems].sort((a, b) => {
+      const ap = a.parentWorkItemId ? 1 : 0;
+      const bp = b.parentWorkItemId ? 1 : 0;
+      return ap - bp;
+    });
+
+    for (const wi of orderedWorkItems) {
+      const parentLocalCard = wi.parentWorkItemId
+        ? cardByAzureId.get(wi.parentWorkItemId) ?? null
+        : null;
+      const targetCol =
+        !wi.boardColumn && parentLocalCard
+          ? colById.get(parentLocalCard.column_id) ??
+            resolveLocalColumnForAzureItem(wi, allCols)
+          : resolveLocalColumnForAzureItem(wi, allCols);
       const devId = matchDeveloperId(
         wi.assignedName,
         wi.assignedEmail,
         developers
       );
       const existing = cardByAzureId.get(wi.id);
+      const plainDesc = richTextToPlainText(wi.description);
 
       if (!existing) {
-        const detectedScreen = detectScreenForCard(
-          { title: wi.title, description: wi.description, tags: wi.tags },
-          allScreens
-        );
+        const detectedScreen =
+          detectScreenForCard(
+            { title: wi.title, description: plainDesc, tags: wi.tags },
+            allScreens
+          ) ??
+          (parentLocalCard?.screen_key
+            ? allScreens.find((s) => s.screenKey === parentLocalCard.screen_key) ??
+              null
+            : null);
         if (detectedScreen) screensLinked++;
 
         const { data: insertedCard, error: insCardErr } = await supabase
@@ -1341,10 +1663,15 @@ export async function syncAzureDevOpsBoard(options?: {
             description: wi.description,
             work_item_type: mapAzureTypeToLocal(wi.workItemType),
             priority: wi.priority,
+            severity: wi.severity || "3 - Medium",
             screen_key: detectedScreen?.screenKey ?? null,
             screen_name: detectedScreen?.label ?? "",
             module_name: detectedScreen?.moduleName ?? "",
             developer_id: devId,
+            qa_responsible_name: wi.qaResponsibleName,
+            qa_responsible_email: wi.qaResponsibleEmail,
+            parent_card_id: parentLocalCard?.id ?? null,
+            azure_parent_work_item_id: wi.parentWorkItemId,
             occurred_at: wi.changedDate || wi.createdDate || now,
             due_date: null,
             tags: Array.from(new Set([...wi.tags, "Azure DevOps"])),
@@ -1363,6 +1690,7 @@ export async function syncAzureDevOpsBoard(options?: {
         if (insCardErr) throw insCardErr;
 
         const createdRow = insertedCard as QaBoardCard;
+        cardByAzureId.set(wi.id, createdRow);
         queueMissingAttachments(createdRow.id, wi.attachments);
 
         await supabase.from("qa_board_card_history").insert({
@@ -1378,9 +1706,13 @@ export async function syncAzureDevOpsBoard(options?: {
 
         const detectedScreen = !existing.screen_key
           ? detectScreenForCard(
-              { title: wi.title, description: wi.description, tags: wi.tags },
+              { title: wi.title, description: plainDesc, tags: wi.tags },
               allScreens
-            )
+            ) ??
+            (parentLocalCard?.screen_key
+              ? allScreens.find((s) => s.screenKey === parentLocalCard.screen_key) ??
+                null
+              : null)
           : null;
 
         const revChanged = existing.azure_rev !== wi.rev;
@@ -1388,10 +1720,16 @@ export async function syncAzureDevOpsBoard(options?: {
           existing.column_id !== targetCol.id && Boolean(wi.boardColumn);
         const descMissingMedia =
           !existing.description?.includes(QA_AUTO_BLOCK_START) &&
-          wi.description.includes("![") &&
+          (wi.description.includes("<img") || wi.description.includes("![")) &&
           existing.description !== wi.description;
+        const qaMissing =
+          Boolean(wi.qaResponsibleName || wi.qaResponsibleEmail) &&
+          !existing.qa_responsible_name &&
+          !existing.qa_responsible_email;
+        const parentMissing =
+          parentLocalCard != null && existing.parent_card_id !== parentLocalCard.id;
 
-        if (revChanged || colChanged || descMissingMedia) {
+        if (revChanged || colChanged || descMissingMedia || qaMissing || parentMissing) {
           if (detectedScreen) screensLinked++;
           const { error: updCardErr } = await supabase
             .from("qa_board_cards")
@@ -1403,6 +1741,7 @@ export async function syncAzureDevOpsBoard(options?: {
                 : wi.description,
               work_item_type: mapAzureTypeToLocal(wi.workItemType),
               priority: wi.priority,
+              severity: wi.severity || existing.severity || "3 - Medium",
               screen_key: detectedScreen
                 ? detectedScreen.screenKey
                 : existing.screen_key,
@@ -1413,6 +1752,13 @@ export async function syncAzureDevOpsBoard(options?: {
                 ? detectedScreen.moduleName
                 : existing.module_name,
               developer_id: devId ?? existing.developer_id,
+              qa_responsible_name:
+                wi.qaResponsibleName || existing.qa_responsible_name || "",
+              qa_responsible_email:
+                wi.qaResponsibleEmail || existing.qa_responsible_email || "",
+              parent_card_id: parentLocalCard?.id ?? existing.parent_card_id ?? null,
+              azure_parent_work_item_id:
+                wi.parentWorkItemId ?? existing.azure_parent_work_item_id ?? null,
               tags: Array.from(new Set([...wi.tags, "Azure DevOps"])),
               azure_work_item_url: wi.url,
               azure_work_item_type: wi.workItemType,
@@ -1446,7 +1792,7 @@ export async function syncAzureDevOpsBoard(options?: {
           ? detectScreenForCard(
               {
                 title: existing.title,
-                description: existing.description,
+                description: richTextToPlainText(existing.description),
                 tags: existing.tags,
               },
               allScreens

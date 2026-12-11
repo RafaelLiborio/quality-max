@@ -13,6 +13,8 @@ import {
   MessageCircle,
   Monitor,
   Paperclip,
+  Plus,
+  ShieldCheck,
   Sparkles,
   Wrench,
 } from "lucide-react";
@@ -39,10 +41,13 @@ interface BoardCardItemProps {
   card: QaBoardCard;
   developer?: QaDeveloper | null;
   progressionStatus?: QaProgressionStatus | null;
+  childBugs?: QaBoardCard[];
+  parentCard?: QaBoardCard | null;
   isDragging?: boolean;
   onDragStart: (e: React.DragEvent<HTMLDivElement>, cardId: string) => void;
   onDragEnd: () => void;
   onSelectCard: (card: QaBoardCard) => void;
+  onLaunchBug?: (card: QaBoardCard) => void;
 }
 
 function extractMediaDedupeKey(raw: string): string {
@@ -80,13 +85,17 @@ export const BoardCardItem = React.memo(function BoardCardItem({
   card,
   developer,
   progressionStatus,
+  childBugs = [],
+  parentCard = null,
   isDragging,
   onDragStart,
   onDragEnd,
   onSelectCard,
+  onLaunchBug,
 }: BoardCardItemProps) {
   const typeMeta = BOARD_TYPE_META[card.work_item_type];
   const attachments = card.attachments ?? [];
+  const qaFirstName = card.qa_responsible_name?.trim().split(/\s+/)[0] ?? "";
 
   const inlineImages = useMemo(
     () => extractDescriptionImages(card.description),
@@ -222,8 +231,37 @@ export const BoardCardItem = React.memo(function BoardCardItem({
                   </span>
                 ))}
             </div>
-            <GripVertical className="h-4 w-4 shrink-0 text-[var(--gmax-text-muted)]/60 transition-colors group-hover:text-[var(--gmax-text-muted)]" />
+            <div className="flex shrink-0 items-center gap-1">
+              {onLaunchBug && !card.parent_card_id && !card.azure_parent_work_item_id && (
+                <button
+                  type="button"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    onLaunchBug(card);
+                  }}
+                  title="Lançar Bug vinculado a este card (igual ao Add Bug no DevOps)"
+                  className="inline-flex items-center gap-0.5 rounded-md border border-rose-200/80 bg-rose-50/90 px-1.5 py-0.5 text-[10px] font-bold text-rose-700 transition-colors hover:bg-rose-600 hover:text-white dark:border-rose-800/80 dark:bg-rose-950/60 dark:text-rose-300"
+                >
+                  <Plus className="h-2.5 w-2.5" />
+                  <span>Bug</span>
+                </button>
+              )}
+              <GripVertical className="h-4 w-4 shrink-0 text-[var(--gmax-text-muted)]/60 transition-colors group-hover:text-[var(--gmax-text-muted)]" />
+            </div>
           </div>
+
+          {/* Badge de Card Pai quando um Child Bug é exibido avulso */}
+          {(parentCard || card.azure_parent_work_item_id != null) && (
+            <div className="flex items-center gap-1.5 rounded-lg border border-rose-200/70 bg-rose-50/50 px-2 py-1 text-[10.5px] font-semibold text-rose-700 dark:border-rose-800/60 dark:bg-rose-950/30 dark:text-rose-300">
+              <Bug className="h-3 w-3 shrink-0" />
+              <span className="truncate">
+                Bug do card{" "}
+                {parentCard
+                  ? `#${parentCard.code} — ${parentCard.title}`
+                  : `DevOps #${card.azure_parent_work_item_id}`}
+              </span>
+            </div>
+          )}
 
           {/* Title & concise description */}
           <div className="space-y-1.5">
@@ -281,8 +319,9 @@ export const BoardCardItem = React.memo(function BoardCardItem({
             </div>
           )}
 
-          {/* Linked screen pill, Progression Status badge & tags */}
+          {/* Linked screen pill, QA Responsável, Progression Status badge & tags */}
           {(card.screen_name ||
+            qaFirstName ||
             progressionStatus ||
             (card.tags && card.tags.length > 0)) && (
             <div className="flex flex-wrap items-center gap-1.5">
@@ -290,6 +329,16 @@ export const BoardCardItem = React.memo(function BoardCardItem({
                 <span className="inline-flex max-w-full items-center gap-1 rounded-full border border-[var(--gmax-border)] bg-[var(--gmax-bg)] px-2.5 py-0.5 text-[11px] font-medium text-[var(--gmax-text)]">
                   <Layers className="h-3 w-3 shrink-0 text-[var(--gmax-blue)]" />
                   <span className="truncate">{card.screen_name}</span>
+                </span>
+              )}
+
+              {qaFirstName && (
+                <span
+                  title={`QA Responsável: ${card.qa_responsible_name}`}
+                  className="inline-flex items-center gap-1 rounded-full border border-emerald-200/80 bg-emerald-50/80 px-2 py-0.5 text-[10.5px] font-semibold text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/50 dark:text-emerald-300"
+                >
+                  <ShieldCheck className="h-3 w-3 shrink-0" />
+                  <span>QA: {qaFirstName}</span>
                 </span>
               )}
 
@@ -320,6 +369,46 @@ export const BoardCardItem = React.memo(function BoardCardItem({
                   {tag}
                 </Badge>
               ))}
+            </div>
+          )}
+
+          {/* Lista aninhada de Child Bugs vinculados ao card (padrão Azure DevOps) */}
+          {childBugs.length > 0 && (
+            <div className="space-y-1 rounded-xl border border-rose-200/70 bg-rose-50/45 p-2 dark:border-rose-900/60 dark:bg-rose-950/25">
+              <div className="flex items-center justify-between px-1 text-[10px] font-extrabold tracking-wide text-rose-700 uppercase dark:text-rose-300">
+                <span className="inline-flex items-center gap-1">
+                  <Bug className="h-3 w-3" />
+                  <span>Bugs ({childBugs.length})</span>
+                </span>
+              </div>
+              <div className="space-y-1">
+                {childBugs.map((bug) => (
+                  <button
+                    key={bug.id}
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      onSelectCard(bug);
+                    }}
+                    className="flex w-full items-center justify-between gap-2 rounded-lg border border-rose-200/60 bg-[var(--gmax-surface)] px-2 py-1 text-left text-[11px] transition-colors hover:border-rose-400 hover:bg-rose-50/40 dark:border-rose-800/50"
+                  >
+                    <div className="flex min-w-0 items-center gap-1.5">
+                      <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-rose-500" />
+                      <span className="font-mono text-[10px] font-bold text-rose-600 dark:text-rose-400">
+                        {bug.azure_work_item_id != null
+                          ? `#${bug.azure_work_item_id}`
+                          : `#${bug.code}`}
+                      </span>
+                      <span className="truncate font-medium text-[var(--gmax-text)]">
+                        {bug.title}
+                      </span>
+                    </div>
+                    <span className="shrink-0 rounded bg-[var(--gmax-surface-muted)] px-1.5 py-0.5 text-[9.5px] font-semibold text-[var(--gmax-text-muted)]">
+                      {bug.azure_state || "New"}
+                    </span>
+                  </button>
+                ))}
+              </div>
             </div>
           )}
 
