@@ -1,3 +1,4 @@
+import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
 import { supabase } from "./supabase";
 import type {
@@ -5,7 +6,24 @@ import type {
   QaTeamsDeliveryMode,
   QaTeamsPayloadMode,
   QaTeamsSettingsPublic,
+  QaTeamsSettingsSummary,
 } from "./types";
+
+const teamsSupabaseUrl =
+  process.env.NEXT_PUBLIC_SUPABASE_URL ||
+  "https://eifwvrmoyotgtmvxzzfb.supabase.co";
+const teamsSupabaseKey =
+  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
+  "sb_publishable_tGVgG52xtPePsVf9xlwLAw_nFpF0n2M";
+
+export const teamsDb = createClient(teamsSupabaseUrl, teamsSupabaseKey, {
+  auth: { persistSession: false },
+  global: {
+    headers: {
+      "x-qmax-server-key": (process.env.QMAX_INTERNAL_DB_KEY || "").trim(),
+    },
+  },
+});
 
 export interface QaTeamsSettingsRow {
   id: string;
@@ -134,7 +152,7 @@ export function validateTeamsChannelEmail(raw: string): {
     };
   }
 
-  // Aceita se o usuário colar "Cards - GerenteMax Geral <90d10cbc...@br.teams.ms>"
+  // Aceita se o usuário colar "Canal <id-do-canal@br.teams.ms>"
   const angleMatch = trimmed.match(/<([^<>]+)>/);
   if (angleMatch?.[1]) {
     trimmed = angleMatch[1].trim();
@@ -242,6 +260,7 @@ export function toPublicTeamsSettings(
     smtp.channelEmail && smtp.smtpHost && smtp.smtpUser && smtp.smtpPass
   );
   return {
+    locked: false,
     id: row.id,
     enabled: Boolean(row.enabled),
     delivery_mode: normalizeDeliveryMode(row.delivery_mode),
@@ -274,8 +293,41 @@ export function toPublicTeamsSettings(
   };
 }
 
+export function toLockedTeamsSettingsSummary(
+  row: QaTeamsSettingsRow
+): QaTeamsSettingsSummary {
+  const mode = normalizeDeliveryMode(row.delivery_mode);
+  const { webhookUrl } = resolveEffectiveTeamsWebhook(row);
+  const smtp = resolveEffectiveSmtpConfig(row);
+  const hasEmailConfig = Boolean(
+    smtp.channelEmail && smtp.smtpHost && smtp.smtpUser && smtp.smtpPass
+  );
+  const desktopLink = (row.channel_link || "").trim();
+  const isConfigured =
+    mode === "email"
+      ? hasEmailConfig
+      : mode === "desktop"
+      ? Boolean(desktopLink)
+      : webhookUrl.length > 0;
+
+  return {
+    locked: true,
+    enabled: Boolean(row.enabled),
+    delivery_mode: mode,
+    channel_name: row.channel_name || "Cards",
+    notify_on_card_create: row.notify_on_card_create ?? true,
+    notify_on_bug_create: row.notify_on_bug_create ?? true,
+    is_configured: isConfigured,
+    channel_link: mode === "desktop" ? desktopLink : "",
+    app_base_url:
+      mode === "desktop"
+        ? (row.app_base_url || DEFAULT_APP_BASE_URL).trim().replace(/\/+$/, "")
+        : "",
+  };
+}
+
 export async function loadTeamsSettingsRow(): Promise<QaTeamsSettingsRow> {
-  const { data, error } = await supabase
+  const { data, error } = await teamsDb
     .from("qa_teams_settings")
     .select("*")
     .eq("id", "default")
@@ -284,7 +336,7 @@ export async function loadTeamsSettingsRow(): Promise<QaTeamsSettingsRow> {
 
   if (data) return data as QaTeamsSettingsRow;
 
-  const { data: created, error: insertErr } = await supabase
+  const { data: created, error: insertErr } = await teamsDb
     .from("qa_teams_settings")
     .insert({ id: "default" })
     .select("*")
@@ -664,7 +716,7 @@ export async function notifyTeamsForNewCard(cardId: string): Promise<{
       developer_id: card.developer_id,
     });
 
-    await supabase
+    await teamsDb
       .from("qa_teams_settings")
       .update({
         last_sent_at: now,
@@ -680,7 +732,7 @@ export async function notifyTeamsForNewCard(cardId: string): Promise<{
       err instanceof Error
         ? err.message
         : "Erro desconhecido ao enviar mensagem ao Microsoft Teams.";
-    await supabase
+    await teamsDb
       .from("qa_teams_settings")
       .update({
         last_status: "error",

@@ -1400,13 +1400,43 @@ export async function fetchAzureDevOpsMembers(): Promise<QaAzureMember[]> {
 }
 
 export async function fetchTeamsConfig(): Promise<
-  import("./types").QaTeamsSettingsPublic
+  import("./types").QaTeamsSettingsSummary | import("./types").QaTeamsSettingsPublic
 > {
-  const res = await fetch("/api/teams/config", { cache: "no-store" });
+  const res = await fetch("/api/teams/config", {
+    cache: "no-store",
+    credentials: "same-origin",
+  });
   if (!res.ok) {
     throw new Error("Erro ao carregar configurações do Microsoft Teams.");
   }
   return res.json();
+}
+
+export async function unlockTeamsConfig(
+  password: string
+): Promise<import("./types").QaTeamsSettingsPublic> {
+  const res = await fetch("/api/teams/unlock", {
+    method: "POST",
+    credentials: "same-origin",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ password }),
+  });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok || !data?.ok || !data?.config) {
+    throw new Error(data?.error || "Senha incorreta.");
+  }
+  return data.config as import("./types").QaTeamsSettingsPublic;
+}
+
+export async function lockTeamsConfig(): Promise<void> {
+  try {
+    await fetch("/api/teams/lock", {
+      method: "POST",
+      credentials: "same-origin",
+    });
+  } catch {
+    // ignore network errors during lock cleanup
+  }
 }
 
 export async function saveTeamsConfig(payload: {
@@ -1432,6 +1462,7 @@ export async function saveTeamsConfig(payload: {
 }): Promise<import("./types").QaTeamsSettingsPublic> {
   const res = await fetch("/api/teams/config", {
     method: "POST",
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
@@ -1464,6 +1495,7 @@ export async function testTeamsConnection(payload?: {
 }> {
   const res = await fetch("/api/teams/test", {
     method: "POST",
+    credentials: "same-origin",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload ?? {}),
   });

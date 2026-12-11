@@ -78,6 +78,7 @@ import {
   type QaBoardWorkItemType,
   type QaCardChecklistSnapshot,
   type QaTeamsSettingsPublic,
+  type QaTeamsSettingsSummary,
 } from "@/lib/types";
 import { cn, formatDateTimeBr, formatShortDateBr } from "@/lib/utils";
 
@@ -90,7 +91,7 @@ interface BoardCardDrawerProps {
   parentCardForBug?: QaBoardCard | null;
   allCards?: QaBoardCard[];
   azureConfig?: QaAzureDevOpsSettingsPublic | null;
-  teamsConfig?: QaTeamsSettingsPublic | null;
+  teamsConfig?: QaTeamsSettingsSummary | QaTeamsSettingsPublic | null;
   onClose: () => void;
   onSaved: () => Promise<void>;
   onSwitchToCard?: (target: QaBoardCard) => void;

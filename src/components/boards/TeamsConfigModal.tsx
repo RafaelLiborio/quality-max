@@ -3,6 +3,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  AlertCircle,
   BellRing,
   Check,
   CheckCircle2,
@@ -11,6 +12,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  KeyRound,
   Link2,
   Loader2,
   Lock,
@@ -19,6 +21,7 @@ import {
   Monitor,
   Save,
   Send,
+  ShieldCheck,
   Trash2,
   Webhook,
   X,
@@ -27,22 +30,27 @@ import { useQa } from "@/context/QaContext";
 import { AnimatedCollapse } from "@/components/ui/AnimatedCollapse";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
 import {
+  lockTeamsConfig,
   saveTeamsConfig,
   testTeamsConnection,
+  unlockTeamsConfig,
 } from "@/lib/board-api";
 import { toTeamsDesktopProtocolUrl } from "@/lib/teams-links";
 import type {
   QaTeamsDeliveryMode,
   QaTeamsPayloadMode,
   QaTeamsSettingsPublic,
+  QaTeamsSettingsSummary,
 } from "@/lib/types";
 import { cn, formatDateTimeBr } from "@/lib/utils";
 
 interface TeamsConfigModalProps {
   open: boolean;
-  config: QaTeamsSettingsPublic | null;
+  config?: QaTeamsSettingsSummary | QaTeamsSettingsPublic | null;
   onClose: () => void;
-  onConfigUpdated: (next: QaTeamsSettingsPublic) => void;
+  onConfigUpdated: (
+    next: QaTeamsSettingsSummary | QaTeamsSettingsPublic
+  ) => void;
 }
 
 const POWER_AUTOMATE_SCHEMA = JSON.stringify(
@@ -110,53 +118,297 @@ const SMTP_PRESETS = [
 
 export function TeamsConfigModal({
   open,
-  config,
   onClose,
   onConfigUpdated,
 }: TeamsConfigModalProps) {
   const { notify } = useQa();
   const backdropMouseDownRef = useRef(false);
 
-  const [enabled, setEnabled] = useState(config?.enabled ?? false);
+  const [unlockedConfig, setUnlockedConfig] =
+    useState<QaTeamsSettingsPublic | null>(null);
+  const [adminPassword, setAdminPassword] = useState("");
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
+  const [unlocking, setUnlocking] = useState(false);
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) {
+      setUnlockedConfig(null);
+      setAdminPassword("");
+      setShowAdminPassword(false);
+      setUnlockError(null);
+      setUnlocking(false);
+    }
+  }, [open]);
+
+  const handleLockAndClose = () => {
+    setUnlockedConfig(null);
+    setAdminPassword("");
+    setShowAdminPassword(false);
+    setUnlockError(null);
+    void lockTeamsConfig();
+    onClose();
+  };
+
+  const handleLockOnly = () => {
+    setUnlockedConfig(null);
+    setAdminPassword("");
+    setShowAdminPassword(false);
+    setUnlockError(null);
+    void lockTeamsConfig();
+    notify("Integração Microsoft Teams bloqueada novamente.");
+  };
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        setUnlockedConfig(null);
+        setAdminPassword("");
+        setShowAdminPassword(false);
+        setUnlockError(null);
+        void lockTeamsConfig();
+        onClose();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
+
+  const handleUnlockSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!adminPassword || unlocking) return;
+    setUnlocking(true);
+    setUnlockError(null);
+    try {
+      const fullConfig = await unlockTeamsConfig(adminPassword);
+      setAdminPassword("");
+      setShowAdminPassword(false);
+      setUnlockedConfig(fullConfig);
+      onConfigUpdated(fullConfig);
+    } catch (err) {
+      setUnlockError(
+        err instanceof Error
+          ? err.message
+          : "Senha incorreta ou acesso bloqueado."
+      );
+    } finally {
+      setUnlocking(false);
+    }
+  };
+
+  return (
+    <AnimatePresence>
+      {open && (
+        <motion.div
+          initial={{ opacity: 0 }}
+          animate={{ opacity: 1 }}
+          exit={{ opacity: 0 }}
+          onMouseDown={(e) => {
+            backdropMouseDownRef.current =
+              e.target === e.currentTarget &&
+              e.button === 0 &&
+              !e.ctrlKey &&
+              !e.metaKey;
+          }}
+          onClick={(e) => {
+            if (
+              backdropMouseDownRef.current &&
+              e.target === e.currentTarget &&
+              !e.ctrlKey &&
+              !e.metaKey
+            ) {
+              handleLockAndClose();
+            }
+            backdropMouseDownRef.current = false;
+          }}
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+        >
+          <motion.div
+            initial={{ opacity: 0, scale: 0.97, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            exit={{ opacity: 0, scale: 0.97, y: 10 }}
+            transition={{ duration: 0.14 }}
+            onClick={(e) => e.stopPropagation()}
+            className={cn(
+              "flex max-h-[92vh] w-full flex-col overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-2xl",
+              unlockedConfig ? "max-w-3xl" : "max-w-md"
+            )}
+          >
+            {!unlockedConfig ? (
+              <form onSubmit={(e) => void handleUnlockSubmit(e)} className="flex flex-col">
+                <div className="flex items-start justify-between gap-4 border-b px-6 py-4">
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-300">
+                      <Lock className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <h2 className="text-base font-extrabold text-[var(--gmax-text)]">
+                        Integração Microsoft Teams
+                      </h2>
+                      <p className="text-xs text-[var(--gmax-text-muted)]">
+                        Área protegida por senha de acesso
+                      </p>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={handleLockAndClose}
+                    className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
+                  >
+                    <X className="h-5 w-5" />
+                  </button>
+                </div>
+
+                <div className="space-y-4 p-6">
+                  <div className="rounded-2xl border border-indigo-200/70 bg-indigo-50/70 p-3.5 text-xs leading-relaxed text-indigo-950 dark:border-indigo-800/60 dark:bg-indigo-950/35 dark:text-indigo-100">
+                    <div className="mb-1 flex items-center gap-1.5 font-bold">
+                      <ShieldCheck className="h-4 w-4 text-indigo-600 dark:text-indigo-300" />
+                      <span>Configurações protegidas no servidor</span>
+                    </div>
+                    <p className="text-[11.5px] opacity-90">
+                      Para visualizar ou alterar e-mails, credenciais SMTP, webhooks ou links do Teams, informe a senha de acesso.
+                    </p>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="teams-admin-password"
+                      className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-[var(--gmax-text)]"
+                    >
+                      <KeyRound className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                      <span>Senha de acesso</span>
+                    </label>
+                    <div className="relative">
+                      <input
+                        id="teams-admin-password"
+                        type={showAdminPassword ? "text" : "password"}
+                        autoFocus
+                        autoComplete="off"
+                        value={adminPassword}
+                        onChange={(e) => {
+                          setAdminPassword(e.target.value);
+                          if (unlockError) setUnlockError(null);
+                        }}
+                        placeholder="Digite a senha para desbloquear..."
+                        className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-bg)] py-2 pr-10 pl-3.5 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowAdminPassword((v) => !v)}
+                        title={showAdminPassword ? "Ocultar senha" : "Mostrar senha"}
+                        className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-lg p-1 text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+                      >
+                        {showAdminPassword ? (
+                          <EyeOff className="h-4 w-4" />
+                        ) : (
+                          <Eye className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  {unlockError && (
+                    <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200">
+                      <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
+                      <span>{unlockError}</span>
+                    </div>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end gap-2 border-t bg-[var(--gmax-bg)]/60 px-6 py-4">
+                  <button
+                    type="button"
+                    onClick={handleLockAndClose}
+                    className="rounded-xl border bg-[var(--gmax-surface)] px-4 py-2 text-xs font-semibold text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={unlocking || !adminPassword}
+                    className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--gmax-blue)] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[var(--gmax-blue-hover)] disabled:opacity-60"
+                  >
+                    {unlocking ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <Lock className="h-3.5 w-3.5" />
+                    )}
+                    <span>{unlocking ? "Validando..." : "Desbloquear"}</span>
+                  </button>
+                </div>
+              </form>
+            ) : (
+              <TeamsConfigUnlockedPanel
+                config={unlockedConfig}
+                onConfigUpdated={(next) => {
+                  setUnlockedConfig(next);
+                  onConfigUpdated(next);
+                }}
+                onLock={handleLockOnly}
+                onClose={handleLockAndClose}
+              />
+            )}
+          </motion.div>
+        </motion.div>
+      )}
+    </AnimatePresence>
+  );
+}
+
+interface TeamsConfigUnlockedPanelProps {
+  config: QaTeamsSettingsPublic;
+  onConfigUpdated: (next: QaTeamsSettingsPublic) => void;
+  onLock: () => void;
+  onClose: () => void;
+}
+
+function TeamsConfigUnlockedPanel({
+  config,
+  onConfigUpdated,
+  onLock,
+  onClose,
+}: TeamsConfigUnlockedPanelProps) {
+  const { notify } = useQa();
+
+  const [enabled, setEnabled] = useState(config.enabled ?? false);
   const [deliveryMode, setDeliveryMode] = useState<QaTeamsDeliveryMode>(
-    config?.delivery_mode ?? "desktop"
+    config.delivery_mode ?? "desktop"
   );
   const [teamName, setTeamName] = useState(
-    config?.team_name || "GerenteMax Geral"
+    config.team_name || "GerenteMax Geral"
   );
   const [channelName, setChannelName] = useState(
-    config?.channel_name || "Cards"
+    config.channel_name || "Cards"
   );
-  const [channelLink, setChannelLink] = useState(config?.channel_link || "");
+  const [channelLink, setChannelLink] = useState(config.channel_link || "");
 
   // Campos de E-mail do Canal (SMTP 100% automático)
-  const [channelEmail, setChannelEmail] = useState(
-    config?.channel_email ||
-      "90d10cbc.gerentemax01.onmicrosoft.com@br.teams.ms"
-  );
-  const [smtpHost, setSmtpHost] = useState(config?.smtp_host || "");
-  const [smtpPort, setSmtpPort] = useState<number>(config?.smtp_port || 587);
-  const [smtpSecure, setSmtpSecure] = useState(config?.smtp_secure ?? false);
-  const [smtpUser, setSmtpUser] = useState(config?.smtp_user || "");
+  const [channelEmail, setChannelEmail] = useState(config.channel_email || "");
+  const [smtpHost, setSmtpHost] = useState(config.smtp_host || "");
+  const [smtpPort, setSmtpPort] = useState<number>(config.smtp_port || 587);
+  const [smtpSecure, setSmtpSecure] = useState(config.smtp_secure ?? false);
+  const [smtpUser, setSmtpUser] = useState(config.smtp_user || "");
   const [smtpPass, setSmtpPass] = useState("");
   const [showSmtpPass, setShowSmtpPass] = useState(false);
-  const [smtpFrom, setSmtpFrom] = useState(config?.smtp_from || "");
+  const [smtpFrom, setSmtpFrom] = useState(config.smtp_from || "");
 
   // Campos de Webhook
   const [webhookUrl, setWebhookUrl] = useState("");
   const [showWebhook, setShowWebhook] = useState(false);
   const [payloadMode, setPayloadMode] = useState<QaTeamsPayloadMode>(
-    config?.payload_mode ?? "unified"
+    config.payload_mode ?? "unified"
   );
 
   const [appBaseUrl, setAppBaseUrl] = useState(
-    config?.app_base_url || "https://quality-max.vercel.app"
+    config.app_base_url || "https://quality-max.vercel.app"
   );
   const [notifyOnCardCreate, setNotifyOnCardCreate] = useState(
-    config?.notify_on_card_create ?? true
+    config.notify_on_card_create ?? true
   );
   const [notifyOnBugCreate, setNotifyOnBugCreate] = useState(
-    config?.notify_on_bug_create ?? true
+    config.notify_on_bug_create ?? true
   );
 
   const [guideOpen, setGuideOpen] = useState(false);
@@ -172,16 +424,12 @@ export function TeamsConfigModal({
   } | null>(null);
 
   useEffect(() => {
-    if (!open || !config) return;
     setEnabled(config.enabled);
     setDeliveryMode(config.delivery_mode || "desktop");
     setTeamName(config.team_name || "GerenteMax Geral");
     setChannelName(config.channel_name || "Cards");
     setChannelLink(config.channel_link || "");
-    setChannelEmail(
-      config.channel_email ||
-        "90d10cbc.gerentemax01.onmicrosoft.com@br.teams.ms"
-    );
+    setChannelEmail(config.channel_email || "");
     setSmtpHost(config.smtp_host || "");
     setSmtpPort(config.smtp_port || 587);
     setSmtpSecure(config.smtp_secure ?? false);
@@ -194,16 +442,7 @@ export function TeamsConfigModal({
     setNotifyOnCardCreate(config.notify_on_card_create ?? true);
     setNotifyOnBugCreate(config.notify_on_bug_create ?? true);
     setTestResult(null);
-  }, [open, config]);
-
-  useEffect(() => {
-    if (!open) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
-    };
-    window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open, onClose]);
+  }, [config]);
 
   const handleSave = async (opts?: {
     clearWebhook?: boolean;
@@ -345,40 +584,7 @@ export function TeamsConfigModal({
     : "Nenhuma senha salva";
 
   return (
-    <AnimatePresence>
-      {open && (
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
-          onMouseDown={(e) => {
-            backdropMouseDownRef.current =
-              e.target === e.currentTarget &&
-              e.button === 0 &&
-              !e.ctrlKey &&
-              !e.metaKey;
-          }}
-          onClick={(e) => {
-            if (
-              backdropMouseDownRef.current &&
-              e.target === e.currentTarget &&
-              !e.ctrlKey &&
-              !e.metaKey
-            ) {
-              onClose();
-            }
-            backdropMouseDownRef.current = false;
-          }}
-          className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
-        >
-          <motion.div
-            initial={{ opacity: 0, scale: 0.97, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.97, y: 10 }}
-            transition={{ duration: 0.14 }}
-            onClick={(e) => e.stopPropagation()}
-            className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-2xl"
-          >
+    <>
             {/* Header */}
             <div className="flex items-start justify-between gap-4 border-b px-6 py-4">
               <div className="flex items-center gap-3">
@@ -397,13 +603,24 @@ export function TeamsConfigModal({
                 </div>
               </div>
 
-              <button
-                type="button"
-                onClick={onClose}
-                className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
-              >
-                <X className="h-5 w-5" />
-              </button>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={onLock}
+                  title="Bloquear tela novamente"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-amber-300/80 bg-amber-50 px-3 py-1.5 text-xs font-bold text-amber-800 hover:bg-amber-100 dark:border-amber-700/70 dark:bg-amber-950/50 dark:text-amber-200 dark:hover:bg-amber-900/50"
+                >
+                  <Lock className="h-3.5 w-3.5" />
+                  <span>Bloquear</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
+                >
+                  <X className="h-5 w-5" />
+                </button>
+              </div>
             </div>
 
             {/* Body */}
@@ -647,7 +864,7 @@ export function TeamsConfigModal({
                       type="text"
                       value={channelEmail}
                       onChange={(e) => setChannelEmail(e.target.value)}
-                      placeholder="90d10cbc.gerentemax01.onmicrosoft.com@br.teams.ms"
+                      placeholder="canal.empresa@br.teams.ms"
                       className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-xs text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
                     />
                   </div>
@@ -1108,9 +1325,6 @@ export function TeamsConfigModal({
                 </button>
               </div>
             </div>
-          </motion.div>
-        </motion.div>
-      )}
-    </AnimatePresence>
+    </>
   );
 }

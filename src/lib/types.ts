@@ -220,6 +220,7 @@ export type QaTeamsPayloadMode =
   | "power_automate";
 
 export interface QaTeamsSettingsPublic {
+  locked?: false;
   id: string;
   enabled: boolean;
   delivery_mode: QaTeamsDeliveryMode;
@@ -247,6 +248,18 @@ export interface QaTeamsSettingsPublic {
   last_status: string | null;
   last_error: string | null;
   updated_at: string;
+}
+
+export interface QaTeamsSettingsSummary {
+  locked: true;
+  enabled: boolean;
+  delivery_mode: QaTeamsDeliveryMode;
+  channel_name: string;
+  notify_on_card_create: boolean;
+  notify_on_bug_create: boolean;
+  is_configured: boolean;
+  channel_link: string;
+  app_base_url: string;
 }
 
 export interface QaBoardColumn {

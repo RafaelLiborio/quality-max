@@ -101,6 +101,7 @@ import {
   type QaScreenReviewHistory,
   type QaScreenStatus,
   type QaTeamsSettingsPublic,
+  type QaTeamsSettingsSummary,
 } from "@/lib/types";
 import { cn, formatDateTimeBr, formatShortDateBr } from "@/lib/utils";
 
@@ -209,7 +210,7 @@ function ScreenWorkspaceInner() {
   const [azureConfig, setAzureConfig] =
     useState<QaAzureDevOpsSettingsPublic | null>(null);
   const [teamsConfig, setTeamsConfig] =
-    useState<QaTeamsSettingsPublic | null>(null);
+    useState<QaTeamsSettingsSummary | QaTeamsSettingsPublic | null>(null);
   const [teamsPostDraft, setTeamsPostDraft] = useState<TeamsPostDraft | null>(
     null
   );

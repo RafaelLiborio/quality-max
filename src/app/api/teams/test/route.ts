@@ -10,15 +10,28 @@ import {
   resolveEffectiveTeamsWebhook,
   sendTeamsChannelEmail,
   sendTeamsWebhook,
+  teamsDb,
   validateTeamsChannelEmail,
   validateTeamsWebhookUrl,
 } from "@/lib/teams";
+import { isTeamsAdminRequest } from "@/lib/teams-auth";
 import type { QaTeamsDeliveryMode, QaTeamsPayloadMode } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
+  if (!isTeamsAdminRequest(req)) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          "Acesso bloqueado. Informe a senha de administrador para testar a integração do Teams.",
+      },
+      { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   try {
     const body = (await req.json().catch(() => ({}))) as {
       delivery_mode?: QaTeamsDeliveryMode;
@@ -105,7 +118,7 @@ export async function POST(req: Request) {
           qualityMaxUrl: links.qualityMaxUrl,
         });
 
-        await supabase
+        await teamsDb
           .from("qa_teams_settings")
           .update({
             last_sent_at: now,
@@ -126,7 +139,7 @@ export async function POST(req: Request) {
           emailErr instanceof Error
             ? emailErr.message
             : "Erro ao enviar e-mail de teste ao Microsoft Teams.";
-        await supabase
+        await teamsDb
           .from("qa_teams_settings")
           .update({
             last_status: "error",
@@ -170,7 +183,7 @@ export async function POST(req: Request) {
     try {
       await sendTeamsWebhook(urlCheck.normalized, payload);
 
-      await supabase
+      await teamsDb
         .from("qa_teams_settings")
         .update({
           last_sent_at: now,
@@ -190,7 +203,7 @@ export async function POST(req: Request) {
         sendErr instanceof Error
           ? sendErr.message
           : "Erro ao enviar mensagem de teste ao Microsoft Teams.";
-      await supabase
+      await teamsDb
         .from("qa_teams_settings")
         .update({
           last_status: "error",

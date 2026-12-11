@@ -1,22 +1,30 @@
 import { NextResponse } from "next/server";
-import { supabase } from "@/lib/supabase";
 import {
   loadTeamsSettingsRow,
   normalizeDeliveryMode,
   normalizePayloadMode,
+  teamsDb,
+  toLockedTeamsSettingsSummary,
   toPublicTeamsSettings,
   validateTeamsChannelEmail,
   validateTeamsWebhookUrl,
 } from "@/lib/teams";
+import { isTeamsAdminRequest } from "@/lib/teams-auth";
 import { validateTeamsChannelLink } from "@/lib/teams-links";
 import type { QaTeamsDeliveryMode, QaTeamsPayloadMode } from "@/lib/types";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
-export async function GET() {
+export async function GET(req: Request) {
   try {
     const row = await loadTeamsSettingsRow();
-    return NextResponse.json(toPublicTeamsSettings(row));
+    const payload = isTeamsAdminRequest(req)
+      ? toPublicTeamsSettings(row)
+      : toLockedTeamsSettingsSummary(row);
+    return NextResponse.json(payload, {
+      headers: { "Cache-Control": "no-store" },
+    });
   } catch (err) {
     return NextResponse.json(
       {
@@ -25,12 +33,22 @@ export async function GET() {
             ? err.message
             : "Erro ao carregar configurações do Microsoft Teams.",
       },
-      { status: 500 }
+      { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
 }
 
 export async function POST(req: Request) {
+  if (!isTeamsAdminRequest(req)) {
+    return NextResponse.json(
+      {
+        error:
+          "Acesso bloqueado. Informe a senha de administrador para alterar a integração do Teams.",
+      },
+      { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
   try {
     const body = (await req.json()) as {
       enabled?: boolean;
@@ -114,7 +132,7 @@ export async function POST(req: Request) {
       .trim()
       .replace(/\/+$/, "");
 
-    const { data, error } = await supabase
+    const { data, error } = await teamsDb
       .from("qa_teams_settings")
       .update({
         enabled: body.enabled ?? existing.enabled,
@@ -149,7 +167,8 @@ export async function POST(req: Request) {
     if (error) throw error;
 
     return NextResponse.json(
-      toPublicTeamsSettings(data as typeof existing)
+      toPublicTeamsSettings(data as typeof existing),
+      { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {
     return NextResponse.json(

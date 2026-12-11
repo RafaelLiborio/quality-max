@@ -51,6 +51,7 @@ import {
   type QaBoardColumn,
   type QaBoardWorkItemType,
   type QaTeamsSettingsPublic,
+  type QaTeamsSettingsSummary,
 } from "@/lib/types";
 import { cn, matchesSearchQuery } from "@/lib/utils";
 
@@ -82,7 +83,7 @@ function BoardsWorkspaceInner() {
   const [azureModalOpen, setAzureModalOpen] = useState(false);
   const [azureSyncing, setAzureSyncing] = useState(false);
   const [teamsConfig, setTeamsConfig] =
-    useState<QaTeamsSettingsPublic | null>(null);
+    useState<QaTeamsSettingsSummary | QaTeamsSettingsPublic | null>(null);
   const [teamsModalOpen, setTeamsModalOpen] = useState(false);
   const [teamsPostDraft, setTeamsPostDraft] = useState<TeamsPostDraft | null>(
     null
@@ -91,7 +92,9 @@ function BoardsWorkspaceInner() {
 
   const teamsActive = Boolean(
     teamsConfig?.enabled &&
-      (teamsConfig.delivery_mode === "email"
+      ("is_configured" in teamsConfig
+        ? teamsConfig.is_configured
+        : teamsConfig.delivery_mode === "email"
         ? teamsConfig.has_email_config
         : teamsConfig.delivery_mode === "desktop"
         ? Boolean(teamsConfig.channel_link)
