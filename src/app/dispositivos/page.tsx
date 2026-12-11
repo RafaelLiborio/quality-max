@@ -446,7 +446,7 @@ export default function DispositivosPage() {
                   </button>
                 </div>
                 {item.description && (
-                  <p className="mt-0.5 truncate text-xs text-[var(--gmax-text-muted)]">
+                  <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-[var(--gmax-text-muted)]">
                     {item.description}
                   </p>
                 )}

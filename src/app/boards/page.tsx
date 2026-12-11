@@ -225,11 +225,60 @@ function BoardsWorkspaceInner() {
     };
   }, [cards, retentionSettings, doneColumnIds]);
 
+  const cardById = useMemo(() => {
+    const map = new Map<string, QaBoardCard>();
+    for (const c of cards) map.set(c.id, c);
+    return map;
+  }, [cards]);
+
+  const cardByAzureId = useMemo(() => {
+    const map = new Map<number, QaBoardCard>();
+    for (const c of cards) {
+      if (c.azure_work_item_id != null) {
+        map.set(c.azure_work_item_id, c);
+      }
+    }
+    return map;
+  }, [cards]);
+
+  const resolveParentCard = useCallback(
+    (card: QaBoardCard): QaBoardCard | null => {
+      if (card.work_item_type !== "bug") return null;
+      if (card.parent_card_id) {
+        return cardById.get(card.parent_card_id) ?? null;
+      }
+      if (card.azure_parent_work_item_id != null) {
+        return cardByAzureId.get(card.azure_parent_work_item_id) ?? null;
+      }
+      return null;
+    },
+    [cardById, cardByAzureId]
+  );
+
+  const isNestedChildBug = useCallback(
+    (card: QaBoardCard) => Boolean(resolveParentCard(card)),
+    [resolveParentCard]
+  );
+
+  const childBugsByParentId = useMemo(() => {
+    const map = new Map<string, QaBoardCard[]>();
+    for (const c of activeBoardCards) {
+      const parent = resolveParentCard(c);
+      if (!parent) continue;
+      const arr = map.get(parent.id) ?? [];
+      arr.push(c);
+      map.set(parent.id, arr);
+    }
+    return map;
+  }, [activeBoardCards, resolveParentCard]);
+
   const matchesFilters = useCallback(
     (
       c: QaBoardCard,
       ignoreKey?: "module" | "screen" | "progression" | "dev" | "type"
     ) => {
+      const children = childBugsByParentId.get(c.id) ?? [];
+
       if (searchQuery.trim()) {
         const devName = c.developer_id
           ? devMap.get(c.developer_id)?.name ?? ""
@@ -238,6 +287,12 @@ function BoardsWorkspaceInner() {
           c.azure_work_item_id != null
             ? `#${c.azure_work_item_id} ${c.azure_work_item_id}`
             : "";
+        const childSearchBlob = children
+          .map(
+            (b) =>
+              `#${b.code} ${b.azure_work_item_id ? `#${b.azure_work_item_id}` : ""} ${b.title} ${b.qa_responsible_name ?? ""}`
+          )
+          .join(" ");
         const ok = matchesSearchQuery(
           searchQuery,
           c.title,
@@ -249,7 +304,8 @@ function BoardsWorkspaceInner() {
           devName,
           c.qa_responsible_name,
           c.qa_responsible_email,
-          (c.tags ?? []).join(" ")
+          (c.tags ?? []).join(" "),
+          childSearchBlob
         );
         if (!ok) return false;
       }
@@ -290,7 +346,11 @@ function BoardsWorkspaceInner() {
       }
 
       if (ignoreKey !== "type" && typeFilter !== "all") {
-        if (c.work_item_type !== typeFilter) return false;
+        if (typeFilter === "bug") {
+          if (c.work_item_type !== "bug" && children.length === 0) return false;
+        } else if (c.work_item_type !== typeFilter) {
+          return false;
+        }
       }
 
       return true;
@@ -303,6 +363,7 @@ function BoardsWorkspaceInner() {
       devFilter,
       typeFilter,
       devMap,
+      childBugsByParentId,
       getCardModuleName,
       getScreenProgressionStatus,
     ]
@@ -542,54 +603,14 @@ function BoardsWorkspaceInner() {
     [activeBoardCards, matchesFilters]
   );
 
-  const cardById = useMemo(() => {
-    const map = new Map<string, QaBoardCard>();
-    for (const c of cards) map.set(c.id, c);
-    return map;
-  }, [cards]);
-
-  const cardByAzureId = useMemo(() => {
-    const map = new Map<number, QaBoardCard>();
-    for (const c of cards) {
-      if (c.azure_work_item_id != null) {
-        map.set(c.azure_work_item_id, c);
-      }
-    }
-    return map;
-  }, [cards]);
-
-  const resolveParentCard = useCallback(
-    (card: QaBoardCard): QaBoardCard | null => {
-      if (card.parent_card_id) {
-        return cardById.get(card.parent_card_id) ?? null;
-      }
-      if (card.azure_parent_work_item_id != null) {
-        return cardByAzureId.get(card.azure_parent_work_item_id) ?? null;
-      }
-      return null;
-    },
-    [cardById, cardByAzureId]
-  );
-
-  const childBugsByParentId = useMemo(() => {
-    const map = new Map<string, QaBoardCard[]>();
-    for (const c of activeBoardCards) {
-      const parent = resolveParentCard(c);
-      if (!parent) continue;
-      const arr = map.get(parent.id) ?? [];
-      arr.push(c);
-      map.set(parent.id, arr);
-    }
-    return map;
-  }, [activeBoardCards, resolveParentCard]);
-
   const activeColCountMap = useMemo(() => {
     const map = new Map<string, number>();
     for (const c of activeBoardCards) {
+      if (isNestedChildBug(c)) continue;
       map.set(c.column_id, (map.get(c.column_id) ?? 0) + 1);
     }
     return map;
-  }, [activeBoardCards]);
+  }, [activeBoardCards, isNestedChildBug]);
 
   const cardsByColumn = useMemo(() => {
     const map = new Map<string, QaBoardCard[]>();
@@ -597,6 +618,7 @@ function BoardsWorkspaceInner() {
       map.set(col.id, []);
     }
     for (const c of filteredCards) {
+      if (isNestedChildBug(c)) continue;
       const arr = map.get(c.column_id);
       if (arr) {
         arr.push(c);
@@ -611,7 +633,7 @@ function BoardsWorkspaceInner() {
       }
     }
     return map;
-  }, [filteredCards, columns]);
+  }, [filteredCards, columns, isNestedChildBug]);
 
   const hasActiveFilters =
     Boolean(searchQuery) ||
@@ -1120,20 +1142,11 @@ function BoardsWorkspaceInner() {
         <div className="qa-scroll min-h-0 flex-1 overflow-x-auto pb-1">
           <div className="grid min-h-full min-w-full grid-flow-col auto-cols-[minmax(300px,1fr)] items-stretch gap-5">
             {visibleColumns.map((col) => {
-              const allColCards = cardsByColumn.get(col.id) ?? [];
-              const colCardIds = new Set(allColCards.map((x) => x.id));
-              const forceShowChildBugs =
-                typeFilter === "bug" || Boolean(searchQuery.trim());
-              const colCards = forceShowChildBugs
-                ? allColCards
-                : allColCards.filter((c) => {
-                    const p = resolveParentCard(c);
-                    return !p || !colCardIds.has(p.id);
-                  });
+              const colCards = cardsByColumn.get(col.id) ?? [];
               const isDropTarget = dragOverColId === col.id;
               const wipExceeded =
                 Boolean(col.wip_limit) &&
-                allColCards.length > (col.wip_limit ?? 0);
+                colCards.length > (col.wip_limit ?? 0);
 
               return (
                 <div

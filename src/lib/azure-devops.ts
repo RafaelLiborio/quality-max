@@ -749,11 +749,13 @@ export async function fetchAzureBoardWorkItems(
     }
 
     const parentFieldVal = Number(f["System.Parent"]);
-    const parentWorkItemId =
-      parentFromRel ??
-      (Number.isFinite(parentFieldVal) && parentFieldVal > 0
-        ? parentFieldVal
-        : null);
+    const isBugItem = normalizeMatch(wiType).includes("bug");
+    const parentWorkItemId = isBugItem
+      ? parentFromRel ??
+        (Number.isFinite(parentFieldVal) && parentFieldVal > 0
+          ? parentFieldVal
+          : null)
+      : null;
 
     const assigned = f["System.AssignedTo"] as
       | { displayName?: string; uniqueName?: string }
@@ -1436,6 +1438,102 @@ export async function updateAzureWorkItemFromQualityMaxCard(params: {
   };
 }
 
+/**
+ * Envia anexos locais (PDFs, documentos, imagens, vídeos) de um card criado pelo Quality Max
+ * para o Work Item correspondente no Azure DevOps, evitando duplicações pelo nome.
+ */
+export async function syncLocalAttachmentsToAzureWorkItem(params: {
+  config: Pick<QaAzureDevOpsSettingsRow, "organization" | "project">;
+  pat: string;
+  workItemId: number;
+  attachments: {
+    id: string;
+    file_name: string;
+    public_url: string;
+    storage_path: string;
+  }[];
+}): Promise<number> {
+  const { config, pat, workItemId, attachments } = params;
+  const localAtts = attachments.filter(
+    (a) =>
+      a.public_url &&
+      a.storage_path &&
+      !a.storage_path.startsWith("azure:")
+  );
+  if (localAtts.length === 0) return 0;
+
+  const org = encodeURIComponent(config.organization.trim());
+  const project = encodeURIComponent(config.project.trim());
+  const wiUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems/${workItemId}?$expand=relations&api-version=7.1`;
+
+  const wi = await azureFetch<{
+    relations?: { rel?: string; attributes?: { name?: string } }[];
+  }>(wiUrl, pat);
+
+  const existingNames = new Set(
+    (wi.relations ?? [])
+      .filter((r) => r.rel === "AttachedFile")
+      .map((r) => (r.attributes?.name || "").trim().toLowerCase())
+      .filter(Boolean)
+  );
+
+  const relationsOps: { op: "add"; path: string; value: unknown }[] = [];
+
+  for (const att of localAtts) {
+    const cleanName = (att.file_name || "anexo.pdf").trim();
+    if (existingNames.has(cleanName.toLowerCase())) continue;
+
+    try {
+      const fileRes = await fetch(att.public_url, { cache: "no-store" });
+      if (!fileRes.ok) continue;
+      const bytes = await fileRes.arrayBuffer();
+      if (!bytes || bytes.byteLength === 0) continue;
+
+      const uploadUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/attachments?fileName=${encodeURIComponent(
+        cleanName
+      )}&api-version=7.1`;
+      const auth = Buffer.from(`:${pat}`).toString("base64");
+      const upRes = await fetch(uploadUrl, {
+        method: "POST",
+        headers: {
+          Authorization: `Basic ${auth}`,
+          "Content-Type": "application/octet-stream",
+        },
+        body: Buffer.from(bytes),
+        cache: "no-store",
+      });
+      if (!upRes.ok) continue;
+
+      const uploaded = (await upRes.json()) as { id?: string; url?: string };
+      if (!uploaded?.url) continue;
+
+      existingNames.add(cleanName.toLowerCase());
+      relationsOps.push({
+        op: "add",
+        path: "/relations/-",
+        value: {
+          rel: "AttachedFile",
+          url: uploaded.url,
+          attributes: { comment: "Anexo Quality Max QA" },
+        },
+      });
+    } catch {
+      // ignora erro pontual de upload sem travar o salvamento do card
+    }
+  }
+
+  if (relationsOps.length === 0) return 0;
+
+  const patchUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems/${workItemId}?api-version=7.1`;
+  await azureFetch(patchUrl, pat, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json-patch+json" },
+    body: JSON.stringify(relationsOps),
+  });
+
+  return relationsOps.length;
+}
+
 export async function syncAzureDevOpsBoard(options?: {
   pushLocalPending?: boolean;
 }): Promise<{
@@ -1629,11 +1727,14 @@ export async function syncAzureDevOpsBoard(options?: {
       const parentLocalCard = wi.parentWorkItemId
         ? cardByAzureId.get(wi.parentWorkItemId) ?? null
         : null;
-      const targetCol =
-        !wi.boardColumn && parentLocalCard
-          ? colById.get(parentLocalCard.column_id) ??
-            resolveLocalColumnForAzureItem(wi, allCols)
-          : resolveLocalColumnForAzureItem(wi, allCols);
+      const isChildBug = normalizeMatch(wi.workItemType).includes("bug") && parentLocalCard != null;
+      const targetCol = isChildBug
+        ? colById.get(parentLocalCard.column_id) ??
+          resolveLocalColumnForAzureItem(wi, allCols)
+        : !wi.boardColumn && parentLocalCard
+        ? colById.get(parentLocalCard.column_id) ??
+          resolveLocalColumnForAzureItem(wi, allCols)
+        : resolveLocalColumnForAzureItem(wi, allCols);
       const devId = matchDeveloperId(
         wi.assignedName,
         wi.assignedEmail,
@@ -1717,7 +1818,8 @@ export async function syncAzureDevOpsBoard(options?: {
 
         const revChanged = existing.azure_rev !== wi.rev;
         const colChanged =
-          existing.column_id !== targetCol.id && Boolean(wi.boardColumn);
+          existing.column_id !== targetCol.id &&
+          (Boolean(wi.boardColumn) || isChildBug);
         const descMissingMedia =
           !existing.description?.includes(QA_AUTO_BLOCK_START) &&
           (wi.description.includes("<img") || wi.description.includes("![")) &&
@@ -1727,7 +1829,9 @@ export async function syncAzureDevOpsBoard(options?: {
           !existing.qa_responsible_name &&
           !existing.qa_responsible_email;
         const parentMissing =
-          parentLocalCard != null && existing.parent_card_id !== parentLocalCard.id;
+          (isChildBug && existing.parent_card_id !== parentLocalCard.id) ||
+          (!normalizeMatch(wi.workItemType).includes("bug") &&
+            existing.azure_parent_work_item_id != null);
 
         if (revChanged || colChanged || descMissingMedia || qaMissing || parentMissing) {
           if (detectedScreen) screensLinked++;
@@ -1756,9 +1860,16 @@ export async function syncAzureDevOpsBoard(options?: {
                 wi.qaResponsibleName || existing.qa_responsible_name || "",
               qa_responsible_email:
                 wi.qaResponsibleEmail || existing.qa_responsible_email || "",
-              parent_card_id: parentLocalCard?.id ?? existing.parent_card_id ?? null,
-              azure_parent_work_item_id:
-                wi.parentWorkItemId ?? existing.azure_parent_work_item_id ?? null,
+              parent_card_id: isChildBug
+                ? parentLocalCard.id
+                : normalizeMatch(wi.workItemType).includes("bug")
+                ? existing.parent_card_id ?? null
+                : null,
+              azure_parent_work_item_id: isChildBug
+                ? wi.parentWorkItemId
+                : normalizeMatch(wi.workItemType).includes("bug")
+                ? wi.parentWorkItemId ?? existing.azure_parent_work_item_id ?? null
+                : null,
               tags: Array.from(new Set([...wi.tags, "Azure DevOps"])),
               azure_work_item_url: wi.url,
               azure_work_item_type: wi.workItemType,

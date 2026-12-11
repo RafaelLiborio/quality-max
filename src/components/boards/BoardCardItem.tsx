@@ -96,6 +96,9 @@ export const BoardCardItem = React.memo(function BoardCardItem({
   const typeMeta = BOARD_TYPE_META[card.work_item_type];
   const attachments = card.attachments ?? [];
   const qaFirstName = card.qa_responsible_name?.trim().split(/\s+/)[0] ?? "";
+  const isChildBug =
+    card.work_item_type === "bug" &&
+    Boolean(card.parent_card_id || card.azure_parent_work_item_id != null);
 
   const inlineImages = useMemo(
     () => extractDescriptionImages(card.description),
@@ -232,7 +235,7 @@ export const BoardCardItem = React.memo(function BoardCardItem({
                 ))}
             </div>
             <div className="flex shrink-0 items-center gap-1">
-              {onLaunchBug && !card.parent_card_id && !card.azure_parent_work_item_id && (
+              {onLaunchBug && !isChildBug && (
                 <button
                   type="button"
                   onClick={(e) => {
@@ -250,8 +253,8 @@ export const BoardCardItem = React.memo(function BoardCardItem({
             </div>
           </div>
 
-          {/* Badge de Card Pai quando um Child Bug é exibido avulso */}
-          {(parentCard || card.azure_parent_work_item_id != null) && (
+          {/* Badge de Card Pai quando um Child Bug é exibido */}
+          {isChildBug && (parentCard || card.azure_parent_work_item_id != null) && (
             <div className="flex items-center gap-1.5 rounded-lg border border-rose-200/70 bg-rose-50/50 px-2 py-1 text-[10.5px] font-semibold text-rose-700 dark:border-rose-800/60 dark:bg-rose-950/30 dark:text-rose-300">
               <Bug className="h-3 w-3 shrink-0" />
               <span className="truncate">

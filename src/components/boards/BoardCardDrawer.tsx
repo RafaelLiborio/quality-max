@@ -29,6 +29,7 @@ import {
   SlidersHorizontal,
   Sparkles,
   Trash2,
+  Upload,
   UploadCloud,
   User,
   X,
@@ -52,6 +53,7 @@ import {
   deleteBoardCardAttachment,
   pushBoardCardToAzureDevOps,
   updateBoardCard,
+  uploadBoardCardAttachment,
 } from "@/lib/board-api";
 import {
   checklistRunToCardSnapshot,
@@ -215,6 +217,12 @@ function BoardCardDrawerContent({
   const [pushingToAzure, setPushingToAzure] = useState(false);
 
   const [uploadingInline, setUploadingInline] = useState(false);
+  const [uploadingFiles, setUploadingFiles] = useState(false);
+  const [pendingFiles, setPendingFiles] = useState<File[]>([]);
+  const [cardAttachments, setCardAttachments] = useState<
+    QaBoardCardAttachment[]
+  >([]);
+  const fileAttachmentInputRef = useRef<HTMLInputElement | null>(null);
   const [saving, setSaving] = useState(false);
   const [historyNote, setHistoryNote] = useState("");
   const [addingNote, setAddingNote] = useState(false);
@@ -226,6 +234,11 @@ function BoardCardDrawerContent({
     azureConfig?.enabled && azureConfig?.has_token
   );
   const isChildBugMode = Boolean(!card && parentCardForBug);
+  const isEditingChildBug = Boolean(
+    card &&
+      card.work_item_type === "bug" &&
+      (card.parent_card_id || card.azure_parent_work_item_id != null)
+  );
   const parentCard = useMemo(() => {
     if (parentCardForBug) return parentCardForBug;
     if (!card) return null;
@@ -280,6 +293,8 @@ function BoardCardDrawerContent({
       setTestedSystem(card.tested_system ?? "");
       setLinkedRunIds(card.linked_checklist_run_ids ?? []);
       setCardChecklists(card.card_checklists ?? []);
+      setCardAttachments(card.attachments ?? []);
+      setPendingFiles([]);
     } else if (parentCardForBug) {
       const initialKey = parentCardForBug.screen_key ?? defaultScreenKey;
       setTitle("");
@@ -311,6 +326,8 @@ function BoardCardDrawerContent({
       setTestedSystem(parentCardForBug.tested_system ?? "");
       setLinkedRunIds([]);
       setCardChecklists([]);
+      setCardAttachments([]);
+      setPendingFiles([]);
       setPushToAzureOnCreate(
         Boolean(azureConfig?.enabled && azureConfig?.has_token)
       );
@@ -339,6 +356,8 @@ function BoardCardDrawerContent({
       setTestedSystem("");
       setLinkedRunIds([]);
       setCardChecklists([]);
+      setCardAttachments([]);
+      setPendingFiles([]);
       setPushToAzureOnCreate(
         Boolean(
           azureConfig?.enabled &&
@@ -778,7 +797,9 @@ function BoardCardDrawerContent({
         linked_checklist_run_ids: linkedRunIds,
         card_checklists: cardChecklists,
         position: 1,
+        pendingFiles,
       });
+      setPendingFiles([]);
     }
 
     if (screenKey && progressionStatusId) {
@@ -903,13 +924,64 @@ function BoardCardDrawerContent({
   const handleDeleteExistingAtt = async (att: QaBoardCardAttachment) => {
     try {
       await deleteBoardCardAttachment(att);
+      setCardAttachments((prev) => prev.filter((a) => a.id !== att.id));
       await onSaved();
-      notify("Imagem removida.");
+      notify("Anexo removido.");
     } catch (err) {
       notify(
-        err instanceof Error ? err.message : "Erro ao remover imagem.",
+        err instanceof Error ? err.message : "Erro ao remover anexo.",
         "error"
       );
+    }
+  };
+
+  const handleAttachFiles = async (files: File[]) => {
+    if (files.length === 0) return;
+    if (!card) {
+      setPendingFiles((prev) => [...prev, ...files]);
+      notify(
+        files.length === 1
+          ? `Arquivo "${files[0].name}" pronto para envio ao salvar.`
+          : `${files.length} arquivos adicionados para envio ao salvar.`,
+        "info"
+      );
+      return;
+    }
+
+    setUploadingFiles(true);
+    let successCount = 0;
+    try {
+      for (const file of files) {
+        try {
+          const added = await uploadBoardCardAttachment(card.id, file);
+          setCardAttachments((prev) => [...prev, added]);
+          successCount++;
+        } catch (err) {
+          notify(
+            err instanceof Error
+              ? err.message
+              : `Erro ao enviar "${file.name}".`,
+            "error"
+          );
+        }
+      }
+      if (successCount > 0) {
+        await onSaved();
+        if (
+          card.azure_origin === "qualitymax" &&
+          card.azure_work_item_id != null &&
+          azureCanPush
+        ) {
+          void pushBoardCardToAzureDevOps(card.id).catch(() => {});
+        }
+        notify(
+          successCount === 1
+            ? "Documento anexado com sucesso!"
+            : `${successCount} documentos anexados com sucesso!`
+        );
+      }
+    } finally {
+      setUploadingFiles(false);
     }
   };
 
@@ -1020,8 +1092,7 @@ function BoardCardDrawerContent({
 
           <div className="flex items-center gap-2">
             {card &&
-              !card.parent_card_id &&
-              !card.azure_parent_work_item_id &&
+              !isEditingChildBug &&
               onStartLaunchBug && (
                 <button
                   type="button"
@@ -1092,7 +1163,9 @@ function BoardCardDrawerContent({
             </div>
           )}
 
-          {card && (parentCard || card.azure_parent_work_item_id != null) && (
+          {isEditingChildBug &&
+            card &&
+            (parentCard || card.azure_parent_work_item_id != null) && (
             <div className="mb-5 flex flex-wrap items-center justify-between gap-2 rounded-xl border border-rose-200/80 bg-rose-50/50 px-4 py-2.5 text-xs text-rose-900 dark:border-rose-800/60 dark:bg-rose-950/30 dark:text-rose-200">
               <div className="flex items-center gap-2">
                 <Link2 className="h-4 w-4 shrink-0 text-rose-600" />
@@ -1180,188 +1253,307 @@ function BoardCardDrawerContent({
                 />
               </div>
 
-              {/* Galeria completa de Anexos & Mídias (imagens, vídeos e arquivos do DevOps ou locais) */}
-              {card && (card.attachments?.length ?? 0) > 0 && (
-                <div className="space-y-3 rounded-2xl border border-[var(--gmax-border)] bg-[var(--gmax-bg)]/50 p-4">
-                  <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-2 text-xs font-bold text-[var(--gmax-text)]">
-                      <Paperclip className="h-4 w-4 text-[var(--gmax-blue)]" />
-                      <span>
-                        Anexos &amp; Mídias ({card.attachments?.length ?? 0})
-                      </span>
-                    </div>
+              {/* Anexos & Documentos (PDF, Word, Excel, Imagens, Vídeos) — disponível sempre */}
+              <div
+                onDragOver={(e) => {
+                  if (e.dataTransfer?.types?.includes("Files")) {
+                    e.preventDefault();
+                  }
+                }}
+                onDrop={(e) => {
+                  e.preventDefault();
+                  const files = Array.from(e.dataTransfer?.files ?? []);
+                  if (files.length > 0) void handleAttachFiles(files);
+                }}
+                className="space-y-3 rounded-2xl border border-[var(--gmax-border)] bg-[var(--gmax-bg)]/50 p-4"
+              >
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-[var(--gmax-text)]">
+                    <Paperclip className="h-4 w-4 text-[var(--gmax-blue)]" />
+                    <span>
+                      Anexos &amp; Documentos (
+                      {cardAttachments.length + pendingFiles.length})
+                    </span>
+                    <span className="hidden rounded-full bg-[var(--gmax-surface-muted)] px-2 py-0.5 text-[10px] font-semibold text-[var(--gmax-text-muted)] sm:inline">
+                      PDF, Docs, Imagens, Vídeos
+                    </span>
                   </div>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
-                    {(card.attachments ?? []).map((att) => {
-                      const kind = getAttachmentKind(att);
-                      const downloadUrl = getAttachmentDownloadUrl(att.public_url);
-                      const sizeLabel = formatFileSize(att.file_size);
 
-                      if (kind === "video") {
-                        return (
-                          <div
-                            key={att.id}
-                            className="flex flex-col overflow-hidden rounded-xl border bg-[var(--gmax-surface)] shadow-2xs"
-                          >
-                            <video
-                              controls
-                              preload="metadata"
-                              src={att.public_url}
-                              className="aspect-video w-full bg-black object-contain"
-                            />
-                            <div className="flex items-center justify-between gap-2 px-3 py-2 text-[11px]">
-                              <div className="flex min-w-0 items-center gap-1.5">
-                                <Film className="h-3.5 w-3.5 shrink-0 text-[var(--gmax-blue)]" />
+                  <div>
+                    <input
+                      ref={fileAttachmentInputRef}
+                      type="file"
+                      multiple
+                      accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.log,.json,.xml,.zip,.rar,.7z,application/pdf,image/*,video/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const files = Array.from(e.target.files ?? []);
+                        if (files.length > 0) void handleAttachFiles(files);
+                        e.target.value = "";
+                      }}
+                    />
+                    <button
+                      type="button"
+                      disabled={uploadingFiles}
+                      onClick={() => fileAttachmentInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--gmax-blue)]/35 bg-[var(--gmax-blue-soft)] px-3 py-1.5 text-xs font-bold text-[var(--gmax-blue)] transition-colors hover:bg-[var(--gmax-blue)] hover:text-white disabled:opacity-60"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                      <span>
+                        {uploadingFiles
+                          ? "Enviando anexo..."
+                          : "Anexar PDF / Arquivo"}
+                      </span>
+                    </button>
+                  </div>
+                </div>
+
+                {cardAttachments.length === 0 && pendingFiles.length === 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => fileAttachmentInputRef.current?.click()}
+                    className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--gmax-border)] bg-[var(--gmax-surface)]/70 px-4 py-3 text-xs text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+                  >
+                    <FileText className="h-4 w-4 shrink-0" />
+                    <span>
+                      Clique para selecionar ou arraste aqui relatórios em{" "}
+                      <strong>PDF</strong>, planilhas, prints ou vídeos (até 50 MB)
+                    </span>
+                  </button>
+                ) : (
+                  <div className="space-y-3">
+                    {pendingFiles.length > 0 && (
+                      <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                        {pendingFiles.map((file, idx) => {
+                          const isPdf = file.name.toLowerCase().endsWith(".pdf");
+                          return (
+                            <div
+                              key={`${file.name}-${idx}`}
+                              className="flex items-center justify-between gap-2.5 rounded-xl border border-dashed border-[var(--gmax-blue)]/45 bg-[var(--gmax-surface)] p-2.5 text-xs shadow-2xs"
+                            >
+                              <div className="flex min-w-0 items-center gap-2.5">
                                 <span
-                                  className="truncate font-semibold text-[var(--gmax-text)]"
+                                  className={cn(
+                                    "flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-[10px] font-extrabold",
+                                    isPdf
+                                      ? "bg-rose-500/15 text-rose-600"
+                                      : "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
+                                  )}
+                                >
+                                  {isPdf ? "PDF" : <FileText className="h-4 w-4" />}
+                                </span>
+                                <div className="min-w-0">
+                                  <div
+                                    className="truncate font-semibold text-[var(--gmax-text)]"
+                                    title={file.name}
+                                  >
+                                    {file.name}
+                                  </div>
+                                  <div className="text-[10.5px] text-[var(--gmax-text-muted)]">
+                                    {formatFileSize(file.size)} • Aguardando salvar
+                                  </div>
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setPendingFiles((prev) =>
+                                    prev.filter((_, i) => i !== idx)
+                                  )
+                                }
+                                title="Remover arquivo da fila"
+                                className="rounded-lg p-1 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    )}
+
+                    {cardAttachments.length > 0 && (
+                      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-3">
+                        {cardAttachments.map((att) => {
+                          const kind = getAttachmentKind(att);
+                          const downloadUrl = getAttachmentDownloadUrl(att.public_url);
+                          const sizeLabel = formatFileSize(att.file_size);
+
+                          if (kind === "video") {
+                            return (
+                              <div
+                                key={att.id}
+                                className="flex flex-col overflow-hidden rounded-xl border bg-[var(--gmax-surface)] shadow-2xs"
+                              >
+                                <video
+                                  controls
+                                  preload="metadata"
+                                  src={att.public_url}
+                                  className="aspect-video w-full bg-black object-contain"
+                                />
+                                <div className="flex items-center justify-between gap-2 px-3 py-2 text-[11px]">
+                                  <div className="flex min-w-0 items-center gap-1.5">
+                                    <Film className="h-3.5 w-3.5 shrink-0 text-[var(--gmax-blue)]" />
+                                    <span
+                                      className="truncate font-semibold text-[var(--gmax-text)]"
+                                      title={att.file_name}
+                                    >
+                                      {att.file_name}
+                                    </span>
+                                  </div>
+                                  <div className="flex shrink-0 items-center gap-1">
+                                    {sizeLabel && (
+                                      <span className="text-[10px] text-[var(--gmax-text-muted)]">
+                                        {sizeLabel}
+                                      </span>
+                                    )}
+                                    <a
+                                      href={downloadUrl}
+                                      download={att.file_name}
+                                      title="Baixar vídeo"
+                                      className="rounded-md p-1 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-blue)]"
+                                    >
+                                      <Download className="h-3.5 w-3.5" />
+                                    </a>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteExistingAtt(att)}
+                                      title="Remover anexo localmente"
+                                      className="rounded-md p-1 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600"
+                                    >
+                                      <Trash2 className="h-3.5 w-3.5" />
+                                    </button>
+                                  </div>
+                                </div>
+                              </div>
+                            );
+                          }
+
+                          if (kind === "file") {
+                            const isArchive = /\.(zip|rar|7z)$/i.test(att.file_name);
+                            const isPdf = /\.pdf$/i.test(att.file_name) || att.mime_type === "application/pdf";
+                            const DocIcon = isArchive ? FileArchive : FileText;
+                            return (
+                              <div
+                                key={att.id}
+                                className="flex items-center justify-between gap-2.5 rounded-xl border bg-[var(--gmax-surface)] p-3 shadow-2xs"
+                              >
+                                <div className="flex min-w-0 items-center gap-2.5">
+                                  <span
+                                    className={cn(
+                                      "flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-[10px] font-extrabold",
+                                      isPdf
+                                        ? "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                                        : "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
+                                    )}
+                                  >
+                                    {isPdf ? "PDF" : <DocIcon className="h-4.5 w-4.5" />}
+                                  </span>
+                                  <div className="min-w-0">
+                                    <div
+                                      className="truncate text-xs font-semibold text-[var(--gmax-text)]"
+                                      title={att.file_name}
+                                    >
+                                      {att.file_name}
+                                    </div>
+                                    {sizeLabel && (
+                                      <div className="text-[10.5px] text-[var(--gmax-text-muted)]">
+                                        {sizeLabel}
+                                      </div>
+                                    )}
+                                  </div>
+                                </div>
+                                <div className="flex shrink-0 items-center gap-1">
+                                  <a
+                                    href={att.public_url}
+                                    target="_blank"
+                                    rel="noopener noreferrer"
+                                    title="Abrir documento"
+                                    className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-blue)]"
+                                  >
+                                    <ExternalLink className="h-3.5 w-3.5" />
+                                  </a>
+                                  <a
+                                    href={downloadUrl}
+                                    download={att.file_name}
+                                    title="Baixar arquivo"
+                                    className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-blue)]"
+                                  >
+                                    <Download className="h-3.5 w-3.5" />
+                                  </a>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteExistingAtt(att)}
+                                    title="Remover anexo localmente"
+                                    className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                            );
+                          }
+
+                          return (
+                            <div
+                              key={att.id}
+                              className="group relative overflow-hidden rounded-xl border bg-[var(--gmax-surface)] shadow-2xs"
+                            >
+                              {/* eslint-disable-next-line @next/next/no-img-element */}
+                              <img
+                                src={att.public_url}
+                                alt={att.file_name}
+                                onClick={() => setLightboxUrl(att.public_url)}
+                                className="aspect-video w-full cursor-pointer object-cover"
+                              />
+                              <div className="absolute top-1.5 right-1.5 left-1.5 flex items-center justify-between gap-1">
+                                <button
+                                  type="button"
+                                  onClick={() => setLightboxUrl(att.public_url)}
+                                  title="Ampliar imagem"
+                                  className="rounded-lg bg-black/65 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                                >
+                                  <Maximize2 className="h-3.5 w-3.5" />
+                                </button>
+                                <div className="flex items-center gap-1">
+                                  <a
+                                    href={downloadUrl}
+                                    download={att.file_name}
+                                    onClick={(e) => e.stopPropagation()}
+                                    title="Baixar imagem"
+                                    className="rounded-lg bg-black/65 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--gmax-blue)]"
+                                  >
+                                    <Download className="h-3.5 w-3.5" />
+                                  </a>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleDeleteExistingAtt(att)}
+                                    title="Remover anexo localmente"
+                                    className="rounded-lg bg-black/70 p-1 text-white hover:bg-rose-600"
+                                  >
+                                    <Trash2 className="h-3.5 w-3.5" />
+                                  </button>
+                                </div>
+                              </div>
+                              <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[10.5px] text-[var(--gmax-text-muted)]">
+                                <span
+                                  className="truncate font-medium text-[var(--gmax-text)]"
                                   title={att.file_name}
                                 >
                                   {att.file_name}
                                 </span>
-                              </div>
-                              <div className="flex shrink-0 items-center gap-1">
                                 {sizeLabel && (
-                                  <span className="text-[10px] text-[var(--gmax-text-muted)]">
-                                    {sizeLabel}
-                                  </span>
-                                )}
-                                <a
-                                  href={downloadUrl}
-                                  download={att.file_name}
-                                  title="Baixar vídeo"
-                                  className="rounded-md p-1 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-blue)]"
-                                >
-                                  <Download className="h-3.5 w-3.5" />
-                                </a>
-                                <button
-                                  type="button"
-                                  onClick={() => handleDeleteExistingAtt(att)}
-                                  title="Remover anexo localmente"
-                                  className="rounded-md p-1 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600"
-                                >
-                                  <Trash2 className="h-3.5 w-3.5" />
-                                </button>
-                              </div>
-                            </div>
-                          </div>
-                        );
-                      }
-
-                      if (kind === "file") {
-                        const isArchive = /\.(zip|rar|7z)$/i.test(att.file_name);
-                        const DocIcon = isArchive ? FileArchive : FileText;
-                        return (
-                          <div
-                            key={att.id}
-                            className="flex items-center justify-between gap-2.5 rounded-xl border bg-[var(--gmax-surface)] p-3 shadow-2xs"
-                          >
-                            <div className="flex min-w-0 items-center gap-2.5">
-                              <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
-                                <DocIcon className="h-4.5 w-4.5" />
-                              </span>
-                              <div className="min-w-0">
-                                <div
-                                  className="truncate text-xs font-semibold text-[var(--gmax-text)]"
-                                  title={att.file_name}
-                                >
-                                  {att.file_name}
-                                </div>
-                                {sizeLabel && (
-                                  <div className="text-[10.5px] text-[var(--gmax-text-muted)]">
-                                    {sizeLabel}
-                                  </div>
+                                  <span className="shrink-0">{sizeLabel}</span>
                                 )}
                               </div>
                             </div>
-                            <div className="flex shrink-0 items-center gap-1">
-                              <a
-                                href={att.public_url}
-                                target="_blank"
-                                rel="noopener noreferrer"
-                                title="Abrir arquivo"
-                                className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-blue)]"
-                              >
-                                <ExternalLink className="h-3.5 w-3.5" />
-                              </a>
-                              <a
-                                href={downloadUrl}
-                                download={att.file_name}
-                                title="Baixar arquivo"
-                                className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-blue)]"
-                              >
-                                <Download className="h-3.5 w-3.5" />
-                              </a>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteExistingAtt(att)}
-                                title="Remover anexo localmente"
-                                className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                        );
-                      }
-
-                      return (
-                        <div
-                          key={att.id}
-                          className="group relative overflow-hidden rounded-xl border bg-[var(--gmax-surface)] shadow-2xs"
-                        >
-                          {/* eslint-disable-next-line @next/next/no-img-element */}
-                          <img
-                            src={att.public_url}
-                            alt={att.file_name}
-                            onClick={() => setLightboxUrl(att.public_url)}
-                            className="aspect-video w-full cursor-pointer object-cover"
-                          />
-                          <div className="absolute top-1.5 right-1.5 left-1.5 flex items-center justify-between gap-1">
-                            <button
-                              type="button"
-                              onClick={() => setLightboxUrl(att.public_url)}
-                              title="Ampliar imagem"
-                              className="rounded-lg bg-black/65 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100"
-                            >
-                              <Maximize2 className="h-3.5 w-3.5" />
-                            </button>
-                            <div className="flex items-center gap-1">
-                              <a
-                                href={downloadUrl}
-                                download={att.file_name}
-                                onClick={(e) => e.stopPropagation()}
-                                title="Baixar imagem"
-                                className="rounded-lg bg-black/65 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--gmax-blue)]"
-                              >
-                                <Download className="h-3.5 w-3.5" />
-                              </a>
-                              <button
-                                type="button"
-                                onClick={() => handleDeleteExistingAtt(att)}
-                                title="Remover anexo localmente"
-                                className="rounded-lg bg-black/70 p-1 text-white hover:bg-rose-600"
-                              >
-                                <Trash2 className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
-                          <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 text-[10.5px] text-[var(--gmax-text-muted)]">
-                            <span
-                              className="truncate font-medium text-[var(--gmax-text)]"
-                              title={att.file_name}
-                            >
-                              {att.file_name}
-                            </span>
-                            {sizeLabel && (
-                              <span className="shrink-0">{sizeLabel}</span>
-                            )}
-                          </div>
-                        </div>
-                      );
-                    })}
+                          );
+                        })}
+                      </div>
+                    )}
                   </div>
-                </div>
-              )}
+                )}
+              </div>
             </div>
 
             {/* COLUNA DIREITA: Propriedades do Card + Resumo do Ambiente QA */}
@@ -1529,7 +1721,7 @@ function BoardCardDrawerContent({
           </div>
 
           {/* Bugs vinculados (Child Bugs) em cards pai */}
-          {card && !card.parent_card_id && !card.azure_parent_work_item_id && (
+          {card && !isEditingChildBug && (
             <div className="mt-6 rounded-2xl border border-rose-200/70 bg-rose-50/35 p-4 dark:border-rose-900/50 dark:bg-rose-950/20">
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
@@ -1742,7 +1934,7 @@ function BoardCardDrawerContent({
       {lightboxUrl && (
         <div
           onClick={() => setLightboxUrl(null)}
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-6"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/85 p-6"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img

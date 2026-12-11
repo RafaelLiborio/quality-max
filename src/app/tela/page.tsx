@@ -14,19 +14,24 @@ import {
   ClipboardList,
   Clock,
   Columns3,
+  Download,
   ExternalLink,
+  FileText,
   GitCommitHorizontal,
   Hash,
   History,
   ImagePlus,
   Kanban,
   Layers,
+  Paperclip,
   Plus,
   Save,
   ShieldCheck,
   SlidersHorizontal,
   SquareKanban,
   Star,
+  Trash2,
+  Upload,
   UploadCloud,
   User,
   UserPlus,
@@ -50,6 +55,7 @@ import { ProgressionStatusManagerModal } from "@/components/qa/ProgressionStatus
 import { RetentionConfigModal } from "@/components/qa/RetentionConfigModal";
 import { useQa } from "@/context/QaContext";
 import {
+  deleteBoardCardAttachment,
   extractDescriptionImages,
   fetchAzureDevOpsConfig,
   fetchScreenBoardContext,
@@ -57,6 +63,7 @@ import {
   resolveTargetColumnForStatus,
   stripDescriptionImages,
   syncScreenReviewToBoardCard,
+  uploadBoardCardAttachment,
 } from "@/lib/board-api";
 import {
   checklistRunToCardSnapshot,
@@ -79,6 +86,7 @@ import {
   QA_STATUS_META,
   type QaAzureDevOpsSettingsPublic,
   type QaBoardCard,
+  type QaBoardCardAttachment,
   type QaBoardColumn,
   type QaBoardWorkItemType,
   type QaCardChecklistSnapshot,
@@ -213,6 +221,9 @@ function ScreenWorkspaceInner() {
 
   const [pushToAzureOnCreate, setPushToAzureOnCreate] = useState(true);
   const [pushingToAzure, setPushingToAzure] = useState(false);
+  const [pendingScreenFiles, setPendingScreenFiles] = useState<File[]>([]);
+  const [uploadingScreenFiles, setUploadingScreenFiles] = useState(false);
+  const screenDocInputRef = useRef<HTMLInputElement | null>(null);
   const [cardDrawerOpen, setCardDrawerOpen] = useState(false);
   const [drawerEditingCardId, setDrawerEditingCardId] = useState<string | null>(
     null
@@ -777,6 +788,17 @@ function ScreenWorkspaceInner() {
           skipAutoAzurePush: true,
         });
 
+        if (syncedCard && pendingScreenFiles.length > 0) {
+          for (const file of pendingScreenFiles) {
+            try {
+              await uploadBoardCardAttachment(syncedCard.id, file);
+            } catch {
+              // continua enviando os demais arquivos
+            }
+          }
+          setPendingScreenFiles([]);
+        }
+
         if (syncedCard && azureCanPush) {
           if (
             isCreatingCard &&
@@ -874,6 +896,68 @@ function ScreenWorkspaceInner() {
       );
     } finally {
       setPushingToAzure(false);
+    }
+  };
+
+  const handleAttachScreenFiles = async (files: File[]) => {
+    if (files.length === 0) return;
+    if (!linkedReviewCard || reviewExpired) {
+      setPendingScreenFiles((prev) => [...prev, ...files]);
+      notify(
+        files.length === 1
+          ? `Arquivo "${files[0].name}" pronto para envio ao salvar.`
+          : `${files.length} arquivo(s) adicionados para envio ao salvar.`,
+        "info"
+      );
+      return;
+    }
+
+    setUploadingScreenFiles(true);
+    let okCount = 0;
+    try {
+      for (const file of files) {
+        try {
+          await uploadBoardCardAttachment(linkedReviewCard.id, file);
+          okCount++;
+        } catch (err) {
+          notify(
+            err instanceof Error
+              ? err.message
+              : `Erro ao enviar "${file.name}".`,
+            "error"
+          );
+        }
+      }
+      if (okCount > 0) {
+        await loadScreenBoard();
+        if (
+          linkedReviewCard.azure_origin === "qualitymax" &&
+          linkedReviewCard.azure_work_item_id != null &&
+          azureCanPush
+        ) {
+          void pushBoardCardToAzureDevOps(linkedReviewCard.id).catch(() => {});
+        }
+        notify(
+          okCount === 1
+            ? "Documento anexado ao card!"
+            : `${okCount} documentos anexados ao card!`
+        );
+      }
+    } finally {
+      setUploadingScreenFiles(false);
+    }
+  };
+
+  const handleDeleteScreenAtt = async (att: QaBoardCardAttachment) => {
+    try {
+      await deleteBoardCardAttachment(att);
+      await loadScreenBoard();
+      notify("Anexo removido.");
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : "Erro ao remover anexo.",
+        "error"
+      );
     }
   };
 
@@ -1257,6 +1341,117 @@ function ScreenWorkspaceInner() {
                 placeholder="Descreva o que foi testado, bugs encontrados ou cole prints direto aqui com Ctrl+V ou arrastando..."
                 className="min-h-[280px] flex-1 sm:min-h-[340px]"
               />
+            </div>
+
+            {/* Anexos & Documentos (PDF, Docs, Imagens) */}
+            <div className="space-y-2.5 rounded-2xl border border-[var(--gmax-border)] bg-[var(--gmax-bg)]/50 p-3.5">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex items-center gap-2 text-xs font-bold text-[var(--gmax-text)]">
+                  <Paperclip className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                  <span>
+                    Anexos &amp; Documentos (
+                    {(!reviewExpired ? linkedReviewCard?.attachments?.length ?? 0 : 0) +
+                      pendingScreenFiles.length}
+                    )
+                  </span>
+                </div>
+                <div>
+                  <input
+                    ref={screenDocInputRef}
+                    type="file"
+                    multiple
+                    accept=".pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.csv,.txt,.log,.json,.xml,.zip,.rar,.7z,application/pdf,image/*,video/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const picked = Array.from(e.target.files ?? []);
+                      if (picked.length > 0) void handleAttachScreenFiles(picked);
+                      e.target.value = "";
+                    }}
+                  />
+                  <button
+                    type="button"
+                    disabled={uploadingScreenFiles}
+                    onClick={() => screenDocInputRef.current?.click()}
+                    className="inline-flex items-center gap-1.5 rounded-xl border border-[var(--gmax-blue)]/35 bg-[var(--gmax-blue-soft)] px-3 py-1.5 text-xs font-bold text-[var(--gmax-blue)] transition-colors hover:bg-[var(--gmax-blue)] hover:text-white disabled:opacity-60"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>
+                      {uploadingScreenFiles
+                        ? "Enviando..."
+                        : "Anexar PDF / Arquivo"}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              {(pendingScreenFiles.length > 0 ||
+                (!reviewExpired && (linkedReviewCard?.attachments?.length ?? 0) > 0)) && (
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                  {pendingScreenFiles.map((f, idx) => (
+                    <div
+                      key={`pending-${f.name}-${idx}`}
+                      className="flex items-center justify-between gap-2 rounded-xl border border-dashed border-[var(--gmax-blue)]/40 bg-[var(--gmax-surface)] px-3 py-2 text-xs"
+                    >
+                      <span className="flex min-w-0 items-center gap-2 font-semibold text-[var(--gmax-text)]">
+                        <FileText className="h-4 w-4 shrink-0 text-[var(--gmax-blue)]" />
+                        <span className="truncate">{f.name}</span>
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setPendingScreenFiles((prev) =>
+                            prev.filter((_, i) => i !== idx)
+                          )
+                        }
+                        className="rounded p-1 text-[var(--gmax-text-muted)] hover:text-rose-600"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                  {!reviewExpired &&
+                    (linkedReviewCard?.attachments ?? []).map((att) => (
+                      <div
+                        key={att.id}
+                        className="flex items-center justify-between gap-2 rounded-xl border bg-[var(--gmax-surface)] px-3 py-2 text-xs"
+                      >
+                        <span className="flex min-w-0 items-center gap-2 font-semibold text-[var(--gmax-text)]">
+                          <FileText className="h-4 w-4 shrink-0 text-[var(--gmax-blue)]" />
+                          <span className="truncate" title={att.file_name}>
+                            {att.file_name}
+                          </span>
+                        </span>
+                        <div className="flex shrink-0 items-center gap-1">
+                          <a
+                            href={att.public_url}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="rounded p-1 text-[var(--gmax-text-muted)] hover:text-[var(--gmax-blue)]"
+                            title="Abrir anexo"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </a>
+                          <a
+                            href={att.public_url}
+                            download={att.file_name}
+                            className="rounded p-1 text-[var(--gmax-text-muted)] hover:text-[var(--gmax-blue)]"
+                            title="Baixar anexo"
+                          >
+                            <Download className="h-3.5 w-3.5" />
+                          </a>
+                          <button
+                            type="button"
+                            onClick={() => void handleDeleteScreenAtt(att)}
+                            className="rounded p-1 text-[var(--gmax-text-muted)] hover:text-rose-600"
+                            title="Remover anexo"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    ))}
+                </div>
+              )}
             </div>
           </div>
 
@@ -1911,7 +2106,7 @@ function ScreenWorkspaceInner() {
       {lightboxUrl && (
         <div
           onClick={() => setLightboxUrl(null)}
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/85 p-6"
+          className="fixed inset-0 z-[90] flex items-center justify-center bg-black/85 p-6"
         >
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img

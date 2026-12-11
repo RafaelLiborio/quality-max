@@ -8,6 +8,7 @@ import React, {
   useRef,
   useState,
 } from "react";
+import { createPortal } from "react-dom";
 import {
   AlignCenter,
   AlignJustify,
@@ -23,6 +24,7 @@ import {
   ListOrdered,
   Loader2,
   Maximize2,
+  Minimize2,
   Minus,
   Palette,
   Quote,
@@ -175,13 +177,19 @@ export const RichDescriptionEditor = React.memo(
       const [linkUrl, setLinkUrl] = useState("");
       const [selectedImageEl, setSelectedImageEl] =
         useState<HTMLImageElement | null>(null);
+      const [isExpanded, setIsExpanded] = useState(false);
+      const [mounted, setMounted] = useState(false);
       const colorMenuRef = useRef<HTMLDivElement | null>(null);
+
+      useEffect(() => {
+        setMounted(true);
+      }, []);
 
       useEffect(() => {
         onUploadingChange?.(uploadProgress !== null);
       }, [uploadProgress, onUploadingChange]);
 
-      // Sincroniza DOM apenas quando `value` muda externamente (abertura de card, bloco QA atualizado, troca de tela)
+      // Sincroniza DOM quando `value` muda externamente ou ao expandir/recolher
       useEffect(() => {
         const el = editorRef.current;
         if (!el) return;
@@ -192,7 +200,49 @@ export const RichDescriptionEditor = React.memo(
         }
         lastEmittedValueRef.current = value;
         setSelectedImageEl(null);
-      }, [value]);
+      }, [value, isExpanded]);
+
+      const toggleExpanded = useCallback(
+        (nextExpanded?: boolean) => {
+          const el = editorRef.current;
+          if (el) {
+            el.querySelectorAll("img.qa-img-selected").forEach((img) =>
+              img.classList.remove("qa-img-selected")
+            );
+            const rawHtml = el.innerHTML;
+            const plain = (el.textContent || "").trim();
+            const hasImg = Boolean(el.querySelector("img"));
+            const currentClean =
+              !plain && !hasImg ? "" : sanitizeRichHtml(rawHtml);
+            if (currentClean !== value) {
+              onChange(currentClean);
+            }
+          }
+          // Força reidratação limpa no DOM montado (inline <-> portal)
+          lastEmittedValueRef.current = null;
+          setSelectedImageEl(null);
+          setColorMenuOpen(null);
+          setLinkPopoverOpen(false);
+          setIsExpanded((prev) =>
+            nextExpanded !== undefined ? nextExpanded : !prev
+          );
+        },
+        [value, onChange]
+      );
+
+      useEffect(() => {
+        if (!isExpanded) return;
+        const onKeyCapture = (e: KeyboardEvent) => {
+          if (e.key === "Escape") {
+            e.preventDefault();
+            e.stopPropagation();
+            e.stopImmediatePropagation();
+            toggleExpanded(false);
+          }
+        };
+        window.addEventListener("keydown", onKeyCapture, true);
+        return () => window.removeEventListener("keydown", onKeyCapture, true);
+      }, [isExpanded, toggleExpanded]);
 
       useEffect(() => {
         if (!colorMenuOpen && !linkPopoverOpen) return;
@@ -645,7 +695,7 @@ export const RichDescriptionEditor = React.memo(
         setLinkPopoverOpen(false);
       };
 
-      return (
+      const editorShell = (
         <div
           data-rich-desc-editor="true"
           onDragOver={(e) => {
@@ -670,10 +720,13 @@ export const RichDescriptionEditor = React.memo(
             }
           }}
           className={cn(
-            "relative flex min-h-[300px] sm:min-h-[360px] lg:min-h-[420px] max-h-[64vh] w-full flex-1 flex-col overflow-hidden rounded-xl border border-[var(--gmax-border)] bg-[var(--gmax-bg)] transition-colors hover:border-[var(--gmax-blue)]/55 focus-within:border-[var(--gmax-blue)] focus-within:ring-2 focus-within:ring-[var(--gmax-blue)]/15",
+            "relative flex w-full flex-1 flex-col overflow-hidden rounded-xl border border-[var(--gmax-border)] bg-[var(--gmax-bg)] transition-colors hover:border-[var(--gmax-blue)]/55 focus-within:border-[var(--gmax-blue)] focus-within:ring-2 focus-within:ring-[var(--gmax-blue)]/15",
+            !isExpanded &&
+              "min-h-[300px] sm:min-h-[360px] lg:min-h-[420px] max-h-[64vh]",
+            isExpanded && "h-full min-h-0 rounded-none border-0",
             isDragOver &&
               "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)]/30 ring-2 ring-[var(--gmax-blue)]/25",
-            className
+            !isExpanded && className
           )}
         >
           {/* Barra de Ferramentas estilo Word */}
@@ -998,6 +1051,38 @@ export const RichDescriptionEditor = React.memo(
                 </div>
               )}
             </div>
+
+            {/* Botão responsivo Expandir / Recolher descrição */}
+            <div className="ml-auto flex shrink-0 items-center pl-1">
+              <button
+                type="button"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => toggleExpanded()}
+                title={
+                  isExpanded
+                    ? "Recolher editor (Esc)"
+                    : "Expandir campo de descrição em tela ampla"
+                }
+                className={cn(
+                  "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-bold transition-colors",
+                  isExpanded
+                    ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue)] text-white hover:bg-[var(--gmax-blue-hover)]"
+                    : "border-[var(--gmax-border)] bg-[var(--gmax-bg)] text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+                )}
+              >
+                {isExpanded ? (
+                  <>
+                    <Minimize2 className="h-3.5 w-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Recolher</span>
+                  </>
+                ) : (
+                  <>
+                    <Maximize2 className="h-3.5 w-3.5 shrink-0" />
+                    <span className="hidden sm:inline">Expandir</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
 
           {/* Barra contextual quando uma imagem inline é selecionada */}
@@ -1162,6 +1247,67 @@ export const RichDescriptionEditor = React.memo(
           )}
         </div>
       );
+
+      if (isExpanded && mounted) {
+        return (
+          <>
+            <div className="flex min-h-[140px] flex-col items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--gmax-blue)]/45 bg-[var(--gmax-blue-soft)]/25 p-5 text-center text-xs">
+              <span className="font-bold text-[var(--gmax-text)]">
+                Editor de Descrição aberto em tela expandida
+              </span>
+              <button
+                type="button"
+                onClick={() => toggleExpanded(false)}
+                className="inline-flex items-center gap-1.5 rounded-xl bg-[var(--gmax-blue)] px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-[var(--gmax-blue-hover)]"
+              >
+                <Minimize2 className="h-3.5 w-3.5" />
+                <span>Voltar ao tamanho normal</span>
+              </button>
+            </div>
+            {createPortal(
+              <div
+                onClick={(e) => {
+                  if (e.target === e.currentTarget) {
+                    toggleExpanded(false);
+                  }
+                }}
+                className="fixed inset-0 z-[75] flex items-center justify-center bg-black/55 p-2 backdrop-blur-[2px] sm:p-5 lg:p-8"
+              >
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  className="flex h-full w-full max-w-6xl flex-col overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-2xl"
+                >
+                  <div className="flex shrink-0 items-center justify-between gap-3 border-b bg-[var(--gmax-bg)]/70 px-4 py-2.5 sm:px-5">
+                    <div className="flex items-center gap-2 text-xs font-extrabold text-[var(--gmax-text)] sm:text-sm">
+                      <Maximize2 className="h-4 w-4 text-[var(--gmax-blue)]" />
+                      <span>Editor de Descrição — Modo Expandido</span>
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => toggleExpanded(false)}
+                      className="inline-flex items-center gap-1.5 rounded-xl border bg-[var(--gmax-surface)] px-3 py-1.5 text-xs font-bold text-[var(--gmax-text)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+                    >
+                      <Minimize2 className="h-3.5 w-3.5" />
+                      <span>Recolher (Esc)</span>
+                    </button>
+                  </div>
+                  <div className="flex min-h-0 flex-1 flex-col">
+                    {editorShell}
+                  </div>
+                  <div className="flex shrink-0 items-center justify-between border-t bg-[var(--gmax-bg)]/60 px-4 py-2 text-[11px] text-[var(--gmax-text-muted)]">
+                    <span>
+                      Pressione <kbd className="font-mono font-bold">Ctrl+V</kbd> para colar prints ou clique em Recolher para voltar ao card.
+                    </span>
+                  </div>
+                </div>
+              </div>,
+              document.body
+            )}
+          </>
+        );
+      }
+
+      return editorShell;
     }
   )
 );

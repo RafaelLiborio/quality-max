@@ -569,6 +569,13 @@ export async function updateBoardCard(
     });
   }
 
+  if (colChanged) {
+    await supabase
+      .from("qa_board_cards")
+      .update({ column_id: payload.column_id, updated_at: now })
+      .eq("parent_card_id", existing.id);
+  }
+
   clearBoardMemoryCache();
   return data as QaBoardCard;
 }
@@ -632,6 +639,13 @@ export async function moveBoardCard(payload: {
     });
   }
 
+  if (colChanged) {
+    await supabase
+      .from("qa_board_cards")
+      .update({ column_id: payload.targetColumnId, updated_at: now })
+      .eq("parent_card_id", payload.card.id);
+  }
+
   clearBoardMemoryCache();
 }
 
@@ -673,23 +687,64 @@ export async function addBoardCardHistoryNote(payload: {
 // ATTACHMENTS (CTRL+V IMAGES)
 // ============================================================================
 
+function inferDocumentMimeType(file: File): string {
+  if (file.type?.trim()) return file.type.trim();
+  const lower = (file.name || "").toLowerCase();
+  if (lower.endsWith(".pdf")) return "application/pdf";
+  if (lower.endsWith(".doc")) return "application/msword";
+  if (lower.endsWith(".docx"))
+    return "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+  if (lower.endsWith(".xls")) return "application/vnd.ms-excel";
+  if (lower.endsWith(".xlsx"))
+    return "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
+  if (lower.endsWith(".csv")) return "text/csv";
+  if (lower.endsWith(".txt") || lower.endsWith(".log")) return "text/plain";
+  if (lower.endsWith(".json")) return "application/json";
+  if (lower.endsWith(".zip")) return "application/zip";
+  return "application/octet-stream";
+}
+
 export async function uploadBoardCardAttachment(
   cardId: string,
   file: File
 ): Promise<QaBoardCardAttachment> {
-  const isVideo = file.type.startsWith("video/");
-  const isImage = file.type.startsWith("image/");
-  if (!isImage && !isVideo) {
-    throw new Error("Apenas imagens (PNG/JPG/WEBP/GIF) ou vídeos são aceitos.");
+  const mimeType = inferDocumentMimeType(file);
+  const lowerName = (file.name || "").toLowerCase();
+  const isVideo = mimeType.startsWith("video/") || /\.(mp4|webm|mov)$/.test(lowerName);
+  const isImage =
+    mimeType.startsWith("image/") ||
+    /\.(png|jpe?g|gif|webp|bmp|svg)$/.test(lowerName);
+
+  const allowedDocExt =
+    /\.(pdf|docx?|xlsx?|pptx?|csv|txt|log|json|xml|zip|rar|7z)$/.test(
+      lowerName
+    ) || mimeType === "application/pdf";
+
+  if (!isImage && !isVideo && !allowedDocExt) {
+    throw new Error(
+      "Formato não suportado. Anexe PDF, Word, Excel, TXT/CSV/JSON, ZIP, imagens ou vídeos."
+    );
   }
+
+  if (file.size > 50 * 1024 * 1024) {
+    throw new Error("O arquivo excede o limite máximo de 50 MB.");
+  }
+
+  const fileType: "image" | "video" | "file" = isImage
+    ? "image"
+    : isVideo
+    ? "video"
+    : "file";
 
   const ext = file.name.includes(".")
     ? file.name.split(".").pop()
     : isVideo
     ? "mp4"
-    : "png";
+    : isImage
+    ? "png"
+    : "pdf";
   const safeName = sanitizeFileName(
-    file.name || `board-ctrl-v-${Date.now()}.${ext}`
+    file.name || `anexo-qa-${Date.now()}.${ext}`
   );
   const storagePath = `boards/${cardId}/${Date.now()}-${Math.random()
     .toString(36)
@@ -698,7 +753,7 @@ export async function uploadBoardCardAttachment(
   const { error: uploadErr } = await supabase.storage
     .from(QA_ATTACHMENTS_BUCKET)
     .upload(storagePath, file, {
-      contentType: file.type,
+      contentType: mimeType,
       upsert: false,
     });
   if (uploadErr) throw uploadErr;
@@ -712,8 +767,8 @@ export async function uploadBoardCardAttachment(
     .insert({
       card_id: cardId,
       file_name: file.name || safeName,
-      file_type: isVideo ? "video" : "image",
-      mime_type: file.type,
+      file_type: fileType,
+      mime_type: mimeType,
       file_size: file.size,
       storage_path: storagePath,
       public_url: urlData.publicUrl,
@@ -729,9 +784,10 @@ export async function uploadBoardCardAttachment(
   await supabase.from("qa_board_card_history").insert({
     card_id: cardId,
     action: "anexo",
-    summary: `Imagem/evidência adicionada: ${file.name || safeName}`,
+    summary: `Anexo adicionado: ${file.name || safeName}`,
   });
 
+  clearBoardMemoryCache();
   return row as QaBoardCardAttachment;
 }
 

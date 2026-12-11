@@ -6,9 +6,15 @@ import {
   fetchAzureProjectMembers,
   loadAzureSettingsRow,
   resolveEffectivePat,
+  syncLocalAttachmentsToAzureWorkItem,
   updateAzureWorkItemFromQualityMaxCard,
 } from "@/lib/azure-devops";
-import type { QaBoardCard, QaBoardColumn, QaDeveloper } from "@/lib/types";
+import type {
+  QaBoardCard,
+  QaBoardCardAttachment,
+  QaBoardColumn,
+  QaDeveloper,
+} from "@/lib/types";
 
 export const dynamic = "force-dynamic";
 
@@ -148,6 +154,22 @@ export async function POST(req: Request) {
         developer_id: card.developer_id,
       });
 
+      const { data: localAtts } = await supabase
+        .from("qa_board_card_attachments")
+        .select("id, file_name, public_url, storage_path")
+        .eq("card_id", card.id);
+      if (localAtts && localAtts.length > 0) {
+        await syncLocalAttachmentsToAzureWorkItem({
+          config,
+          pat,
+          workItemId: updated.id,
+          attachments: localAtts as Pick<
+            QaBoardCardAttachment,
+            "id" | "file_name" | "public_url" | "storage_path"
+          >[],
+        }).catch(() => 0);
+      }
+
       return NextResponse.json({
         ok: true,
         updated: true,
@@ -202,6 +224,22 @@ export async function POST(req: Request) {
         : `Lançado no Azure DevOps (#${created.id} - ${created.workItemType})`,
       developer_id: card.developer_id,
     });
+
+    const { data: localAtts } = await supabase
+      .from("qa_board_card_attachments")
+      .select("id, file_name, public_url, storage_path")
+      .eq("card_id", card.id);
+    if (localAtts && localAtts.length > 0) {
+      await syncLocalAttachmentsToAzureWorkItem({
+        config,
+        pat,
+        workItemId: created.id,
+        attachments: localAtts as Pick<
+          QaBoardCardAttachment,
+          "id" | "file_name" | "public_url" | "storage_path"
+        >[],
+      }).catch(() => 0);
+    }
 
     return NextResponse.json({
       ok: true,
