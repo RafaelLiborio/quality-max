@@ -17,7 +17,7 @@ import {
   type FlatErpScreen,
   type ParentTargetOption,
 } from "@/data/erp-navigation";
-import { fetchAzureDevOpsMembers } from "@/lib/board-api";
+import { clearBoardMemoryCache, fetchAzureDevOpsMembers } from "@/lib/board-api";
 import {
   fetchAttachments,
   fetchChecklistRuns,
@@ -155,6 +155,35 @@ const PINNED_STORAGE_KEY = "qualitymax_pinned_screens_v1";
 const THEME_STORAGE_KEY = "qualitymax_theme_v1";
 const ACCENT_STORAGE_KEY = "qualitymax_accent_v1";
 const QA_SESSION_CACHE_KEY = "qualitymax_qa_cache_v1";
+const QA_USER_CACHE_KEY = "qualitymax_user_cache_v1";
+
+function readCachedUser(): QaUserPublic | null {
+  if (typeof window === "undefined") return null;
+  try {
+    const raw = sessionStorage.getItem(QA_USER_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as QaUserPublic;
+    if (parsed && typeof parsed.id === "string" && typeof parsed.email === "string") {
+      return parsed;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeCachedUser(user: QaUserPublic | null) {
+  if (typeof window === "undefined") return;
+  try {
+    if (!user) {
+      sessionStorage.removeItem(QA_USER_CACHE_KEY);
+      return;
+    }
+    sessionStorage.setItem(QA_USER_CACHE_KEY, JSON.stringify(user));
+  } catch {
+    // ignore storage quota errors
+  }
+}
 
 interface QaSessionSnapshot {
   developers: QaDeveloper[];
@@ -261,6 +290,8 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
   const currentUserRef = useRef<QaUserPublic | null>(null);
   currentUserRef.current = currentUser;
+  const azureMembersRef = useRef<QaAzureMember[]>([]);
+  azureMembersRef.current = azureMembers;
 
   const persistUserPreferences = useCallback(
     async (patch: {
@@ -280,6 +311,7 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
           const data = (await res.json()) as { user?: QaUserPublic };
           if (data?.user) {
             setCurrentUser(data.user);
+            writeCachedUser(data.user);
           }
         }
       } catch {
@@ -352,13 +384,15 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
           customNodes: nodes,
         });
 
-        // Carrega membros do Azure DevOps em paralelo sem bloquear o carregamento inicial
-        void fetchAzureDevOpsMembers().then((members) => {
-          if (members.length > 0) {
-            setAzureMembers(members);
-            writeQaSessionSnapshot({ azureMembers: members });
-          }
-        });
+        // Carrega membros do Azure DevOps apenas se ainda não estiverem em memória
+        if (azureMembersRef.current.length === 0) {
+          void fetchAzureDevOpsMembers().then((members) => {
+            if (members.length > 0) {
+              setAzureMembers(members);
+              writeQaSessionSnapshot({ azureMembers: members });
+            }
+          });
+        }
       } catch (err) {
         const msg =
           err instanceof Error ? err.message : "Falha ao carregar dados do QA.";
@@ -412,6 +446,7 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
 
   const applyLoadedUser = useCallback((user: QaUserPublic) => {
     setCurrentUser(user);
+    writeCachedUser(user);
     setDarkMode(user.theme_mode === "dark");
     setAccentColorState(user.accent_color);
     setPinnedKeys(
@@ -429,6 +464,7 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
         credentials: "same-origin",
       });
       if (!res.ok) {
+        writeCachedUser(null);
         setCurrentUser(null);
         return null;
       }
@@ -440,9 +476,11 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
         applyLoadedUser(data.user);
         return data.user;
       }
+      writeCachedUser(null);
       setCurrentUser(null);
       return null;
     } catch {
+      writeCachedUser(null);
       setCurrentUser(null);
       return null;
     } finally {
@@ -494,6 +532,8 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
     } catch {
       // ignore
     }
+    writeCachedUser(null);
+    clearBoardMemoryCache();
     if (typeof window !== "undefined") {
       try {
         sessionStorage.removeItem(QA_SESSION_CACHE_KEY);
@@ -514,44 +554,64 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     let active = true;
+    const hydrateQaCache = (): boolean => {
+      try {
+        const raw = sessionStorage.getItem(QA_SESSION_CACHE_KEY);
+        if (!raw) return false;
+        const cached = JSON.parse(raw) as Partial<QaSessionSnapshot>;
+        if (Array.isArray(cached.developers)) setDevelopers(cached.developers);
+        if (Array.isArray(cached.devices)) setDevices(cached.devices);
+        if (Array.isArray(cached.azureMembers))
+          setAzureMembers(cached.azureMembers);
+        if (Array.isArray(cached.screenReviews))
+          setScreenReviews(cached.screenReviews);
+        if (Array.isArray(cached.progressionStatuses))
+          setProgressionStatuses(cached.progressionStatuses);
+        if (cached.retentionSettings)
+          setRetentionSettings(cached.retentionSettings);
+        if (Array.isArray(cached.checklists)) setChecklists(cached.checklists);
+        if (Array.isArray(cached.runs)) setRuns(cached.runs);
+        if (Array.isArray(cached.attachments))
+          setAttachments(cached.attachments);
+        if (Array.isArray(cached.customNodes))
+          setCustomNodes(cached.customNodes);
+        setLoading(false);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+
+    const cachedUser = readCachedUser();
+    let hydratedCache = false;
+    if (cachedUser) {
+      applyLoadedUser(cachedUser);
+      setAuthLoading(false);
+      hydratedCache = hydrateQaCache();
+    }
+
     (async () => {
       const user = await refreshCurrentUser();
       if (!active) return;
       if (!user) {
+        writeCachedUser(null);
+        try {
+          sessionStorage.removeItem(QA_SESSION_CACHE_KEY);
+        } catch {
+          // ignore
+        }
         setLoading(false);
         return;
       }
-      try {
-        const raw = sessionStorage.getItem(QA_SESSION_CACHE_KEY);
-        if (raw) {
-          const cached = JSON.parse(raw) as Partial<QaSessionSnapshot>;
-          if (Array.isArray(cached.developers)) setDevelopers(cached.developers);
-          if (Array.isArray(cached.devices)) setDevices(cached.devices);
-          if (Array.isArray(cached.azureMembers))
-            setAzureMembers(cached.azureMembers);
-          if (Array.isArray(cached.screenReviews))
-            setScreenReviews(cached.screenReviews);
-          if (Array.isArray(cached.progressionStatuses))
-            setProgressionStatuses(cached.progressionStatuses);
-          if (cached.retentionSettings)
-            setRetentionSettings(cached.retentionSettings);
-          if (Array.isArray(cached.checklists)) setChecklists(cached.checklists);
-          if (Array.isArray(cached.runs)) setRuns(cached.runs);
-          if (Array.isArray(cached.attachments))
-            setAttachments(cached.attachments);
-          if (Array.isArray(cached.customNodes))
-            setCustomNodes(cached.customNodes);
-          setLoading(false);
-        }
-      } catch {
-        // ignore storage errors
+      if (!hydratedCache) {
+        hydrateQaCache();
       }
       void refreshAll();
     })();
     return () => {
       active = false;
     };
-  }, [refreshCurrentUser, refreshAll]);
+  }, [applyLoadedUser, refreshCurrentUser, refreshAll]);
 
   useEffect(() => {
     try {

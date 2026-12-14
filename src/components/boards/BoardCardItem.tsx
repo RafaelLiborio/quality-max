@@ -50,12 +50,19 @@ interface BoardCardItemProps {
   childBugs?: QaBoardCard[];
   parentCard?: QaBoardCard | null;
   isPostQaOrDone?: boolean;
+  todayDateKey?: string;
   isDragging?: boolean;
   onDragStart: (e: React.DragEvent<HTMLDivElement>, cardId: string) => void;
   onDragEnd: () => void;
   onSelectCard: (card: QaBoardCard) => void;
   onLaunchBug?: (card: QaBoardCard) => void;
 }
+
+const EMPTY_CHILD_BUGS: QaBoardCard[] = [];
+const DAY_MONTH_FMT = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+});
 
 function extractMediaDedupeKey(raw: string): string {
   if (!raw) return "";
@@ -79,10 +86,7 @@ function extractMediaDedupeKey(raw: string): string {
 function formatDayMonth(iso?: string | null): string {
   if (!iso) return "";
   try {
-    return new Intl.DateTimeFormat("pt-BR", {
-      day: "2-digit",
-      month: "2-digit",
-    }).format(new Date(iso));
+    return DAY_MONTH_FMT.format(new Date(iso));
   } catch {
     return "";
   }
@@ -92,9 +96,10 @@ export const BoardCardItem = React.memo(function BoardCardItem({
   card,
   developer,
   progressionStatus,
-  childBugs = [],
+  childBugs = EMPTY_CHILD_BUGS,
   parentCard = null,
   isPostQaOrDone = false,
+  todayDateKey,
   isDragging,
   onDragStart,
   onDragEnd,
@@ -173,7 +178,7 @@ export const BoardCardItem = React.memo(function BoardCardItem({
   const dueDateKey = card.due_date ? card.due_date.slice(0, 10) : "";
   const dueOverdueDays =
     dueDateKey && card.due_date_owner === "qa" && !isPostQaOrDone
-      ? diffDateKeysDays(getBrDateKey(new Date()), dueDateKey)
+      ? diffDateKeysDays(todayDateKey || getBrDateKey(new Date()), dueDateKey)
       : 0;
 
   const TypeIcon =
@@ -206,6 +211,7 @@ export const BoardCardItem = React.memo(function BoardCardItem({
       }}
       className={cn(
         "group cursor-grab bg-[var(--gmax-surface)] transition-all duration-200 select-none active:cursor-grabbing",
+        "[content-visibility:auto] [contain-intrinsic-size:auto_220px]",
         "hover:-translate-y-0.5 hover:border-[var(--gmax-blue)]/65 hover:shadow-md",
         isDragging && "scale-[0.97] opacity-45"
       )}
@@ -299,6 +305,7 @@ export const BoardCardItem = React.memo(function BoardCardItem({
                 src={firstImageUrl}
                 alt="Print anexado"
                 loading="lazy"
+                decoding="async"
                 className="h-24 w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
               />
               {totalImages > 1 && (

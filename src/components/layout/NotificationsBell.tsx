@@ -31,9 +31,11 @@ export function NotificationsBell() {
 
   const containerRef = useRef<HTMLDivElement | null>(null);
 
+  const currentUserId = currentUser?.id ?? null;
+
   const loadNotifications = useCallback(
     async (silent = true) => {
-      if (!currentUser) return;
+      if (!currentUserId) return;
       if (!silent) setLoading(true);
       try {
         const res = await fetch("/api/notifications", {
@@ -60,11 +62,11 @@ export function NotificationsBell() {
         if (!silent) setLoading(false);
       }
     },
-    [currentUser]
+    [currentUserId]
   );
 
   useEffect(() => {
-    if (!currentUser) {
+    if (!currentUserId) {
       setNotifications([]);
       setUnreadCount(0);
       return;
@@ -93,7 +95,7 @@ export function NotificationsBell() {
       window.removeEventListener("qa:notifications-updated", onRefreshEvent);
       window.removeEventListener("focus", onFocus);
     };
-  }, [currentUser, loadNotifications]);
+  }, [currentUserId, loadNotifications]);
 
   useEffect(() => {
     if (!open) return;

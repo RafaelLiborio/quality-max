@@ -35,30 +35,29 @@ const QA_BOOT_STEPS = [
 
 export function QaSplashLoader() {
   const { loading, darkMode, accentColor } = useQa();
-  const [visible, setVisible] = useState(true);
+  const [visible, setVisible] = useState(loading);
   const [step, setStep] = useState<0 | 1 | 2 | 3>(0);
-  const [minDurationMet, setMinDurationMet] = useState(false);
 
-  // Sequência de inicialização QA + suporte a prefers-reduced-motion e Escape
+  // Sequência rápida de feedback visual apenas enquanto dados carregam (sem espera artificial)
   useEffect(() => {
+    if (!visible) return;
+
     const reducedMotion =
       typeof window !== "undefined" &&
       window.matchMedia?.("(prefers-reduced-motion: reduce)").matches;
 
     if (reducedMotion) {
       setStep(3);
-      const t = setTimeout(() => {
-        setMinDurationMet(true);
+      if (!loading) {
         setVisible(false);
-      }, 260);
-      return () => clearTimeout(t);
+      }
+      return;
     }
 
-    const t1 = setTimeout(() => setStep(1), 220);
-    const t2 = setTimeout(() => setStep(2), 620);
-    const t3 = setTimeout(() => setStep(3), 1020);
-    const tMin = setTimeout(() => setMinDurationMet(true), 1550);
-    const tCap = setTimeout(() => setVisible(false), 2500);
+    const t1 = setTimeout(() => setStep(1), 120);
+    const t2 = setTimeout(() => setStep(2), 320);
+    const t3 = setTimeout(() => setStep(3), 520);
+    const tCap = setTimeout(() => setVisible(false), 900);
 
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -71,17 +70,16 @@ export function QaSplashLoader() {
       clearTimeout(t1);
       clearTimeout(t2);
       clearTimeout(t3);
-      clearTimeout(tMin);
       clearTimeout(tCap);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, []);
+  }, [visible, loading]);
 
   useEffect(() => {
-    if (visible && minDurationMet && !loading) {
+    if (visible && !loading) {
       setVisible(false);
     }
-  }, [visible, minDurationMet, loading]);
+  }, [visible, loading]);
 
   const verified = step >= 3;
   const progressPct =
@@ -101,8 +99,8 @@ export function QaSplashLoader() {
           key="qa-splash-loader"
           initial={{ opacity: 1 }}
           animate={{ opacity: 1 }}
-          exit={{ opacity: 0, scale: 1.03, y: -10 }}
-          transition={{ duration: 0.42, ease: [0.22, 1, 0.36, 1] }}
+          exit={{ opacity: 0, scale: 1.02 }}
+          transition={{ duration: 0.18, ease: [0.22, 1, 0.36, 1] }}
           aria-label="Carregando Quality Max QA"
           role="status"
           className="fixed inset-0 z-[100] flex flex-col items-center justify-center overflow-hidden bg-[var(--gmax-bg)] px-6 select-none"

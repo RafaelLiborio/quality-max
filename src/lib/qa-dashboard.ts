@@ -3,6 +3,19 @@ import type { QaBoardCard, QaBoardColumn } from "./types";
 const BR_TIMEZONE = "America/Sao_Paulo";
 const MS_PER_DAY = 24 * 60 * 60 * 1000;
 
+const BR_DATE_KEY_FMT = new Intl.DateTimeFormat("en-CA", {
+  timeZone: BR_TIMEZONE,
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+
+const MONTH_LABEL_FMT = new Intl.DateTimeFormat("pt-BR", {
+  month: "long",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
 export function normalizeColTitle(value?: string | null): string {
   return (value || "")
     .normalize("NFD")
@@ -45,12 +58,7 @@ export function isPostQaOrDoneCol(col?: QaBoardColumn | null): boolean {
 export function getBrDateKey(input: Date | string = new Date()): string {
   const date = typeof input === "string" ? new Date(input) : input;
   if (Number.isNaN(date.getTime())) return getBrDateKey(new Date());
-  const parts = new Intl.DateTimeFormat("en-CA", {
-    timeZone: BR_TIMEZONE,
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).formatToParts(date);
+  const parts = BR_DATE_KEY_FMT.formatToParts(date);
   const y = parts.find((p) => p.type === "year")?.value ?? "2026";
   const m = parts.find((p) => p.type === "month")?.value ?? "01";
   const d = parts.find((p) => p.type === "day")?.value ?? "01";
@@ -107,11 +115,7 @@ export function getMonthDaysInfo(monthKey: string): {
   const year = Number(yStr) || 2026;
   const month = Number(mStr) || 1;
   const daysInMonth = new Date(Date.UTC(year, month, 0)).getUTCDate();
-  const monthName = new Intl.DateTimeFormat("pt-BR", {
-    month: "long",
-    year: "numeric",
-    timeZone: "UTC",
-  }).format(new Date(Date.UTC(year, month - 1, 15)));
+  const monthName = MONTH_LABEL_FMT.format(new Date(Date.UTC(year, month - 1, 15)));
   return {
     year,
     month,

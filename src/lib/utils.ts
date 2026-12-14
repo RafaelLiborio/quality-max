@@ -16,16 +16,25 @@ export function formatBytes(bytes: number): string {
   return `${val.toFixed(index === 0 ? 0 : 1)} ${units[index]}`;
 }
 
+const DATE_TIME_BR_FMT = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
+const SHORT_DATE_BR_FMT = new Intl.DateTimeFormat("pt-BR", {
+  day: "2-digit",
+  month: "2-digit",
+  hour: "2-digit",
+  minute: "2-digit",
+});
+
 export function formatDateTimeBr(iso?: string | null): string {
   if (!iso) return "—";
   try {
-    return new Intl.DateTimeFormat("pt-BR", {
-      day: "2-digit",
-      month: "2-digit",
-      year: "numeric",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(iso));
+    return DATE_TIME_BR_FMT.format(new Date(iso));
   } catch {
     return iso;
   }
@@ -34,12 +43,7 @@ export function formatDateTimeBr(iso?: string | null): string {
 export function formatShortDateBr(iso?: string | null): string {
   if (!iso) return "—";
   try {
-    return new Intl.DateTimeFormat("pt-BR", {
-      day: "2-digit",
-      month: "2-digit",
-      hour: "2-digit",
-      minute: "2-digit",
-    }).format(new Date(iso));
+    return SHORT_DATE_BR_FMT.format(new Date(iso));
   } catch {
     return iso;
   }

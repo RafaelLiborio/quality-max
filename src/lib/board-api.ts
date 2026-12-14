@@ -38,57 +38,66 @@ export interface BoardDataSnapshot {
 
 const BOARD_SESSION_CACHE_KEY = "qualitymax_board_cache_v1";
 let boardMemoryCache: BoardDataSnapshot | null = null;
+let dashboardMemoryCache: BoardDataSnapshot | null = null;
+let boardFetchInFlight: Promise<BoardDataSnapshot> | null = null;
+let dashboardFetchInFlight: Promise<BoardDataSnapshot> | null = null;
 
 export function getBoardMemoryCache(): BoardDataSnapshot | null {
-  if (boardMemoryCache) return boardMemoryCache;
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = sessionStorage.getItem(BOARD_SESSION_CACHE_KEY);
-    if (raw) {
-      const parsed = JSON.parse(raw) as BoardDataSnapshot;
-      if (parsed && Array.isArray(parsed.columns) && Array.isArray(parsed.cards)) {
-        boardMemoryCache = parsed;
-        return parsed;
-      }
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return null;
+  return boardMemoryCache;
 }
 
 export function setBoardMemoryCache(data: BoardDataSnapshot | null): void {
   if (!data) {
     boardMemoryCache = null;
-    if (typeof window !== "undefined") {
-      try {
-        sessionStorage.removeItem(BOARD_SESSION_CACHE_KEY);
-      } catch {
-        // ignore
-      }
-    }
     return;
   }
-  const snapshot: BoardDataSnapshot = {
+  boardMemoryCache = {
     ...data,
     fetchedAt: data.fetchedAt ?? Date.now(),
   };
-  boardMemoryCache = snapshot;
-  if (typeof window !== "undefined") {
-    try {
-      sessionStorage.setItem(BOARD_SESSION_CACHE_KEY, JSON.stringify(snapshot));
-    } catch {
-      // ignore storage quota errors
-    }
+}
+
+export function getDashboardMemoryCache(): BoardDataSnapshot | null {
+  if (
+    boardMemoryCache &&
+    (boardMemoryCache.fetchedAt ?? 0) >= (dashboardMemoryCache?.fetchedAt ?? 0)
+  ) {
+    return boardMemoryCache;
   }
+  return dashboardMemoryCache;
+}
+
+export function setDashboardMemoryCache(data: BoardDataSnapshot | null): void {
+  if (!data) {
+    dashboardMemoryCache = null;
+    return;
+  }
+  dashboardMemoryCache = {
+    ...data,
+    fetchedAt: data.fetchedAt ?? Date.now(),
+  };
 }
 
 export function clearBoardMemoryCache(): void {
-  setBoardMemoryCache(null);
+  boardMemoryCache = null;
+  dashboardMemoryCache = null;
+  if (typeof window !== "undefined") {
+    try {
+      sessionStorage.removeItem(BOARD_SESSION_CACHE_KEY);
+    } catch {
+      // ignore
+    }
+  }
 }
 
 export function isBoardCacheFresh(maxAgeMs = 20000): boolean {
   const cached = getBoardMemoryCache();
+  if (!cached || !cached.fetchedAt) return false;
+  return Date.now() - cached.fetchedAt < maxAgeMs;
+}
+
+export function isDashboardCacheFresh(maxAgeMs = 30000): boolean {
+  const cached = getDashboardMemoryCache();
   if (!cached || !cached.fetchedAt) return false;
   return Date.now() - cached.fetchedAt < maxAgeMs;
 }
@@ -147,56 +156,148 @@ export async function fetchBoardData(): Promise<{
   lanes: QaBoardLane[];
   cards: QaBoardCard[];
 }> {
-  const [colsRes, cardsRes, attsRes, histRes] = await Promise.all([
-    supabase
-      .from("qa_board_columns")
-      .select("*")
-      .order("position", { ascending: true }),
-    supabase
-      .from("qa_board_cards")
-      .select("*")
-      .order("position", { ascending: true })
-      .order("created_at", { ascending: false }),
-    supabase
-      .from("qa_board_card_attachments")
-      .select("*")
-      .order("created_at", { ascending: true }),
-    supabase
-      .from("qa_board_card_history")
-      .select("*")
-      .order("created_at", { ascending: false }),
-  ]);
-
-  if (colsRes.error) throw colsRes.error;
-  if (cardsRes.error) throw cardsRes.error;
-  if (attsRes.error) throw attsRes.error;
-  if (histRes.error) throw histRes.error;
-
-  const attsByCard = new Map<string, QaBoardCardAttachment[]>();
-  for (const att of (attsRes.data ?? []) as QaBoardCardAttachment[]) {
-    const arr = attsByCard.get(att.card_id) ?? [];
-    arr.push(att);
-    attsByCard.set(att.card_id, arr);
+  if (boardFetchInFlight) {
+    return boardFetchInFlight;
   }
 
-  const histByCard = new Map<string, QaBoardCardHistory[]>();
-  for (const h of (histRes.data ?? []) as QaBoardCardHistory[]) {
-    const arr = histByCard.get(h.card_id) ?? [];
-    arr.push(h);
-    histByCard.set(h.card_id, arr);
+  boardFetchInFlight = (async () => {
+    const [colsRes, cardsRes, attsRes, histRes] = await Promise.all([
+      supabase
+        .from("qa_board_columns")
+        .select("*")
+        .order("position", { ascending: true }),
+      supabase
+        .from("qa_board_cards")
+        .select("*")
+        .order("position", { ascending: true })
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("qa_board_card_attachments")
+        .select("*")
+        .order("created_at", { ascending: true }),
+      supabase
+        .from("qa_board_card_history")
+        .select("*")
+        .order("created_at", { ascending: false }),
+    ]);
+
+    if (colsRes.error) throw colsRes.error;
+    if (cardsRes.error) throw cardsRes.error;
+    if (attsRes.error) throw attsRes.error;
+    if (histRes.error) throw histRes.error;
+
+    const attsByCard = new Map<string, QaBoardCardAttachment[]>();
+    for (const att of (attsRes.data ?? []) as QaBoardCardAttachment[]) {
+      const arr = attsByCard.get(att.card_id) ?? [];
+      arr.push(att);
+      attsByCard.set(att.card_id, arr);
+    }
+
+    const histByCard = new Map<string, QaBoardCardHistory[]>();
+    for (const h of (histRes.data ?? []) as QaBoardCardHistory[]) {
+      const arr = histByCard.get(h.card_id) ?? [];
+      arr.push(h);
+      histByCard.set(h.card_id, arr);
+    }
+
+    const cards = ((cardsRes.data ?? []) as QaBoardCard[]).map((c) => ({
+      ...c,
+      attachments: attsByCard.get(c.id) ?? [],
+      history: histByCard.get(c.id) ?? [],
+    }));
+
+    return {
+      columns: (colsRes.data ?? []) as QaBoardColumn[],
+      lanes: [],
+      cards,
+    };
+  })().finally(() => {
+    boardFetchInFlight = null;
+  });
+
+  return boardFetchInFlight;
+}
+
+export async function fetchDashboardBoardData(): Promise<BoardDataSnapshot> {
+  if (dashboardFetchInFlight) {
+    return dashboardFetchInFlight;
   }
 
-  const cards = ((cardsRes.data ?? []) as QaBoardCard[]).map((c) => ({
-    ...c,
-    attachments: attsByCard.get(c.id) ?? [],
-    history: histByCard.get(c.id) ?? [],
-  }));
+  dashboardFetchInFlight = (async () => {
+    const [colsRes, cardsRes, histRes] = await Promise.all([
+      supabase
+        .from("qa_board_columns")
+        .select(
+          "id, title, slug, color, wip_limit, position, is_done, created_at, updated_at"
+        )
+        .order("position", { ascending: true }),
+      supabase
+        .from("qa_board_cards")
+        .select(
+          "id, code, column_id, lane_id, title, work_item_type, priority, screen_key, screen_name, module_name, developer_id, qa_responsible_name, qa_responsible_email, parent_card_id, azure_parent_work_item_id, occurred_at, due_date, due_date_owner, azure_work_item_id, position, created_at, updated_at"
+        )
+        .order("position", { ascending: true })
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("qa_board_card_history")
+        .select(
+          "id, card_id, action, from_column_title, to_column_title, created_at"
+        )
+        .eq("action", "movido")
+        .order("created_at", { ascending: false }),
+    ]);
 
-  return {
-    columns: (colsRes.data ?? []) as QaBoardColumn[],
-    lanes: [],
-    cards,
-  };
+    if (colsRes.error) throw colsRes.error;
+    if (cardsRes.error) throw cardsRes.error;
+    if (histRes.error) throw histRes.error;
+
+    const histByCard = new Map<string, QaBoardCardHistory[]>();
+    for (const h of (histRes.data ?? []) as Array<{
+      id: string;
+      card_id: string;
+      action: string;
+      from_column_title: string | null;
+      to_column_title: string | null;
+      created_at: string;
+    }>) {
+      const arr = histByCard.get(h.card_id) ?? [];
+      arr.push({
+        id: h.id,
+        card_id: h.card_id,
+        action: h.action,
+        summary: "",
+        from_column_title: h.from_column_title,
+        to_column_title: h.to_column_title,
+        from_lane_title: null,
+        to_lane_title: null,
+        developer_id: null,
+        changed_by: "",
+        created_at: h.created_at,
+      });
+      histByCard.set(h.card_id, arr);
+    }
+
+    const cards: QaBoardCard[] = ((cardsRes.data ?? []) as Array<
+      Omit<QaBoardCard, "description" | "tags" | "attachments" | "history">
+    >).map((c) => ({
+      ...c,
+      description: "",
+      tags: [],
+      attachments: [],
+      history: histByCard.get(c.id) ?? [],
+    }));
+
+    return {
+      columns: (colsRes.data ?? []) as QaBoardColumn[],
+      lanes: [],
+      cards,
+      fetchedAt: Date.now(),
+    };
+  })().finally(() => {
+    dashboardFetchInFlight = null;
+  });
+
+  return dashboardFetchInFlight;
 }
 
 // ============================================================================

@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { supabase } from "@/lib/supabase";
 import {
+  invalidateAzureSettingsCache,
   loadAzureSettingsRow,
   toPublicAzureSettings,
 } from "@/lib/azure-devops";
@@ -39,7 +40,7 @@ export async function POST(req: Request) {
       auto_push_new_cards?: boolean;
     };
 
-    const existing = await loadAzureSettingsRow();
+    const existing = await loadAzureSettingsRow({ bypassCache: true });
     const now = new Date().toISOString();
 
     const nextPat = body.clear_pat
@@ -72,6 +73,8 @@ export async function POST(req: Request) {
       .single();
 
     if (error) throw error;
+
+    invalidateAzureSettingsCache();
 
     return NextResponse.json(
       toPublicAzureSettings(data as typeof existing)

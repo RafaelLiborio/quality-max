@@ -1,6 +1,15 @@
 "use client";
 
-import React, { Suspense, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, {
+  Suspense,
+  useCallback,
+  useDeferredValue,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
@@ -19,18 +28,11 @@ import {
 import { useQa } from "@/context/QaContext";
 import { Badge } from "@/components/ui/badge";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
-import { AzureDevOpsConfigModal } from "@/components/boards/AzureDevOpsConfigModal";
 import { BoardCardItem } from "@/components/boards/BoardCardItem";
-import { BoardCardDrawer } from "@/components/boards/BoardCardDrawer";
-import { BoardColumnsConfigDrawer } from "@/components/boards/BoardColumnsConfigDrawer";
-import { BoardHistoryView } from "@/components/boards/BoardHistoryView";
 import {
   BoardWorkspaceFilter,
   useBoardWorkspaceState,
 } from "@/components/boards/BoardWorkspaceFilter";
-import { TeamsConfigModal } from "@/components/boards/TeamsConfigModal";
-import { TeamsDesktopPostModal } from "@/components/boards/TeamsDesktopPostModal";
-import { RetentionConfigModal } from "@/components/qa/RetentionConfigModal";
 import type { TeamsPostDraft } from "@/lib/teams-links";
 import {
   fetchAzureDevOpsConfig,
@@ -44,7 +46,7 @@ import {
   syncAzureDevOpsBoardClient,
 } from "@/lib/board-api";
 import { describeBoardRetention, isBoardCardExpired } from "@/lib/retention";
-import { isPostQaOrDoneCol } from "@/lib/qa-dashboard";
+import { getBrDateKey, isPostQaOrDoneCol } from "@/lib/qa-dashboard";
 import {
   BOARD_TYPE_META,
   type QaAzureDevOpsSettingsPublic,
@@ -54,7 +56,59 @@ import {
   type QaTeamsSettingsPublic,
   type QaTeamsSettingsSummary,
 } from "@/lib/types";
-import { cn, matchesSearchQuery } from "@/lib/utils";
+import { cn, normalizeSearchText } from "@/lib/utils";
+
+const EMPTY_CHILD_BUGS: QaBoardCard[] = [];
+
+const BoardCardDrawer = dynamic(
+  () =>
+    import("@/components/boards/BoardCardDrawer").then(
+      (m) => m.BoardCardDrawer
+    ),
+  { ssr: false }
+);
+const BoardColumnsConfigDrawer = dynamic(
+  () =>
+    import("@/components/boards/BoardColumnsConfigDrawer").then(
+      (m) => m.BoardColumnsConfigDrawer
+    ),
+  { ssr: false }
+);
+const BoardHistoryView = dynamic(
+  () =>
+    import("@/components/boards/BoardHistoryView").then(
+      (m) => m.BoardHistoryView
+    ),
+  { ssr: false }
+);
+const AzureDevOpsConfigModal = dynamic(
+  () =>
+    import("@/components/boards/AzureDevOpsConfigModal").then(
+      (m) => m.AzureDevOpsConfigModal
+    ),
+  { ssr: false }
+);
+const TeamsConfigModal = dynamic(
+  () =>
+    import("@/components/boards/TeamsConfigModal").then(
+      (m) => m.TeamsConfigModal
+    ),
+  { ssr: false }
+);
+const TeamsDesktopPostModal = dynamic(
+  () =>
+    import("@/components/boards/TeamsDesktopPostModal").then(
+      (m) => m.TeamsDesktopPostModal
+    ),
+  { ssr: false }
+);
+const RetentionConfigModal = dynamic(
+  () =>
+    import("@/components/qa/RetentionConfigModal").then(
+      (m) => m.RetentionConfigModal
+    ),
+  { ssr: false }
+);
 
 function BoardsWorkspaceInner() {
   const searchParams = useSearchParams();
@@ -117,10 +171,16 @@ function BoardsWorkspaceInner() {
 
   // Modais / Drawers
   const [cardModalOpen, setCardModalOpen] = useState(false);
+  const [cardDrawerMounted, setCardDrawerMounted] = useState(false);
   const [editingCardId, setEditingCardId] = useState<string | null>(null);
   const [bugParentCard, setBugParentCard] = useState<QaBoardCard | null>(null);
   const [defaultColForNew, setDefaultColForNew] = useState("");
   const [columnsDrawerOpen, setColumnsDrawerOpen] = useState(false);
+  const todayDateKey = useMemo(() => getBrDateKey(new Date()), []);
+
+  useEffect(() => {
+    if (cardModalOpen) setCardDrawerMounted(true);
+  }, [cardModalOpen]);
 
   const { visibleColumnIds, setVisibleColumnIds } =
     useBoardWorkspaceState(columns);
@@ -325,31 +385,37 @@ function BoardsWorkspaceInner() {
     return map;
   }, [activeBoardCards, resolveParentCard]);
 
-  const matchesFilters = useCallback(
-    (
-      c: QaBoardCard,
-      ignoreKey?: "module" | "screen" | "progression" | "dev" | "type"
-    ) => {
-      const children = childBugsByParentId.get(c.id) ?? [];
+  const deferredSearchQuery = useDeferredValue(searchQuery);
 
-      if (searchQuery.trim()) {
-        const devName = c.developer_id
-          ? devMap.get(c.developer_id)?.name ?? ""
+  const normalizedSearchTokens = useMemo(() => {
+    const q = normalizeSearchText(deferredSearchQuery);
+    return q ? q.split(/\s+/).filter(Boolean) : [];
+  }, [deferredSearchQuery]);
+
+  const searchIndexByCardId = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const c of activeBoardCards) {
+      const children = childBugsByParentId.get(c.id) ?? EMPTY_CHILD_BUGS;
+      const devName = c.developer_id
+        ? devMap.get(c.developer_id)?.name ?? ""
+        : "";
+      const devopsQueryStr =
+        c.azure_work_item_id != null
+          ? `#${c.azure_work_item_id} ${c.azure_work_item_id}`
           : "";
-        const devopsQueryStr =
-          c.azure_work_item_id != null
-            ? `#${c.azure_work_item_id} ${c.azure_work_item_id}`
-            : "";
-        const childSearchBlob = children
-          .map(
-            (b) =>
-              `#${b.code} ${b.azure_work_item_id ? `#${b.azure_work_item_id}` : ""} ${b.title} ${b.qa_responsible_name ?? ""}`
-          )
-          .join(" ");
-        const ok = matchesSearchQuery(
-          searchQuery,
+      const childSearchBlob = children
+        .map(
+          (b) =>
+            `#${b.code} ${b.azure_work_item_id ? `#${b.azure_work_item_id}` : ""} ${b.title} ${b.qa_responsible_name ?? ""}`
+        )
+        .join(" ");
+      const plainDesc = (c.description || "")
+        .replace(/data:image\/[^"'\s)]+/gi, "")
+        .replace(/<[^>]+>/g, " ");
+      const indexed = normalizeSearchText(
+        [
           c.title,
-          c.description,
+          plainDesc,
           c.screen_name,
           getCardModuleName(c),
           `#${c.code}`,
@@ -358,9 +424,28 @@ function BoardsWorkspaceInner() {
           c.qa_responsible_name,
           c.qa_responsible_email,
           (c.tags ?? []).join(" "),
-          childSearchBlob
-        );
-        if (!ok) return false;
+          childSearchBlob,
+        ]
+          .filter(Boolean)
+          .join(" ")
+      );
+      map.set(c.id, indexed);
+    }
+    return map;
+  }, [activeBoardCards, childBugsByParentId, devMap, getCardModuleName]);
+
+  const matchesFilters = useCallback(
+    (
+      c: QaBoardCard,
+      ignoreKey?: "module" | "screen" | "progression" | "dev" | "type"
+    ) => {
+      const children = childBugsByParentId.get(c.id) ?? EMPTY_CHILD_BUGS;
+
+      if (normalizedSearchTokens.length > 0) {
+        const haystack = searchIndexByCardId.get(c.id) ?? "";
+        if (!normalizedSearchTokens.every((token) => haystack.includes(token))) {
+          return false;
+        }
       }
 
       if (ignoreKey !== "module" && moduleFilter !== "all") {
@@ -409,13 +494,13 @@ function BoardsWorkspaceInner() {
       return true;
     },
     [
-      searchQuery,
+      normalizedSearchTokens,
+      searchIndexByCardId,
       moduleFilter,
       screenFilter,
       progressionFilter,
       devFilter,
       typeFilter,
-      devMap,
       childBugsByParentId,
       getCardModuleName,
       getScreenProgressionStatus,
@@ -1300,9 +1385,12 @@ function BoardsWorkspaceInner() {
                             ? getScreenProgressionStatus(card.screen_key)
                             : null
                         }
-                        childBugs={childBugsByParentId.get(card.id) ?? []}
+                        childBugs={
+                          childBugsByParentId.get(card.id) ?? EMPTY_CHILD_BUGS
+                        }
                         parentCard={resolveParentCard(card)}
                         isPostQaOrDone={isPostQaOrDoneCol(col)}
+                        todayDateKey={todayDateKey}
                         isDragging={dragCardId === card.id}
                         onDragStart={handleDragStart}
                         onDragEnd={handleDragEnd}
@@ -1346,58 +1434,70 @@ function BoardsWorkspaceInner() {
       )}
 
       {/* Modal Criar / Editar Card */}
-      <BoardCardDrawer
-        open={cardModalOpen}
-        card={editingCard}
-        columns={columns}
-        defaultColumnId={defaultColForNew}
-        defaultScreenKey={screenFilter}
-        parentCardForBug={bugParentCard}
-        allCards={cards}
-        azureConfig={azureConfig}
-        teamsConfig={teamsConfig}
-        onClose={handleCloseCardModal}
-        onSaved={handleBoardReload}
-        onSwitchToCard={openExistingCard}
-        onStartLaunchBug={openLaunchBugModal}
-        onOpenTeamsDesktopPost={setTeamsPostDraft}
-      />
+      {cardDrawerMounted && (
+        <BoardCardDrawer
+          open={cardModalOpen}
+          card={editingCard}
+          columns={columns}
+          defaultColumnId={defaultColForNew}
+          defaultScreenKey={screenFilter}
+          parentCardForBug={bugParentCard}
+          allCards={cards}
+          azureConfig={azureConfig}
+          teamsConfig={teamsConfig}
+          onClose={handleCloseCardModal}
+          onSaved={handleBoardReload}
+          onSwitchToCard={openExistingCard}
+          onStartLaunchBug={openLaunchBugModal}
+          onOpenTeamsDesktopPost={setTeamsPostDraft}
+        />
+      )}
 
       {/* Drawer Configuração das Colunas */}
-      <BoardColumnsConfigDrawer
-        open={columnsDrawerOpen}
-        columns={columns}
-        cards={cards}
-        onClose={handleCloseColumnsDrawer}
-        onUpdated={handleBoardReload}
-      />
+      {columnsDrawerOpen && (
+        <BoardColumnsConfigDrawer
+          open={columnsDrawerOpen}
+          columns={columns}
+          cards={cards}
+          onClose={handleCloseColumnsDrawer}
+          onUpdated={handleBoardReload}
+        />
+      )}
 
-      <RetentionConfigModal
-        open={retentionModalOpen}
-        onClose={() => setRetentionModalOpen(false)}
-      />
+      {retentionModalOpen && (
+        <RetentionConfigModal
+          open={retentionModalOpen}
+          onClose={() => setRetentionModalOpen(false)}
+        />
+      )}
 
-      <AzureDevOpsConfigModal
-        open={azureModalOpen}
-        config={azureConfig}
-        pendingLocalCount={pendingLocalForAzureCount}
-        onClose={() => setAzureModalOpen(false)}
-        onConfigUpdated={setAzureConfig}
-        onSynced={handleBoardReload}
-      />
+      {azureModalOpen && (
+        <AzureDevOpsConfigModal
+          open={azureModalOpen}
+          config={azureConfig}
+          pendingLocalCount={pendingLocalForAzureCount}
+          onClose={() => setAzureModalOpen(false)}
+          onConfigUpdated={setAzureConfig}
+          onSynced={handleBoardReload}
+        />
+      )}
 
-      <TeamsConfigModal
-        open={teamsModalOpen}
-        config={teamsConfig}
-        onClose={() => setTeamsModalOpen(false)}
-        onConfigUpdated={setTeamsConfig}
-      />
+      {teamsModalOpen && (
+        <TeamsConfigModal
+          open={teamsModalOpen}
+          config={teamsConfig}
+          onClose={() => setTeamsModalOpen(false)}
+          onConfigUpdated={setTeamsConfig}
+        />
+      )}
 
-      <TeamsDesktopPostModal
-        post={teamsPostDraft}
-        channelName={teamsConfig?.channel_name || "Cards"}
-        onClose={() => setTeamsPostDraft(null)}
-      />
+      {teamsPostDraft && (
+        <TeamsDesktopPostModal
+          post={teamsPostDraft}
+          channelName={teamsConfig?.channel_name || "Cards"}
+          onClose={() => setTeamsPostDraft(null)}
+        />
+      )}
     </div>
   );
 }

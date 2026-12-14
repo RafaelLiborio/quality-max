@@ -15,9 +15,10 @@ import {
 import type { SelectOption } from "@/components/ui/CustomSelect";
 import { useQa } from "@/context/QaContext";
 import {
-  fetchBoardData,
-  getBoardMemoryCache,
-  setBoardMemoryCache,
+  fetchDashboardBoardData,
+  getDashboardMemoryCache,
+  isDashboardCacheFresh,
+  setDashboardMemoryCache,
 } from "@/lib/board-api";
 import {
   addDaysToDateKey,
@@ -30,7 +31,7 @@ import type { QaBoardCard, QaBoardColumn } from "@/lib/types";
 
 export default function DashboardQaHomePage() {
   const { currentUser, notify } = useQa();
-  const initialCache = getBoardMemoryCache();
+  const initialCache = getDashboardMemoryCache();
 
   const todayKey = useMemo(() => getBrDateKey(new Date()), []);
   const [selectedDateKey, setSelectedDateKey] = useState(todayKey);
@@ -49,8 +50,8 @@ export default function DashboardQaHomePage() {
     async (silent = false) => {
       try {
         if (!silent) setLoading(true);
-        const data = await fetchBoardData();
-        setBoardMemoryCache(data);
+        const data = await fetchDashboardBoardData();
+        setDashboardMemoryCache(data);
         setColumns(data.columns);
         setCards(data.cards);
       } catch (err) {
@@ -68,7 +69,8 @@ export default function DashboardQaHomePage() {
   );
 
   useEffect(() => {
-    void loadBoard(Boolean(getBoardMemoryCache()));
+    if (isDashboardCacheFresh(30000)) return;
+    void loadBoard(Boolean(getDashboardMemoryCache()));
   }, [loadBoard]);
 
   const qaOptions: SelectOption[] = useMemo(() => {

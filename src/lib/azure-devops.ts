@@ -261,7 +261,27 @@ export function toPublicAzureSettings(
   };
 }
 
-export async function loadAzureSettingsRow(): Promise<QaAzureDevOpsSettingsRow> {
+const AZURE_SETTINGS_CACHE_TTL_MS = 60_000;
+let cachedAzureSettings: {
+  row: QaAzureDevOpsSettingsRow;
+  expiresAt: number;
+} | null = null;
+
+export function invalidateAzureSettingsCache(): void {
+  cachedAzureSettings = null;
+}
+
+export async function loadAzureSettingsRow(options?: {
+  bypassCache?: boolean;
+}): Promise<QaAzureDevOpsSettingsRow> {
+  if (
+    !options?.bypassCache &&
+    cachedAzureSettings &&
+    Date.now() < cachedAzureSettings.expiresAt
+  ) {
+    return cachedAzureSettings.row;
+  }
+
   const { data, error } = await supabase
     .from("qa_azure_devops_settings")
     .select("*")
@@ -269,7 +289,14 @@ export async function loadAzureSettingsRow(): Promise<QaAzureDevOpsSettingsRow> 
     .maybeSingle();
   if (error) throw error;
 
-  if (data) return data as QaAzureDevOpsSettingsRow;
+  if (data) {
+    const row = data as QaAzureDevOpsSettingsRow;
+    cachedAzureSettings = {
+      row,
+      expiresAt: Date.now() + AZURE_SETTINGS_CACHE_TTL_MS,
+    };
+    return row;
+  }
 
   const { data: created, error: insertErr } = await supabase
     .from("qa_azure_devops_settings")
@@ -277,7 +304,12 @@ export async function loadAzureSettingsRow(): Promise<QaAzureDevOpsSettingsRow> 
     .select("*")
     .single();
   if (insertErr) throw insertErr;
-  return created as QaAzureDevOpsSettingsRow;
+  const row = created as QaAzureDevOpsSettingsRow;
+  cachedAzureSettings = {
+    row,
+    expiresAt: Date.now() + AZURE_SETTINGS_CACHE_TTL_MS,
+  };
+  return row;
 }
 
 async function azureFetch<T>(
@@ -2249,6 +2281,7 @@ export async function syncAzureDevOpsBoard(options?: {
         updated_at: now,
       })
       .eq("id", "default");
+    invalidateAzureSettingsCache();
 
     return {
       boardName: boardMeta.boardName,
@@ -2271,6 +2304,7 @@ export async function syncAzureDevOpsBoard(options?: {
         updated_at: new Date().toISOString(),
       })
       .eq("id", "default");
+    invalidateAzureSettingsCache();
     throw err;
   }
 }
