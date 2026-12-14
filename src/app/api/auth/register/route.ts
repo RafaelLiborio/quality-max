@@ -1,7 +1,8 @@
+import crypto from "crypto";
 import { NextResponse } from "next/server";
+import { sendAccountApprovalEmail } from "@/lib/approval-email";
 import {
-  buildAuthSessionCookieHeader,
-  createAuthSessionToken,
+  getSessionUserFromRequest,
   hashPassword,
   normalizeAccentColor,
   normalizeThemeMode,
@@ -16,7 +17,10 @@ import {
   validateTeamsWebhookUrl,
 } from "@/lib/teams";
 import { validateTeamsChannelLink } from "@/lib/teams-links";
-import type { QaUserRegisterPayload } from "@/lib/types";
+import {
+  QA_USER_ROLE_OPTIONS,
+  type QaUserRegisterPayload,
+} from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -28,7 +32,10 @@ export async function POST(req: Request) {
     const body = (await req.json().catch(() => ({}))) as Partial<QaUserRegisterPayload>;
 
     const fullName = (body.full_name || "").trim();
-    const jobTitle = (body.job_title || "Analista de QA").trim() || "Analista de QA";
+    const rawRole = (body.job_title || "").trim();
+    const jobTitle = (QA_USER_ROLE_OPTIONS as readonly string[]).includes(rawRole)
+      ? rawRole
+      : "QA";
     const email = (body.email || "").trim().toLowerCase();
     const password = typeof body.password === "string" ? body.password : "";
     const avatarUrl =
@@ -71,7 +78,7 @@ export async function POST(req: Request) {
     }
     if (password.length < 6) {
       return NextResponse.json(
-        { ok: false, error: "A senha de acesso deve ter pelo menos 6 caracteres." },
+        { ok: false, error: "A senha deve ter pelo menos 6 caracteres." },
         { status: 400 }
       );
     }
@@ -80,7 +87,7 @@ export async function POST(req: Request) {
         {
           ok: false,
           error:
-            "Crie uma senha de segurança do botão Teams com pelo menos 4 caracteres.",
+            "Crie uma senha do botão Teams com pelo menos 4 caracteres.",
         },
         { status: 400 }
       );
@@ -123,7 +130,7 @@ export async function POST(req: Request) {
           return NextResponse.json(
             {
               ok: false,
-              error: "Informe o link do seu canal no Microsoft Teams Desktop.",
+              error: "Informe o link do seu canal no Microsoft Teams.",
             },
             { status: 400 }
           );
@@ -155,7 +162,7 @@ export async function POST(req: Request) {
             {
               ok: false,
               error:
-                "No modo E-mail do Canal, informe Servidor SMTP, Usuário e Senha/App Password.",
+                "No modo E-mail do canal, informe Servidor SMTP, Usuário e Senha.",
             },
             { status: 400 }
           );
@@ -172,6 +179,15 @@ export async function POST(req: Request) {
       }
     }
 
+    const sessionUser = await getSessionUserFromRequest(req);
+    const isAdminDirectCreate = Boolean(
+      sessionUser?.is_admin && !body.auto_login
+    );
+    const requiresApproval = !isAdminDirectCreate;
+    const approvalToken = requiresApproval
+      ? crypto.randomBytes(32).toString("hex")
+      : null;
+
     const now = new Date().toISOString();
     const { data: createdUser, error: insUserErr } = await serverDb
       .from("qa_users")
@@ -182,13 +198,17 @@ export async function POST(req: Request) {
         job_title: jobTitle,
         avatar_url: avatarUrl,
         is_admin: false,
-        active: true,
+        active: !requiresApproval,
+        approval_status: requiresApproval ? "pending" : "approved",
+        approval_token: approvalToken,
+        approved_at: requiresApproval ? null : now,
+        approved_by: requiresApproval ? null : sessionUser?.email ?? null,
         theme_mode: themeMode,
         accent_color: accentColor,
         pinned_screens: pinnedScreens,
         teams_password_hash: hashPassword(teamsSecurityPassword),
         use_legacy_teams_env: false,
-        last_login_at: body.auto_login ? now : null,
+        last_login_at: null,
       })
       .select("*")
       .single();
@@ -225,19 +245,41 @@ export async function POST(req: Request) {
       throw insTeamsErr;
     }
 
-    const res = NextResponse.json(
-      { ok: true, user: toPublicUser(newUser) },
-      { status: 201, headers: { "Cache-Control": "no-store" } }
-    );
+    let emailSent = false;
+    let emailError: string | undefined;
+    if (requiresApproval && approvalToken) {
+      const teamsModeLabel = !teamsEnabled
+        ? "Configurar depois"
+        : deliveryMode === "email"
+        ? `E-mail do canal (${channelName})`
+        : deliveryMode === "webhook"
+        ? `Webhook (${channelName})`
+        : `Teams Desktop (${channelName})`;
 
-    if (body.auto_login) {
-      const token = createAuthSessionToken(newUser.id);
-      if (token) {
-        res.headers.append("Set-Cookie", buildAuthSessionCookieHeader(token, req));
-      }
+      const mailRes = await sendAccountApprovalEmail({
+        req,
+        userId: newUser.id,
+        fullName: newUser.full_name,
+        email: newUser.email,
+        jobTitle: newUser.job_title,
+        avatarUrl: newUser.avatar_url,
+        teamsModeLabel,
+        approvalToken,
+      });
+      emailSent = mailRes.sent;
+      emailError = mailRes.error;
     }
 
-    return res;
+    return NextResponse.json(
+      {
+        ok: true,
+        pending_approval: requiresApproval,
+        email_sent: emailSent,
+        email_error: emailError,
+        user: toPublicUser(newUser),
+      },
+      { status: 201, headers: { "Cache-Control": "no-store" } }
+    );
   } catch (err) {
     return NextResponse.json(
       {

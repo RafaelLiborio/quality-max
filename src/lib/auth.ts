@@ -2,6 +2,7 @@ import crypto from "crypto";
 import { createClient } from "@supabase/supabase-js";
 import type {
   QaUserAccentColor,
+  QaUserApprovalStatus,
   QaUserPublic,
   QaUserThemeMode,
 } from "./types";
@@ -31,6 +32,10 @@ export interface QaUserRow {
   avatar_url: string | null;
   is_admin: boolean;
   active: boolean;
+  approval_status: QaUserApprovalStatus;
+  approval_token?: string | null;
+  approved_at?: string | null;
+  approved_by?: string | null;
   theme_mode: QaUserThemeMode;
   accent_color: QaUserAccentColor;
   pinned_screens: string[];
@@ -42,7 +47,8 @@ export interface QaUserRow {
 }
 
 export const AUTH_SESSION_COOKIE_NAME = "qmax_auth_session";
-const AUTH_SESSION_TTL_SECONDS = 60 * 60 * 24 * 14; // 14 dias
+export const AUTH_PERSISTENT_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 dias
+export const AUTH_EPHEMERAL_TTL_SECONDS = 60 * 60 * 12; // 12 horas
 const MAX_LOGIN_ATTEMPTS = 8;
 const LOGIN_LOCKOUT_MS = 15 * 60 * 1000;
 
@@ -163,7 +169,7 @@ function getAuthSessionSecret(): string | null {
 
 export function createAuthSessionToken(
   userId: string,
-  ttlSeconds = AUTH_SESSION_TTL_SECONDS
+  ttlSeconds = AUTH_PERSISTENT_TTL_SECONDS
 ): string | null {
   const secret = getAuthSessionSecret();
   if (!secret || !userId) return null;
@@ -251,7 +257,7 @@ export async function getSessionUserFromRequest(
 
   if (error || !data) return null;
   const user = data as QaUserRow;
-  if (!user.active) return null;
+  if (!user.active || user.approval_status !== "approved") return null;
   return user;
 }
 
@@ -265,12 +271,16 @@ function isHttpsRequest(req?: Request): boolean {
 export function buildAuthSessionCookieHeader(
   token: string,
   req?: Request,
-  maxAgeSec = AUTH_SESSION_TTL_SECONDS
+  options?: { persistent?: boolean; maxAgeSec?: number }
 ): string {
   const securePart = isHttpsRequest(req) ? "; Secure" : "";
+  const persistent = options?.persistent ?? true;
+  const maxAgePart = persistent
+    ? `; Max-Age=${options?.maxAgeSec ?? AUTH_PERSISTENT_TTL_SECONDS}`
+    : "";
   return `${AUTH_SESSION_COOKIE_NAME}=${encodeURIComponent(
     token
-  )}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAgeSec}${securePart}`;
+  )}; Path=/; HttpOnly; SameSite=Lax${maxAgePart}${securePart}`;
 }
 
 export function buildClearAuthSessionCookieHeader(req?: Request): string {
@@ -294,15 +304,25 @@ export function normalizeAccentColor(raw?: string | null): QaUserAccentColor {
   return "purple";
 }
 
+export function normalizeApprovalStatus(
+  raw?: string | null
+): QaUserApprovalStatus {
+  if (raw === "pending" || raw === "rejected" || raw === "approved") {
+    return raw;
+  }
+  return "approved";
+}
+
 export function toPublicUser(row: QaUserRow): QaUserPublic {
   return {
     id: row.id,
     email: row.email,
     full_name: row.full_name,
-    job_title: row.job_title || "Analista de QA",
+    job_title: row.job_title || "QA",
     avatar_url: row.avatar_url ?? null,
     is_admin: Boolean(row.is_admin),
     active: Boolean(row.active),
+    approval_status: normalizeApprovalStatus(row.approval_status),
     theme_mode: normalizeThemeMode(row.theme_mode),
     accent_color: normalizeAccentColor(row.accent_color),
     pinned_screens: Array.isArray(row.pinned_screens)

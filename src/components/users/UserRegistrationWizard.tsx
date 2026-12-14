@@ -30,17 +30,19 @@ import {
   Webhook,
   X,
 } from "lucide-react";
+import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
 import { QA_ACCENT_THEMES, useQa } from "@/context/QaContext";
 import {
   DEFAULT_PINNED_SCREEN_KEYS,
   buildMergedNavigation,
 } from "@/data/erp-navigation";
-import type {
-  QaTeamsDeliveryMode,
-  QaTeamsPayloadMode,
-  QaUserAccentColor,
-  QaUserPublic,
-  QaUserThemeMode,
+import {
+  QA_USER_ROLE_OPTIONS,
+  type QaTeamsDeliveryMode,
+  type QaTeamsPayloadMode,
+  type QaUserAccentColor,
+  type QaUserPublic,
+  type QaUserThemeMode,
 } from "@/lib/types";
 import { cn, matchesSearchQuery } from "@/lib/utils";
 import { AvatarUploader, getInitials } from "./AvatarUploader";
@@ -49,8 +51,13 @@ interface UserRegistrationWizardProps {
   open: boolean;
   autoLogin?: boolean;
   onClose: () => void;
-  onSuccess: (user: QaUserPublic) => void;
+  onSuccess: (result: { user: QaUserPublic; pendingApproval: boolean }) => void;
 }
+
+const ROLE_SELECT_OPTIONS: SelectOption[] = QA_USER_ROLE_OPTIONS.map((role) => ({
+  value: role,
+  label: role,
+}));
 
 type TeamsChoice = "email" | "desktop" | "webhook" | "later";
 
@@ -119,11 +126,17 @@ export function UserRegistrationWizard({
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [stepError, setStepError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [pendingApprovalResult, setPendingApprovalResult] = useState<{
+    email: string;
+    fullName: string;
+    emailSent: boolean;
+    emailError?: string;
+  } | null>(null);
 
   // Passo 1 — Perfil
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [fullName, setFullName] = useState("");
-  const [jobTitle, setJobTitle] = useState("Analista de QA");
+  const [jobTitle, setJobTitle] = useState<string>("QA");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -165,9 +178,10 @@ export function UserRegistrationWizard({
       setStep(1);
       setStepError(null);
       setSubmitting(false);
+      setPendingApprovalResult(null);
       setAvatarUrl(null);
       setFullName("");
-      setJobTitle("Analista de QA");
+      setJobTitle("QA");
       setEmail("");
       setPassword("");
       setConfirmPassword("");
@@ -327,7 +341,7 @@ export function UserRegistrationWizard({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           full_name: fullName.trim(),
-          job_title: jobTitle.trim() || "Analista de QA",
+          job_title: jobTitle || "QA",
           email: email.trim().toLowerCase(),
           password,
           avatar_url: avatarUrl,
@@ -360,6 +374,9 @@ export function UserRegistrationWizard({
 
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
+        pending_approval?: boolean;
+        email_sent?: boolean;
+        email_error?: string;
         user?: QaUserPublic;
         error?: string;
       };
@@ -368,8 +385,20 @@ export function UserRegistrationWizard({
         throw new Error(data?.error || "Não foi possível concluir o cadastro.");
       }
 
+      const pendingApproval = Boolean(data.pending_approval);
+      if (pendingApproval) {
+        setPendingApprovalResult({
+          email: data.user.email,
+          fullName: data.user.full_name,
+          emailSent: Boolean(data.email_sent),
+          emailError: data.email_error,
+        });
+        onSuccess({ user: data.user, pendingApproval: true });
+        return;
+      }
+
       notify(`Usuário ${data.user.full_name} cadastrado com sucesso!`);
-      onSuccess(data.user);
+      onSuccess({ user: data.user, pendingApproval: false });
       onClose();
     } catch (err) {
       setStepError(
@@ -426,14 +455,24 @@ export function UserRegistrationWizard({
                       background: `linear-gradient(135deg, ${activeAccentMeta.color}, #06b6d4)`,
                     }}
                   >
-                    <UserPlus className="h-5 w-5" />
+                    {pendingApprovalResult ? (
+                      <Mail className="h-5 w-5" />
+                    ) : (
+                      <UserPlus className="h-5 w-5" />
+                    )}
                   </div>
                   <div>
                     <h2 className="text-base font-extrabold text-[var(--gmax-text)] sm:text-lg">
-                      {autoLogin ? "Criar conta" : "Novo usuário"}
+                      {pendingApprovalResult
+                        ? "Solicitação enviada"
+                        : autoLogin
+                        ? "Criar conta"
+                        : "Novo usuário"}
                     </h2>
                     <p className="text-xs text-[var(--gmax-text-muted)]">
-                      Preencha os dados para concluir o cadastro.
+                      {pendingApprovalResult
+                        ? "Aguardando aprovação do administrador."
+                        : "Preencha os dados para concluir o cadastro."}
                     </p>
                   </div>
                 </div>
@@ -449,55 +488,100 @@ export function UserRegistrationWizard({
               </div>
 
               {/* Stepper visual */}
-              <div className="mt-3.5 grid grid-cols-4 gap-1.5 sm:mt-4 sm:gap-2">
-                {STEPS.map((s) => {
-                  const done = step > s.id;
-                  const active = step === s.id;
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => {
-                        if (s.id < step) {
-                          setStepError(null);
-                          setStep(s.id as 1 | 2 | 3 | 4);
-                        }
-                      }}
-                      disabled={s.id > step}
-                      className={cn(
-                        "flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-all",
-                        active
-                          ? "border-[var(--gmax-blue)] bg-[var(--gmax-surface)] shadow-xs"
-                          : done
-                          ? "border-emerald-300/70 bg-emerald-50/70 dark:border-emerald-800/60 dark:bg-emerald-950/30"
-                          : "border-transparent bg-[var(--gmax-surface-muted)]/60 opacity-65"
-                      )}
-                    >
-                      <span
+              {!pendingApprovalResult && (
+                <div className="mt-3.5 grid grid-cols-4 gap-1.5 sm:mt-4 sm:gap-2">
+                  {STEPS.map((s) => {
+                    const done = step > s.id;
+                    const active = step === s.id;
+                    return (
+                      <button
+                        key={s.id}
+                        type="button"
+                        onClick={() => {
+                          if (s.id < step) {
+                            setStepError(null);
+                            setStep(s.id as 1 | 2 | 3 | 4);
+                          }
+                        }}
+                        disabled={s.id > step}
                         className={cn(
-                          "flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold",
+                          "flex items-center gap-2 rounded-xl border px-2.5 py-2 text-left transition-all",
                           active
-                            ? "bg-[var(--gmax-blue)] text-white"
+                            ? "border-[var(--gmax-blue)] bg-[var(--gmax-surface)] shadow-xs"
                             : done
-                            ? "bg-emerald-500 text-white"
-                            : "bg-[var(--gmax-border)] text-[var(--gmax-text-muted)]"
+                            ? "border-emerald-300/70 bg-emerald-50/70 dark:border-emerald-800/60 dark:bg-emerald-950/30"
+                            : "border-transparent bg-[var(--gmax-surface-muted)]/60 opacity-65"
                         )}
                       >
-                        {done ? <Check className="h-3.5 w-3.5" /> : s.id}
-                      </span>
-                      <div className="min-w-0">
-                        <div className="truncate text-[11.5px] font-bold text-[var(--gmax-text)]">
-                          <span className="hidden sm:inline">{s.label}</span>
-                          <span className="sm:hidden">{s.short}</span>
+                        <span
+                          className={cn(
+                            "flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-extrabold",
+                            active
+                              ? "bg-[var(--gmax-blue)] text-white"
+                              : done
+                              ? "bg-emerald-500 text-white"
+                              : "bg-[var(--gmax-border)] text-[var(--gmax-text-muted)]"
+                          )}
+                        >
+                          {done ? <Check className="h-3.5 w-3.5" /> : s.id}
+                        </span>
+                        <div className="min-w-0">
+                          <div className="truncate text-[11.5px] font-bold text-[var(--gmax-text)]">
+                            <span className="hidden sm:inline">{s.label}</span>
+                            <span className="sm:hidden">{s.short}</span>
+                          </div>
                         </div>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
             </div>
 
-            {/* Body: Left Step Content + Right Live Profile Card */}
+            {pendingApprovalResult ? (
+              <div className="flex flex-col items-center justify-center p-6 text-center sm:p-10">
+                <div className="flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-500/15 text-emerald-600 dark:text-emerald-400">
+                  <CheckCircle2 className="h-9 w-9" />
+                </div>
+                <h3 className="mt-4 text-lg font-extrabold text-[var(--gmax-text)]">
+                  Cadastro aguardando aprovação
+                </h3>
+                <p className="mt-2 max-w-md text-xs leading-relaxed text-[var(--gmax-text-muted)] sm:text-sm">
+                  {pendingApprovalResult.emailSent ? (
+                    <>
+                      Um e-mail de aprovação foi enviado para{" "}
+                      <strong className="text-[var(--gmax-text)]">
+                        rafaelliborio57@gmail.com
+                      </strong>
+                      . Assim que sua solicitação for aprovada, o acesso de{" "}
+                      <strong className="text-[var(--gmax-text)]">
+                        {pendingApprovalResult.email}
+                      </strong>{" "}
+                      será liberado automaticamente.
+                    </>
+                  ) : (
+                    <>
+                      Sua conta foi registrada como pendente para{" "}
+                      <strong className="text-[var(--gmax-text)]">
+                        {pendingApprovalResult.email}
+                      </strong>
+                      , mas houve falha no envio do e-mail automático (
+                      {pendingApprovalResult.emailError || "SMTP"}). Solicite ao
+                      administrador a aprovação em <strong>Users</strong>.
+                    </>
+                  )}
+                </p>
+
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="mt-6 inline-flex min-h-[42px] items-center justify-center rounded-xl bg-[var(--gmax-blue)] px-6 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[var(--gmax-blue-hover)]"
+                >
+                  Entendi
+                </button>
+              </div>
+            ) : (
+            /* Body: Left Step Content + Right Live Profile Card */
             <form
               onSubmit={(e) => void handleSubmit(e)}
               className="flex min-h-0 flex-1 flex-col overflow-hidden"
@@ -544,12 +628,11 @@ export function UserRegistrationWizard({
                               <Briefcase className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
                               <span>Cargo</span>
                             </label>
-                            <input
-                              type="text"
+                            <CustomSelect
                               value={jobTitle}
-                              onChange={(e) => setJobTitle(e.target.value)}
-                              placeholder="Analista de QA"
-                              className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-sm focus:border-[var(--gmax-blue)] focus:outline-none"
+                              onChange={setJobTitle}
+                              options={ROLE_SELECT_OPTIONS}
+                              placeholder="Selecione..."
                             />
                           </div>
                         </div>
@@ -1346,7 +1429,7 @@ export function UserRegistrationWizard({
                             {fullName.trim() || "Novo Usuário QA"}
                           </div>
                           <div className="truncate text-xs opacity-75">
-                            {jobTitle.trim() || "Analista de QA"}
+                            {jobTitle || "QA"}
                           </div>
                         </div>
                       </div>
@@ -1451,6 +1534,7 @@ export function UserRegistrationWizard({
                 </div>
               </div>
             </form>
+            )}
           </motion.div>
         </motion.div>
       )}

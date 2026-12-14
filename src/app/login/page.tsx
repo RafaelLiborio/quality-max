@@ -7,6 +7,7 @@ import {
   AlertCircle,
   ArrowRight,
   BarChart3,
+  Check,
   Eye,
   EyeOff,
   Loader2,
@@ -19,7 +20,7 @@ import {
 import { QualityMaxWordmark } from "@/components/brand/QualityMaxLogo";
 import { UserRegistrationWizard } from "@/components/users/UserRegistrationWizard";
 import { useQa } from "@/context/QaContext";
-import type { QaUserPublic } from "@/lib/types";
+import { cn } from "@/lib/utils";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -28,6 +29,7 @@ export default function LoginPage() {
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [rememberMe, setRememberMe] = useState(true);
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +47,7 @@ export default function LoginPage() {
     setError(null);
     setSubmitting(true);
     try {
-      await loginUser(email.trim().toLowerCase(), password);
+      await loginUser(email.trim().toLowerCase(), password, rememberMe);
       router.replace("/");
     } catch (err) {
       setError(
@@ -56,7 +58,8 @@ export default function LoginPage() {
     }
   };
 
-  const handleRegistered = async (_newUser: QaUserPublic) => {
+  const handleRegistered = async (result: { pendingApproval: boolean }) => {
+    if (result.pendingApproval) return;
     await refreshCurrentUser();
     await refreshAll();
     router.replace("/");
@@ -81,7 +84,7 @@ export default function LoginPage() {
           transition={{ duration: 0.25 }}
           className="grid w-full max-w-5xl grid-cols-1 overflow-hidden rounded-3xl border bg-[var(--gmax-surface)] shadow-2xl lg:grid-cols-12"
         >
-          {/* Left brand showcase — visible on desktop so mobile opens directly on login */}
+          {/* Left brand showcase */}
           <div
             className="relative hidden flex-col justify-between overflow-hidden p-10 text-white lg:col-span-6 lg:flex"
             style={{
@@ -94,7 +97,7 @@ export default function LoginPage() {
 
             <div className="relative">
               <div className="inline-flex rounded-2xl bg-white/95 px-3.5 py-2 shadow-md">
-                <QualityMaxWordmark size="sm" />
+                <QualityMaxWordmark size="sm" forceTheme="light" />
               </div>
 
               <h1 className="mt-7 text-2xl font-extrabold leading-tight sm:text-3xl">
@@ -220,6 +223,29 @@ export default function LoginPage() {
                   </div>
                 </div>
 
+                {/* Botão Manter sessão */}
+                <div className="flex items-center justify-between pt-0.5">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={rememberMe}
+                    onClick={() => setRememberMe((v) => !v)}
+                    className="inline-flex items-center gap-2.5 rounded-xl py-1 text-xs font-semibold text-[var(--gmax-text)] transition-opacity hover:opacity-90"
+                  >
+                    <span
+                      className={cn(
+                        "flex h-5 w-5 items-center justify-center rounded-md border transition-colors",
+                        rememberMe
+                          ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue)] text-white"
+                          : "border-[var(--gmax-border)] bg-[var(--gmax-bg)] text-transparent"
+                      )}
+                    >
+                      <Check className="h-3.5 w-3.5 stroke-[3]" />
+                    </span>
+                    <span>Manter sessão</span>
+                  </button>
+                </div>
+
                 {error && (
                   <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
@@ -271,7 +297,7 @@ export default function LoginPage() {
         open={registerOpen}
         autoLogin
         onClose={() => setRegisterOpen(false)}
-        onSuccess={(u) => void handleRegistered(u)}
+        onSuccess={(res) => void handleRegistered(res)}
       />
     </div>
   );

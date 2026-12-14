@@ -32,6 +32,7 @@ export function QualityMaxMark({
 interface WordmarkProps {
   className?: string;
   size?: "sm" | "md" | "lg";
+  forceTheme?: "light" | "dark";
 }
 
 /**
@@ -40,8 +41,10 @@ interface WordmarkProps {
 export function QualityMaxWordmark({
   className,
   size = "lg",
+  forceTheme,
 }: WordmarkProps) {
   const { darkMode, accentColor } = useQa();
+  const isDark = forceTheme ? forceTheme === "dark" : darkMode;
 
   const imgSizeClass = {
     sm: "h-12 w-12 sm:h-13 sm:w-13",
@@ -77,12 +80,21 @@ export function QualityMaxWordmark({
     >
       {/* eslint-disable-next-line @next/next/no-img-element */}
       <img
-        src={`/logos/gmax-${accentColor}${darkMode ? "-dark" : ""}.png`}
+        src={`/logos/gmax-${accentColor}${isDark ? "-dark" : ""}.png`}
         alt="GMax QA"
         className={cn("shrink-0 object-contain", imgSizeClass)}
       />
       <div className="flex flex-col justify-center gap-0.5">
-        <span className={cn("text-[var(--gmax-text)]", titleClass)}>
+        <span
+          className={cn(
+            forceTheme === "light"
+              ? "text-[#181a20]"
+              : forceTheme === "dark"
+              ? "text-[#f3f5f9]"
+              : "text-[var(--gmax-text)]",
+            titleClass
+          )}
+        >
           Quality
           <span
             className="italic"
@@ -91,7 +103,15 @@ export function QualityMaxWordmark({
             Max
           </span>
         </span>
-        <span className={subtitleClass}>QUALITY ASSURANCE</span>
+        <span
+          className={cn(
+            subtitleClass,
+            forceTheme === "light" && "!text-[#646e82]",
+            forceTheme === "dark" && "!text-[#98a2b3]"
+          )}
+        >
+          QUALITY ASSURANCE
+        </span>
       </div>
     </div>
   );

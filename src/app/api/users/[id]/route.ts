@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { sendAccountApprovedEmail } from "@/lib/approval-email";
 import {
   getSessionUserFromRequest,
   serverDb,
@@ -36,6 +37,7 @@ export async function PATCH(
       active?: boolean;
       is_admin?: boolean;
       job_title?: string;
+      approval_status?: "approved" | "rejected";
     };
 
     if (id === sessionUser.id && body.active === false) {
@@ -55,13 +57,24 @@ export async function PATCH(
       );
     }
 
+    const now = new Date().toISOString();
     const patch: Record<string, unknown> = {
-      updated_at: new Date().toISOString(),
+      updated_at: now,
     };
     if (body.active !== undefined) patch.active = Boolean(body.active);
     if (body.is_admin !== undefined) patch.is_admin = Boolean(body.is_admin);
     if (body.job_title !== undefined) {
-      patch.job_title = body.job_title.trim() || "Analista de QA";
+      patch.job_title = body.job_title.trim() || "QA";
+    }
+    if (
+      body.approval_status === "approved" ||
+      body.approval_status === "rejected"
+    ) {
+      patch.approval_status = body.approval_status;
+      patch.active = body.approval_status === "approved";
+      patch.approved_at = now;
+      patch.approved_by = sessionUser.email;
+      patch.approval_token = null;
     }
 
     const { data, error } = await serverDb
@@ -73,8 +86,17 @@ export async function PATCH(
 
     if (error) throw error;
 
+    const updatedUser = data as QaUserRow;
+    if (body.approval_status === "approved") {
+      await sendAccountApprovedEmail({
+        req,
+        fullName: updatedUser.full_name,
+        email: updatedUser.email,
+      });
+    }
+
     return NextResponse.json(
-      { ok: true, user: toPublicUser(data as QaUserRow) },
+      { ok: true, user: toPublicUser(updatedUser) },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {

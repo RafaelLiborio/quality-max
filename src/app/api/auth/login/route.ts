@@ -1,5 +1,7 @@
 import { NextResponse } from "next/server";
 import {
+  AUTH_EPHEMERAL_TTL_SECONDS,
+  AUTH_PERSISTENT_TTL_SECONDS,
   buildAuthSessionCookieHeader,
   checkLoginRateLimit,
   clearFailedLoginAttempts,
@@ -39,10 +41,12 @@ export async function POST(req: Request) {
     const body = (await req.json().catch(() => ({}))) as {
       email?: unknown;
       password?: unknown;
+      remember_me?: unknown;
     };
     const email =
       typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
     const password = typeof body.password === "string" ? body.password : "";
+    const rememberMe = Boolean(body.remember_me);
 
     if (!email || !password) {
       return NextResponse.json(
@@ -81,11 +85,34 @@ export async function POST(req: Request) {
       );
     }
 
+    if (user.approval_status === "pending") {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Seu cadastro ainda está aguardando aprovação por e-mail do administrador.",
+        },
+        { status: 403, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    if (user.approval_status === "rejected") {
+      return NextResponse.json(
+        {
+          ok: false,
+          error:
+            "Sua solicitação de cadastro foi recusada pelo administrador.",
+        },
+        { status: 403, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
     if (!user.active) {
       return NextResponse.json(
         {
           ok: false,
-          error: "Este usuário está inativo. Solicite reativação ao administrador.",
+          error:
+            "Este usuário está inativo. Solicite reativação ao administrador.",
         },
         { status: 403, headers: { "Cache-Control": "no-store" } }
       );
@@ -93,7 +120,10 @@ export async function POST(req: Request) {
 
     clearFailedLoginAttempts(req);
 
-    const token = createAuthSessionToken(user.id);
+    const ttlSeconds = rememberMe
+      ? AUTH_PERSISTENT_TTL_SECONDS
+      : AUTH_EPHEMERAL_TTL_SECONDS;
+    const token = createAuthSessionToken(user.id, ttlSeconds);
     if (!token) {
       return NextResponse.json(
         {
@@ -116,7 +146,10 @@ export async function POST(req: Request) {
       { ok: true, user: toPublicUser(user) },
       { headers: { "Cache-Control": "no-store" } }
     );
-    res.headers.append("Set-Cookie", buildAuthSessionCookieHeader(token, req));
+    res.headers.append(
+      "Set-Cookie",
+      buildAuthSessionCookieHeader(token, req, { persistent: rememberMe })
+    );
     res.headers.append("Set-Cookie", buildClearTeamsSessionCookieHeader(req));
     return res;
   } catch (err) {

@@ -77,13 +77,65 @@ function formatIsoLocal(
   return `${year}-${pad2(month + 1)}-${pad2(day)}T${pad2(hour)}:${pad2(minute)}`;
 }
 
+function formatDateTimeMask(raw: string): string {
+  const digits = raw.replace(/\D/g, "").slice(0, 12);
+  if (digits.length <= 2) return digits;
+  if (digits.length <= 4) return `${digits.slice(0, 2)}/${digits.slice(2)}`;
+  if (digits.length <= 8)
+    return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4)}`;
+  if (digits.length <= 10)
+    return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(
+      4,
+      8
+    )} ${digits.slice(8)}`;
+  return `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(
+    4,
+    8
+  )} ${digits.slice(8, 10)}:${digits.slice(10)}`;
+}
+
+function parseTypedDateTime(raw: string): string | null {
+  const m = raw
+    .trim()
+    .match(/^(\d{2})\/(\d{2})\/(\d{4})[\s•\-]+(\d{2}):(\d{2})$/);
+  if (!m) return null;
+  const day = Number(m[1]);
+  const month = Number(m[2]);
+  const year = Number(m[3]);
+  const hour = Number(m[4]);
+  const minute = Number(m[5]);
+  if (
+    year < 1900 ||
+    year > 2100 ||
+    month < 1 ||
+    month > 12 ||
+    day < 1 ||
+    hour < 0 ||
+    hour > 23 ||
+    minute < 0 ||
+    minute > 59
+  ) {
+    return null;
+  }
+  const check = new Date(year, month - 1, day);
+  if (
+    check.getFullYear() !== year ||
+    check.getMonth() !== month - 1 ||
+    check.getDate() !== day
+  ) {
+    return null;
+  }
+  return formatIsoLocal(year, month - 1, day, hour, minute);
+}
+
 export const CustomDateTimePicker = React.memo(function CustomDateTimePicker({
   value,
   onChange,
   className,
   disabled = false,
 }: CustomDateTimePickerProps) {
-  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const triggerRef = useRef<HTMLDivElement | null>(null);
+  const inputRef = useRef<HTMLInputElement | null>(null);
   const popoverRef = useRef<HTMLDivElement | null>(null);
   const hoursListRef = useRef<HTMLDivElement | null>(null);
   const minutesListRef = useRef<HTMLDivElement | null>(null);
@@ -98,12 +150,21 @@ export const CustomDateTimePicker = React.memo(function CustomDateTimePicker({
   }>({ top: 0, left: 0, openUpward: false });
 
   const parsed = useMemo(() => parseDateTime(value), [value]);
+  const displayLabel = `${pad2(parsed.day)}/${pad2(parsed.month + 1)}/${
+    parsed.year
+  } ${pad2(parsed.hour)}:${pad2(parsed.minute)}`;
+
+  const [inputText, setInputText] = useState(displayLabel);
   const [viewYear, setViewYear] = useState(parsed.year);
   const [viewMonth, setViewMonth] = useState(parsed.month);
 
   useEffect(() => {
     setMounted(true);
   }, []);
+
+  useEffect(() => {
+    setInputText(displayLabel);
+  }, [displayLabel]);
 
   useEffect(() => {
     if (open) {
@@ -181,7 +242,7 @@ export const CustomDateTimePicker = React.memo(function CustomDateTimePicker({
         e.preventDefault();
         e.stopPropagation();
         setOpen(false);
-        triggerRef.current?.focus();
+        inputRef.current?.focus();
       }
     };
     document.addEventListener("mousedown", onPointerDown);
@@ -291,42 +352,89 @@ export const CustomDateTimePicker = React.memo(function CustomDateTimePicker({
     setViewMonth(now.getMonth());
   };
 
-  const displayLabel = `${pad2(parsed.day)}/${pad2(parsed.month + 1)}/${
-    parsed.year
-  }  •  ${pad2(parsed.hour)}:${pad2(parsed.minute)}`;
+  const handleInputChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const masked = formatDateTimeMask(e.target.value);
+    setInputText(masked);
+    const iso = parseTypedDateTime(masked);
+    if (iso) {
+      onChange(iso);
+      const p = parseDateTime(iso);
+      setViewYear(p.year);
+      setViewMonth(p.month);
+    }
+  };
+
+  const commitOrRevert = () => {
+    const iso = parseTypedDateTime(inputText);
+    if (iso) {
+      onChange(iso);
+    } else {
+      setInputText(displayLabel);
+    }
+  };
 
   return (
     <div className={cn("relative", className)}>
-      <button
+      <div
         ref={triggerRef}
-        type="button"
-        disabled={disabled}
-        aria-expanded={open}
-        onClick={() => {
-          if (disabled) return;
-          setOpen((v) => !v);
-        }}
         className={cn(
-          "group flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-left text-sm font-medium text-[var(--gmax-text)] transition-colors",
-          "hover:border-[var(--gmax-blue)]/60 focus:border-[var(--gmax-blue)] focus:outline-none focus:ring-2 focus:ring-[var(--gmax-blue)]/15",
+          "group flex min-h-[42px] w-full items-center justify-between gap-2 rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-sm font-medium text-[var(--gmax-text)] transition-colors",
+          "hover:border-[var(--gmax-blue)]/60 focus-within:border-[var(--gmax-blue)] focus-within:ring-2 focus-within:ring-[var(--gmax-blue)]/15",
           open &&
             "border-[var(--gmax-blue)] bg-[var(--gmax-surface)] ring-2 ring-[var(--gmax-blue)]/15",
           disabled && "cursor-not-allowed opacity-55"
         )}
       >
-        <span className="flex min-w-0 items-center gap-2.5">
-          <CalendarClock className="h-4 w-4 shrink-0 text-[var(--gmax-blue)]" />
-          <span className="truncate font-mono text-[13.5px] tabular-nums">
-            {displayLabel}
-          </span>
-        </span>
-        <ChevronDown
-          className={cn(
-            "h-4 w-4 shrink-0 text-[var(--gmax-text-muted)] transition-transform duration-150 group-hover:text-[var(--gmax-blue)]",
-            open && "rotate-180"
-          )}
+        <button
+          type="button"
+          disabled={disabled}
+          onClick={() => !disabled && setOpen((v) => !v)}
+          title="Abrir calendário e hora"
+          className="flex shrink-0 items-center justify-center text-[var(--gmax-blue)] transition-opacity hover:opacity-80"
+        >
+          <CalendarClock className="h-4 w-4 shrink-0" />
+        </button>
+
+        <input
+          ref={inputRef}
+          type="text"
+          inputMode="numeric"
+          disabled={disabled}
+          aria-label="Data e hora"
+          value={inputText}
+          placeholder="dd/mm/aaaa hh:mm"
+          maxLength={16}
+          onChange={handleInputChange}
+          onBlur={commitOrRevert}
+          onKeyDown={(e) => {
+            if (e.key === "Enter") {
+              e.preventDefault();
+              commitOrRevert();
+              setOpen(false);
+            } else if (e.altKey && e.key === "ArrowDown") {
+              e.preventDefault();
+              setOpen(true);
+            }
+          }}
+          className="min-w-0 flex-1 bg-transparent font-mono text-[13.5px] tabular-nums text-[var(--gmax-text)] focus:outline-none"
         />
-      </button>
+
+        <button
+          type="button"
+          disabled={disabled}
+          aria-expanded={open}
+          onClick={() => !disabled && setOpen((v) => !v)}
+          title="Selecionar data e hora"
+          className="flex shrink-0 items-center justify-center rounded-md p-1 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-blue)]"
+        >
+          <ChevronDown
+            className={cn(
+              "h-4 w-4 transition-transform duration-150",
+              open && "rotate-180"
+            )}
+          />
+        </button>
+      </div>
 
       {mounted &&
         createPortal(

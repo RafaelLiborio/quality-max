@@ -38,6 +38,7 @@ import {
 } from "lucide-react";
 import { useQa } from "@/context/QaContext";
 import { AnimatedCollapse } from "@/components/ui/AnimatedCollapse";
+import { CustomDatePicker } from "@/components/ui/CustomDatePicker";
 import { CustomDateTimePicker } from "@/components/ui/CustomDateTimePicker";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
 import {
@@ -1863,11 +1864,11 @@ function BoardCardDrawerContent({
                   )}
                 </div>
 
-                <input
-                  type="date"
+                <CustomDatePicker
                   value={dueDate}
-                  onChange={(e) => {
-                    const val = e.target.value;
+                  allowClear
+                  ariaLabel="Prazo de entrega"
+                  onChange={(val) => {
                     setDueDate(val);
                     if (val && !dueDateOwner) {
                       setDueDateOwner("qa");
@@ -1875,7 +1876,6 @@ function BoardCardDrawerContent({
                       setDueDateOwner(null);
                     }
                   }}
-                  className="min-h-[38px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3 py-1.5 text-xs font-medium text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
                 />
 
                 <div className="mt-2 flex flex-wrap items-center gap-1.5">

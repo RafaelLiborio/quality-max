@@ -83,6 +83,41 @@ export default function UsersPage() {
   const activeAccentMeta =
     QA_ACCENT_THEMES.find((t) => t.id === accentColor) ?? QA_ACCENT_THEMES[0];
 
+  const handleApproveUser = async (
+    target: QaUserListItem,
+    approval_status: "approved" | "rejected"
+  ) => {
+    setBusyUserId(target.id);
+    try {
+      const res = await fetch(`/api/users/${encodeURIComponent(target.id)}`, {
+        method: "PATCH",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ approval_status }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+      };
+      if (!res.ok || !data?.ok) {
+        throw new Error(data?.error || "Erro ao processar aprovação.");
+      }
+      notify(
+        approval_status === "approved"
+          ? `Acesso de ${target.full_name} aprovado!`
+          : `Solicitação de ${target.full_name} recusada.`
+      );
+      await loadUsers();
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : "Erro ao atualizar usuário.",
+        "error"
+      );
+    } finally {
+      setBusyUserId(null);
+    }
+  };
+
   const handleToggleActive = async (target: QaUserListItem) => {
     setBusyUserId(target.id);
     try {
@@ -320,6 +355,7 @@ export default function UsersPage() {
                 isCurrentUser={currentUser?.id === u.id}
                 canAdminManage={Boolean(currentUser?.is_admin)}
                 busy={busyUserId === u.id}
+                onApproveUser={(target, st) => void handleApproveUser(target, st)}
                 onToggleActive={(target) => void handleToggleActive(target)}
                 onDeleteUser={(target) => void handleDeleteUser(target)}
               />

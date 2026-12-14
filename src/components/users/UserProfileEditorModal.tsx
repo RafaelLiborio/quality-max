@@ -14,10 +14,16 @@ import {
   User,
   X,
 } from "lucide-react";
+import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
 import { QA_ACCENT_THEMES, useQa } from "@/context/QaContext";
-import type { QaUserPublic } from "@/lib/types";
+import { QA_USER_ROLE_OPTIONS, type QaUserPublic } from "@/lib/types";
 import { cn } from "@/lib/utils";
 import { AvatarUploader } from "./AvatarUploader";
+
+const ROLE_SELECT_OPTIONS: SelectOption[] = QA_USER_ROLE_OPTIONS.map((role) => ({
+  value: role,
+  label: role,
+}));
 
 interface UserProfileEditorModalProps {
   open: boolean;
@@ -237,12 +243,17 @@ export function UserProfileEditorModal({
                         <Briefcase className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
                         <span>Cargo</span>
                       </label>
-                      <input
-                        type="text"
-                        value={jobTitle}
-                        onChange={(e) => setJobTitle(e.target.value)}
-                        placeholder="Analista de QA"
-                        className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                      <CustomSelect
+                        value={
+                          (QA_USER_ROLE_OPTIONS as readonly string[]).includes(
+                            jobTitle
+                          )
+                            ? jobTitle
+                            : "QA"
+                        }
+                        onChange={setJobTitle}
+                        options={ROLE_SELECT_OPTIONS}
+                        placeholder="Selecione..."
                       />
                     </div>
                   </>

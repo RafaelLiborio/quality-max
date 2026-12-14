@@ -2,7 +2,9 @@
 
 import React from "react";
 import {
+  Check,
   CheckCircle2,
+  Clock,
   Mail,
   Monitor,
   Moon,
@@ -14,6 +16,7 @@ import {
   Sun,
   Trash2,
   Webhook,
+  X,
 } from "lucide-react";
 import { QA_ACCENT_THEMES } from "@/context/QaContext";
 import type { QaUserListItem } from "@/lib/types";
@@ -25,6 +28,7 @@ interface UserCardProps {
   isCurrentUser: boolean;
   canAdminManage: boolean;
   busy?: boolean;
+  onApproveUser?: (user: QaUserListItem, status: "approved" | "rejected") => void;
   onToggleActive?: (user: QaUserListItem) => void;
   onDeleteUser?: (user: QaUserListItem) => void;
 }
@@ -34,6 +38,7 @@ export function UserCard({
   isCurrentUser,
   canAdminManage,
   busy = false,
+  onApproveUser,
   onToggleActive,
   onDeleteUser,
 }: UserCardProps) {
@@ -121,16 +126,27 @@ export function UserCard({
                 <span>Admin</span>
               </span>
             )}
-            <span
-              className={cn(
-                "rounded-full border px-2 py-0.5 text-[10px] font-bold",
-                user.active
-                  ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
-                  : "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
-              )}
-            >
-              {user.active ? "Ativo" : "Inativo"}
-            </span>
+            {user.approval_status === "pending" ? (
+              <span className="inline-flex items-center gap-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-[10px] font-bold text-amber-700 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300">
+                <Clock className="h-2.5 w-2.5" />
+                <span>Aguardando</span>
+              </span>
+            ) : user.approval_status === "rejected" ? (
+              <span className="rounded-full border border-rose-200 bg-rose-50 px-2 py-0.5 text-[10px] font-bold text-rose-700 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-300">
+                Recusado
+              </span>
+            ) : (
+              <span
+                className={cn(
+                  "rounded-full border px-2 py-0.5 text-[10px] font-bold",
+                  user.active
+                    ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                    : "border-slate-200 bg-slate-100 text-slate-600 dark:border-slate-700 dark:bg-slate-800 dark:text-slate-300"
+                )}
+              >
+                {user.active ? "Ativo" : "Inativo"}
+              </span>
+            )}
           </div>
         </div>
 
@@ -204,8 +220,30 @@ export function UserCard({
         </span>
 
         {canAdminManage && !isCurrentUser && (
-          <div className="flex items-center gap-1.5">
-            {onToggleActive && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            {user.approval_status === "pending" && onApproveUser && (
+              <>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onApproveUser(user, "approved")}
+                  className="inline-flex items-center gap-1 rounded-lg bg-emerald-600 px-2 py-1 text-[11px] font-bold text-white hover:bg-emerald-700 disabled:opacity-50"
+                >
+                  <Check className="h-3 w-3" />
+                  <span>Aprovar</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => onApproveUser(user, "rejected")}
+                  className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2 py-1 text-[11px] font-semibold text-rose-700 hover:bg-rose-100 disabled:opacity-50 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                >
+                  <X className="h-3 w-3" />
+                  <span>Recusar</span>
+                </button>
+              </>
+            )}
+            {user.approval_status === "approved" && onToggleActive && (
               <button
                 type="button"
                 disabled={busy}

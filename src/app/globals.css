@@ -125,6 +125,16 @@ html.dark[data-accent="slate"] {
   textarea:not(:disabled):hover:not(:focus) {
     border-color: color-mix(in oklab, var(--gmax-blue) 45%, var(--gmax-border));
   }
+
+  input:-webkit-autofill,
+  input:-webkit-autofill:hover,
+  input:-webkit-autofill:focus,
+  textarea:-webkit-autofill {
+    -webkit-text-fill-color: var(--gmax-text);
+    -webkit-box-shadow: 0 0 0 1000px var(--gmax-bg) inset;
+    caret-color: var(--gmax-text);
+    transition: background-color 9999s ease-out 0s;
+  }
 }
 
 /* Custom thin scrollbars */

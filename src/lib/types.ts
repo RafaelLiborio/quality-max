@@ -316,6 +316,17 @@ export interface QaBoardCardHistory {
 
 export type QaDueDateOwner = "dev" | "qa";
 
+export const QA_USER_ROLE_OPTIONS = [
+  "PO",
+  "Back-end",
+  "Front-end",
+  "QA",
+  "Tech-lead",
+  "Design",
+] as const;
+
+export type QaUserRole = (typeof QA_USER_ROLE_OPTIONS)[number];
+export type QaUserApprovalStatus = "pending" | "approved" | "rejected";
 export type QaUserThemeMode = "light" | "dark";
 export type QaUserAccentColor = "purple" | "blue" | "emerald" | "slate";
 
@@ -327,6 +338,7 @@ export interface QaUserPublic {
   avatar_url: string | null;
   is_admin: boolean;
   active: boolean;
+  approval_status: QaUserApprovalStatus;
   theme_mode: QaUserThemeMode;
   accent_color: QaUserAccentColor;
   pinned_screens: string[];

@@ -3,7 +3,6 @@
 import React from "react";
 import Link from "next/link";
 import {
-  Calendar,
   ChevronLeft,
   ChevronRight,
   FileDown,
@@ -11,6 +10,7 @@ import {
   RefreshCw,
   SquareKanban,
 } from "lucide-react";
+import { CustomDatePicker } from "@/components/ui/CustomDatePicker";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
 import { formatDateKeyBr } from "@/lib/qa-dashboard";
 import { cn } from "@/lib/utils";
@@ -78,18 +78,15 @@ export function QaDashboardHeader({
             >
               <ChevronLeft className="h-4 w-4" />
             </button>
-            <div className="relative flex items-center px-1.5">
-              <Calendar className="pointer-events-none mr-1.5 h-3.5 w-3.5 shrink-0 text-[var(--gmax-blue)]" />
-              <input
-                type="date"
-                value={selectedDateKey}
-                onChange={(e) => {
-                  if (e.target.value) onChangeDateKey(e.target.value);
-                }}
-                aria-label="Data de referência"
-                className="bg-transparent text-xs font-bold text-[var(--gmax-text)] focus:outline-none"
-              />
-            </div>
+            <CustomDatePicker
+              compact
+              value={selectedDateKey}
+              onChange={(next) => {
+                if (next) onChangeDateKey(next);
+              }}
+              allowClear={false}
+              ariaLabel="Data de referência"
+            />
             <button
               type="button"
               onClick={() => onShiftDay(1)}

@@ -99,7 +99,11 @@ interface ToastContextValue {
 interface QaContextValue {
   currentUser: QaUserPublic | null;
   authLoading: boolean;
-  loginUser: (email: string, password: string) => Promise<QaUserPublic>;
+  loginUser: (
+    email: string,
+    password: string,
+    rememberMe?: boolean
+  ) => Promise<QaUserPublic>;
   logoutUser: () => Promise<void>;
   refreshCurrentUser: () => Promise<QaUserPublic | null>;
   patchCurrentUserLocal: (next: QaUserPublic) => void;
@@ -443,12 +447,16 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
   }, [applyLoadedUser]);
 
   const loginUser = useCallback(
-    async (email: string, password: string): Promise<QaUserPublic> => {
+    async (
+      email: string,
+      password: string,
+      rememberMe = true
+    ): Promise<QaUserPublic> => {
       const res = await fetch("/api/auth/login", {
         method: "POST",
         credentials: "same-origin",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email, password }),
+        body: JSON.stringify({ email, password, remember_me: rememberMe }),
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
