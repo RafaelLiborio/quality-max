@@ -25,6 +25,7 @@ import {
   fetchCustomNodes,
   fetchDevelopers,
   fetchDevices,
+  fetchHiddenScreens,
   fetchProgressionStatuses,
   fetchRetentionSettings,
   fetchScreenReviews,
@@ -41,6 +42,7 @@ import type {
   QaCustomNode,
   QaDeveloper,
   QaDevice,
+  QaHiddenScreen,
   QaProgressionStatus,
   QaScreenReview,
   QaUserPublic,
@@ -129,6 +131,7 @@ interface QaContextValue {
   runs: QaChecklistRun[];
   attachments: QaAttachment[];
   customNodes: QaCustomNode[];
+  hiddenScreens: QaHiddenScreen[];
   railModules: ErpRailModule[];
   allSystemRailModules: ErpRailModule[];
   allScreens: FlatErpScreen[];
@@ -196,6 +199,7 @@ interface QaSessionSnapshot {
   runs: QaChecklistRun[];
   attachments: QaAttachment[];
   customNodes: QaCustomNode[];
+  hiddenScreens: QaHiddenScreen[];
 }
 
 function writeQaSessionSnapshot(snapshot: Partial<QaSessionSnapshot>) {
@@ -276,6 +280,7 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
   const [runs, setRuns] = useState<QaChecklistRun[]>([]);
   const [attachments, setAttachments] = useState<QaAttachment[]>([]);
   const [customNodes, setCustomNodes] = useState<QaCustomNode[]>([]);
+  const [hiddenScreens, setHiddenScreens] = useState<QaHiddenScreen[]>([]);
   const [pinnedKeys, setPinnedKeys] = useState<string[]>(
     DEFAULT_PINNED_SCREEN_KEYS
   );
@@ -351,18 +356,29 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
     const run = (async () => {
       try {
         setError(null);
-        const [devs, devsList, revs, progStatuses, retention, chks, rns, atts, nodes] =
-          await Promise.all([
-            fetchDevelopers(),
-            fetchDevices().catch(() => [] as QaDevice[]),
-            fetchScreenReviews(),
-            fetchProgressionStatuses(),
-            fetchRetentionSettings(),
-            fetchChecklists(),
-            fetchChecklistRuns(),
-            fetchAttachments(),
-            fetchCustomNodes(),
-          ]);
+        const [
+          devs,
+          devsList,
+          revs,
+          progStatuses,
+          retention,
+          chks,
+          rns,
+          atts,
+          nodes,
+          hiddenList,
+        ] = await Promise.all([
+          fetchDevelopers(),
+          fetchDevices().catch(() => [] as QaDevice[]),
+          fetchScreenReviews(),
+          fetchProgressionStatuses(),
+          fetchRetentionSettings(),
+          fetchChecklists(),
+          fetchChecklistRuns(),
+          fetchAttachments(),
+          fetchCustomNodes(),
+          fetchHiddenScreens().catch(() => [] as QaHiddenScreen[]),
+        ]);
         setDevelopers(devs);
         setDevices(devsList);
         setScreenReviews(revs);
@@ -372,6 +388,7 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
         setRuns(rns);
         setAttachments(atts);
         setCustomNodes(nodes);
+        setHiddenScreens(hiddenList);
         writeQaSessionSnapshot({
           developers: devs,
           devices: devsList,
@@ -382,6 +399,7 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
           runs: rns,
           attachments: atts,
           customNodes: nodes,
+          hiddenScreens: hiddenList,
         });
 
         // Carrega membros do Azure DevOps apenas se ainda não estiverem em memória
@@ -575,6 +593,8 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
           setAttachments(cached.attachments);
         if (Array.isArray(cached.customNodes))
           setCustomNodes(cached.customNodes);
+        if (Array.isArray(cached.hiddenScreens))
+          setHiddenScreens(cached.hiddenScreens);
         setLoading(false);
         return true;
       } catch {
@@ -730,9 +750,14 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
     [reviewsByKey, progressionStatusById, defaultProgressionStatus]
   );
 
+  const hiddenScreenKeys = useMemo(
+    () => hiddenScreens.map((h) => h.screen_key),
+    [hiddenScreens]
+  );
+
   const mergedNav = useMemo(
-    () => buildMergedNavigation(customNodes),
-    [customNodes]
+    () => buildMergedNavigation(customNodes, hiddenScreenKeys),
+    [customNodes, hiddenScreenKeys]
   );
 
   const filteredNav = useMemo(
@@ -804,6 +829,7 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       runs,
       attachments,
       customNodes,
+      hiddenScreens,
       railModules: filteredNav.railModules,
       allSystemRailModules: mergedNav.railModules,
       allScreens: mergedNav.allScreens,
@@ -850,6 +876,7 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       runs,
       attachments,
       customNodes,
+      hiddenScreens,
       mergedNav,
       filteredNav,
       isScreenAllowed,

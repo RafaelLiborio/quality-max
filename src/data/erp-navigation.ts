@@ -1285,11 +1285,15 @@ function collectParentTargetsFromNodes(
   }
 }
 
-export function buildMergedNavigation(customNodes: QaCustomNode[]): {
+export function buildMergedNavigation(
+  customNodes: QaCustomNode[],
+  hiddenScreenKeys?: Iterable<string>
+): {
   railModules: ErpRailModule[];
   allScreens: FlatErpScreen[];
   parentTargets: ParentTargetOption[];
 } {
+  const hiddenSet = new Set<string>(hiddenScreenKeys ?? []);
   const railModules: ErpRailModule[] = ERP_RAIL_MODULES.map((m) => ({
     ...m,
     children: cloneNodes(m.children),
@@ -1431,6 +1435,47 @@ export function buildMergedNavigation(customNodes: QaCustomNode[]): {
     } else {
       const fallback = railModules.find((m) => m.id === "util");
       fallback?.children.push(screenNode);
+    }
+  }
+
+  // 3.5 Remove hidden screens & empty groups/modules from sidebar tree
+  if (hiddenSet.size > 0) {
+    const pruneHiddenNodes = (nodes: ErpNavNode[]): ErpNavNode[] => {
+      const next: ErpNavNode[] = [];
+      for (const n of nodes) {
+        if (n.kind === "screen") {
+          if (!hiddenSet.has(n.screenKey)) {
+            next.push(n);
+          }
+        } else {
+          const prunedChildren = pruneHiddenNodes(n.children);
+          if (prunedChildren.length > 0) {
+            const count = prunedChildren.reduce(
+              (sum, ch) => sum + collectScreenKeysInNode(ch).length,
+              0
+            );
+            next.push({
+              ...n,
+              count,
+              children: prunedChildren,
+            });
+          }
+        }
+      }
+      return next;
+    };
+
+    for (let i = railModules.length - 1; i >= 0; i--) {
+      const mod = railModules[i];
+      if (mod.id === "atalhos") continue;
+      mod.children = pruneHiddenNodes(mod.children);
+      if (
+        mod.id !== "inicio" &&
+        !mod.isEmptyModule &&
+        mod.children.length === 0
+      ) {
+        railModules.splice(i, 1);
+      }
     }
   }
 

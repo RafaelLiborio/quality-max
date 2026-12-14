@@ -1,9 +1,10 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { AnimatePresence, motion } from "framer-motion";
 import {
+  AlertTriangle,
   Check,
   CheckSquare,
   Edit3,
@@ -11,8 +12,10 @@ import {
   FolderPlus,
   Layers,
   Link2,
+  Loader2,
   Monitor,
   Plus,
+  RotateCcw,
   Save,
   Search,
   Square,
@@ -26,18 +29,26 @@ import { ErpIcon } from "@/components/ui/ErpIcon";
 import {
   ERP_ICON_CATALOG,
   type ErpIconName,
+  type FlatErpScreen,
 } from "@/data/erp-navigation";
 import {
   createCustomNode,
   deleteCustomNode,
+  hideSidebarScreen,
+  restoreSidebarScreen,
   updateCustomNode,
 } from "@/lib/qa-api";
-import type { QaCustomNode } from "@/lib/types";
-import { cn, formatShortDateBr } from "@/lib/utils";
+import type { QaCustomNode, QaHiddenScreen } from "@/lib/types";
+import { cn, formatShortDateBr, matchesSearchQuery } from "@/lib/utils";
+
+type SidebarDeleteTarget =
+  | { kind: "erp-screen"; screen: FlatErpScreen }
+  | { kind: "custom-node"; node: QaCustomNode };
 
 export default function ModulesManagerPage() {
   const {
     customNodes,
+    hiddenScreens,
     parentTargets,
     allScreens,
     findScreenByKey,
@@ -60,6 +71,31 @@ export default function ModulesManagerPage() {
   const [iconSearch, setIconSearch] = useState("");
   const [screenSearch, setScreenSearch] = useState("");
   const [saving, setSaving] = useState(false);
+
+  // Gerenciamento de telas ativas e excluídas da sidebar
+  const [sidebarTab, setSidebarTab] = useState<"active" | "hidden">("active");
+  const [sidebarSearch, setSidebarSearch] = useState("");
+  const [sidebarModuleFilter, setSidebarModuleFilter] = useState("all");
+  const [sidebarOriginFilter, setSidebarOriginFilter] = useState<
+    "all" | "erp" | "custom"
+  >("all");
+  const [restoringKey, setRestoringKey] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<SidebarDeleteTarget | null>(
+    null
+  );
+  const [deletingTarget, setDeletingTarget] = useState(false);
+  const deleteBackdropDownRef = useRef(false);
+
+  useEffect(() => {
+    if (!deleteTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape" && !deletingTarget) {
+        setDeleteTarget(null);
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [deleteTarget, deletingTarget]);
 
   const resetForm = () => {
     setEditingNode(null);
@@ -196,17 +232,129 @@ export default function ModulesManagerPage() {
     }
   };
 
-  const handleDelete = async (node: QaCustomNode) => {
+  const customNodeByScreenKey = useMemo(() => {
+    const map = new Map<string, QaCustomNode>();
+    for (const node of customNodes) {
+      if (!node.is_module && node.screen_key) {
+        map.set(node.screen_key, node);
+      }
+    }
+    return map;
+  }, [customNodes]);
+
+  const sidebarModuleOptions: SelectOption[] = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const s of allScreens) {
+      if (!s.moduleName) continue;
+      counts.set(s.moduleName, (counts.get(s.moduleName) ?? 0) + 1);
+    }
+    const sorted = Array.from(counts.entries()).sort((a, b) =>
+      a[0].localeCompare(b[0], "pt-BR")
+    );
+    return [
+      {
+        value: "all",
+        label: "Todos os módulos",
+        badge: String(allScreens.length),
+      },
+      ...sorted.map(([modName, cnt]) => ({
+        value: modName,
+        label: modName,
+        badge: String(cnt),
+      })),
+    ];
+  }, [allScreens]);
+
+  const filteredSidebarScreens = useMemo(() => {
+    return allScreens.filter((s) => {
+      const isCustom = customNodeByScreenKey.has(s.screenKey);
+      if (sidebarOriginFilter === "erp" && isCustom) return false;
+      if (sidebarOriginFilter === "custom" && !isCustom) return false;
+      if (sidebarModuleFilter !== "all" && s.moduleName !== sidebarModuleFilter) {
+        return false;
+      }
+      if (sidebarSearch.trim()) {
+        return matchesSearchQuery(
+          sidebarSearch,
+          s.label,
+          s.moduleName,
+          s.screenKey,
+          s.breadcrumb.join(" ")
+        );
+      }
+      return true;
+    });
+  }, [
+    allScreens,
+    customNodeByScreenKey,
+    sidebarOriginFilter,
+    sidebarModuleFilter,
+    sidebarSearch,
+  ]);
+
+  const filteredHiddenScreens = useMemo(() => {
+    if (!sidebarSearch.trim()) return hiddenScreens;
+    return hiddenScreens.filter((h) =>
+      matchesSearchQuery(sidebarSearch, h.label, h.module_name, h.screen_key)
+    );
+  }, [hiddenScreens, sidebarSearch]);
+
+  const hasSidebarFilters =
+    Boolean(sidebarSearch.trim()) ||
+    sidebarModuleFilter !== "all" ||
+    sidebarOriginFilter !== "all";
+
+  const clearSidebarFilters = () => {
+    setSidebarSearch("");
+    setSidebarModuleFilter("all");
+    setSidebarOriginFilter("all");
+  };
+
+  const confirmDeleteTarget = async () => {
+    if (!deleteTarget || deletingTarget) return;
+    setDeletingTarget(true);
     try {
-      await deleteCustomNode(node.id);
-      await refreshAll();
-      if (editingNode?.id === node.id) resetForm();
-      notify(`"${node.name}" removido da sidebar.`);
+      if (deleteTarget.kind === "custom-node") {
+        const targetNode = deleteTarget.node;
+        await deleteCustomNode(targetNode.id);
+        await refreshAll();
+        if (editingNode?.id === targetNode.id) resetForm();
+        notify(`"${targetNode.name}" excluído(a) da sidebar.`);
+      } else {
+        const targetScreen = deleteTarget.screen;
+        await hideSidebarScreen({
+          screen_key: targetScreen.screenKey,
+          label: targetScreen.label,
+          module_name: targetScreen.moduleName,
+        });
+        await refreshAll();
+        notify(`Tela "${targetScreen.label}" removida da sidebar.`);
+      }
+      setDeleteTarget(null);
     } catch (err) {
       notify(
-        err instanceof Error ? err.message : "Erro ao remover item.",
+        err instanceof Error ? err.message : "Erro ao excluir item da sidebar.",
         "error"
       );
+    } finally {
+      setDeletingTarget(false);
+    }
+  };
+
+  const handleRestoreHiddenScreen = async (item: QaHiddenScreen) => {
+    if (restoringKey) return;
+    setRestoringKey(item.screen_key);
+    try {
+      await restoreSidebarScreen(item.screen_key);
+      await refreshAll();
+      notify(`Tela "${item.label || item.screen_key}" restaurada na sidebar.`);
+    } catch (err) {
+      notify(
+        err instanceof Error ? err.message : "Erro ao restaurar tela.",
+        "error"
+      );
+    } finally {
+      setRestoringKey(null);
     }
   };
 
@@ -567,6 +715,278 @@ export default function ModulesManagerPage() {
         </div>
       </form>
 
+      {/* Gerenciar / Excluir Telas da Sidebar */}
+      <section className="space-y-4 rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b pb-4">
+          <div className="flex items-center gap-3">
+            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/10 text-rose-600 dark:text-rose-400">
+              <Monitor className="h-5 w-5" />
+            </div>
+            <div>
+              <h2 className="text-base font-bold text-[var(--gmax-text)]">
+                Gerenciar Telas da Sidebar
+              </h2>
+              <p className="text-xs text-[var(--gmax-text-muted)]">
+                Exclua telas que não fazem mais parte da sidebar ou restaure telas removidas quando precisar.
+              </p>
+            </div>
+          </div>
+
+          <div className="inline-flex rounded-xl border bg-[var(--gmax-bg)] p-1">
+            <button
+              type="button"
+              onClick={() => setSidebarTab("active")}
+              className={cn(
+                "rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
+                sidebarTab === "active"
+                  ? "bg-[var(--gmax-blue)] text-white shadow-xs"
+                  : "text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+              )}
+            >
+              Telas na Sidebar ({allScreens.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSidebarTab("hidden")}
+              className={cn(
+                "rounded-lg px-3 py-1.5 text-xs font-bold transition-colors",
+                sidebarTab === "hidden"
+                  ? "bg-rose-600 text-white shadow-xs"
+                  : "text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+              )}
+            >
+              Excluídas ({hiddenScreens.length})
+            </button>
+          </div>
+        </div>
+
+        {/* Barra de busca e filtros */}
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2 lg:grid-cols-12">
+          <div
+            className={cn(
+              "relative flex items-center",
+              sidebarTab === "active"
+                ? "md:col-span-2 lg:col-span-5"
+                : "md:col-span-2 lg:col-span-12"
+            )}
+          >
+            <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--gmax-text-muted)]" />
+            <input
+              type="text"
+              value={sidebarSearch}
+              onChange={(e) => setSidebarSearch(e.target.value)}
+              placeholder="Buscar tela por nome, módulo ou rota..."
+              className="min-h-[40px] w-full rounded-xl border bg-[var(--gmax-bg)] py-2 pr-9 pl-9 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+            />
+            {sidebarSearch && (
+              <button
+                type="button"
+                onClick={() => setSidebarSearch("")}
+                title="Limpar busca"
+                className="absolute right-2.5 rounded-lg p-1 text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+
+          {sidebarTab === "active" && (
+            <>
+              <div className="min-w-0 lg:col-span-4">
+                <CustomSelect
+                  size="sm"
+                  searchable
+                  value={sidebarModuleFilter}
+                  onChange={setSidebarModuleFilter}
+                  options={sidebarModuleOptions}
+                  placeholder="Todos os módulos"
+                />
+              </div>
+
+              <div className="flex min-w-0 items-center gap-1.5 lg:col-span-3">
+                <div className="grid min-w-0 flex-1 grid-cols-3 gap-1 rounded-xl border bg-[var(--gmax-bg)] p-1">
+                  {(
+                    [
+                      { id: "all", label: "Todas" },
+                      { id: "erp", label: "ERP" },
+                      { id: "custom", label: "Custom" },
+                    ] as const
+                  ).map((opt) => (
+                    <button
+                      key={opt.id}
+                      type="button"
+                      onClick={() => setSidebarOriginFilter(opt.id)}
+                      className={cn(
+                        "rounded-lg px-2 py-1.5 text-[11px] font-bold transition-colors",
+                        sidebarOriginFilter === opt.id
+                          ? "bg-[var(--gmax-blue)] text-white"
+                          : "text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+                      )}
+                    >
+                      {opt.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </>
+          )}
+        </div>
+
+        {sidebarTab === "active" && hasSidebarFilters && (
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-[var(--gmax-text-muted)]">
+            <span>
+              Exibindo <strong>{filteredSidebarScreens.length}</strong> de{" "}
+              <strong>{allScreens.length}</strong> tela(s) na sidebar
+            </span>
+            <button
+              type="button"
+              onClick={clearSidebarFilters}
+              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 font-semibold hover:border-rose-300 hover:text-rose-600"
+            >
+              <X className="h-3 w-3" />
+              <span>Limpar filtros</span>
+            </button>
+          </div>
+        )}
+
+        {sidebarTab === "active" ? (
+          filteredSidebarScreens.length === 0 ? (
+            <div className="rounded-2xl border border-dashed py-12 text-center text-sm text-[var(--gmax-text-muted)]">
+              Nenhuma tela encontrada na sidebar com este filtro.
+            </div>
+          ) : (
+            <div className="qa-scroll max-h-[440px] space-y-2 overflow-y-auto pr-1">
+              {filteredSidebarScreens.map((scr) => {
+                const customNode = customNodeByScreenKey.get(scr.screenKey);
+                const breadcrumbText = scr.breadcrumb.join(" › ");
+                return (
+                  <div
+                    key={scr.screenKey}
+                    className="flex flex-col gap-3 rounded-xl border bg-[var(--gmax-bg)]/55 px-3.5 py-3 transition-colors hover:border-[var(--gmax-blue)]/40 sm:flex-row sm:items-center sm:justify-between"
+                  >
+                    <div className="flex min-w-0 items-center gap-3">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
+                        <ErpIcon name={scr.icon} className="h-4.5 w-4.5" />
+                      </div>
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <span className="truncate text-sm font-bold text-[var(--gmax-text)]">
+                            {scr.label}
+                          </span>
+                          <span
+                            className={cn(
+                              "rounded-full border px-2 py-0.5 text-[10px] font-bold uppercase",
+                              customNode
+                                ? "border-sky-200 bg-sky-50 text-sky-700 dark:border-sky-800 dark:bg-sky-950/60 dark:text-sky-300"
+                                : "border-[var(--gmax-border)] bg-[var(--gmax-surface)] text-[var(--gmax-text-muted)]"
+                            )}
+                          >
+                            {customNode ? "Personalizada" : "ERP"}
+                          </span>
+                        </div>
+                        <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-[var(--gmax-text-muted)]">
+                          <span className="truncate">{breadcrumbText}</span>
+                          <span className="hidden sm:inline">•</span>
+                          <code className="truncate font-mono text-[11px] opacity-80">
+                            {scr.screenKey}
+                          </code>
+                        </div>
+                      </div>
+                    </div>
+
+                    <div className="flex shrink-0 flex-wrap items-center gap-1.5 self-end sm:self-center">
+                      <Link
+                        href={`/tela?key=${encodeURIComponent(scr.screenKey)}`}
+                        className="inline-flex items-center gap-1 rounded-lg border bg-[var(--gmax-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--gmax-text)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>Abrir</span>
+                      </Link>
+                      {customNode && (
+                        <button
+                          type="button"
+                          onClick={() => startEdit(customNode)}
+                          className="inline-flex items-center gap-1 rounded-lg border bg-[var(--gmax-surface)] px-2.5 py-1.5 text-xs font-semibold text-[var(--gmax-text)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+                        >
+                          <Edit3 className="h-3.5 w-3.5" />
+                          <span>Editar</span>
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setDeleteTarget(
+                            customNode
+                              ? { kind: "custom-node", node: customNode }
+                              : { kind: "erp-screen", screen: scr }
+                          )
+                        }
+                        className="inline-flex items-center gap-1 rounded-lg border border-rose-200 bg-rose-50 px-2.5 py-1.5 text-xs font-bold text-rose-700 transition-colors hover:bg-rose-100 dark:border-rose-900 dark:bg-rose-950/50 dark:text-rose-300 dark:hover:bg-rose-950"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Excluir</span>
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )
+        ) : filteredHiddenScreens.length === 0 ? (
+          <div className="rounded-2xl border border-dashed py-12 text-center text-sm text-[var(--gmax-text-muted)]">
+            {hiddenScreens.length === 0
+              ? "Nenhuma tela foi excluída da sidebar."
+              : "Nenhuma tela excluída encontrada para esta busca."}
+          </div>
+        ) : (
+          <div className="qa-scroll max-h-[400px] space-y-2 overflow-y-auto pr-1">
+            {filteredHiddenScreens.map((item) => {
+              const isRestoring = restoringKey === item.screen_key;
+              return (
+                <div
+                  key={item.screen_key}
+                  className="flex flex-col gap-3 rounded-xl border border-rose-200/70 bg-rose-50/35 px-3.5 py-3 dark:border-rose-900/50 dark:bg-rose-950/15 sm:flex-row sm:items-center sm:justify-between"
+                >
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="truncate text-sm font-bold text-[var(--gmax-text)]">
+                        {item.label || item.screen_key}
+                      </span>
+                      {item.module_name && (
+                        <span className="rounded-full border bg-[var(--gmax-surface)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--gmax-text-muted)]">
+                          {item.module_name}
+                        </span>
+                      )}
+                    </div>
+                    <div className="mt-0.5 flex flex-wrap items-center gap-x-2 text-xs text-[var(--gmax-text-muted)]">
+                      <code className="truncate font-mono text-[11px]">
+                        {item.screen_key}
+                      </code>
+                      <span>•</span>
+                      <span>Excluída em {formatShortDateBr(item.hidden_at)}</span>
+                    </div>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={Boolean(restoringKey)}
+                    onClick={() => void handleRestoreHiddenScreen(item)}
+                    className="inline-flex shrink-0 items-center gap-1.5 self-end rounded-xl border border-emerald-200 bg-emerald-50 px-3 py-1.5 text-xs font-bold text-emerald-700 transition-colors hover:bg-emerald-100 disabled:opacity-60 dark:border-emerald-900 dark:bg-emerald-950/50 dark:text-emerald-300 sm:self-center"
+                  >
+                    {isRestoring ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : (
+                      <RotateCcw className="h-3.5 w-3.5" />
+                    )}
+                    <span>{isRestoring ? "Restaurando..." : "Restaurar"}</span>
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
+      </section>
+
       {/* Lista de Telas e Módulos Cadastrados */}
       <section className="rounded-2xl border bg-[var(--gmax-surface)] p-6 shadow-xs">
         <div className="mb-4 flex items-center justify-between">
@@ -642,7 +1062,9 @@ export default function ModulesManagerPage() {
                           </button>
                           <button
                             type="button"
-                            onClick={() => handleDelete(node)}
+                            onClick={() =>
+                              setDeleteTarget({ kind: "custom-node", node })
+                            }
                             title="Excluir"
                             className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
                           >
@@ -691,6 +1113,116 @@ export default function ModulesManagerPage() {
           </div>
         )}
       </section>
+
+      {/* Modal estilizado de confirmação de exclusão da sidebar */}
+      <AnimatePresence>
+        {deleteTarget && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onMouseDown={(e) => {
+              deleteBackdropDownRef.current =
+                e.target === e.currentTarget &&
+                e.button === 0 &&
+                !e.ctrlKey &&
+                !e.metaKey;
+            }}
+            onClick={(e) => {
+              if (
+                deleteBackdropDownRef.current &&
+                e.target === e.currentTarget &&
+                !e.ctrlKey &&
+                !e.metaKey &&
+                !deletingTarget
+              ) {
+                setDeleteTarget(null);
+              }
+              deleteBackdropDownRef.current = false;
+            }}
+            className="fixed inset-0 z-[70] flex items-center justify-center bg-black/55 p-4 backdrop-blur-[2px]"
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ duration: 0.14 }}
+              onClick={(e) => e.stopPropagation()}
+              className="w-full max-w-md overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-2xl"
+            >
+              <div className="flex items-start gap-3.5 border-b px-5 py-4">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-rose-500/12 text-rose-600 dark:text-rose-400">
+                  <AlertTriangle className="h-5 w-5" />
+                </div>
+                <div className="min-w-0 flex-1">
+                  <h3 className="text-base font-extrabold text-[var(--gmax-text)]">
+                    {deleteTarget.kind === "custom-node" &&
+                    deleteTarget.node.is_module
+                      ? "Excluir módulo da sidebar"
+                      : "Excluir tela da sidebar"}
+                  </h3>
+                  <p className="mt-1 text-xs leading-relaxed text-[var(--gmax-text-muted)]">
+                    Tem certeza que deseja excluir{" "}
+                    <strong className="text-[var(--gmax-text)]">
+                      {deleteTarget.kind === "custom-node"
+                        ? deleteTarget.node.name
+                        : deleteTarget.screen.label}
+                    </strong>{" "}
+                    da sidebar?
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  disabled={deletingTarget}
+                  onClick={() => setDeleteTarget(null)}
+                  className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              <div className="space-y-3 px-5 py-4 text-xs leading-relaxed text-[var(--gmax-text-muted)]">
+                {deleteTarget.kind === "erp-screen" ? (
+                  <p>
+                    Esta tela será removida da barra lateral e das buscas do sistema. Caso precise dela novamente no futuro, você poderá restaurá-la na aba{" "}
+                    <strong className="text-[var(--gmax-text)]">Excluídas</strong>.
+                  </p>
+                ) : (
+                  <p>
+                    Esta ação removerá o item personalizado da sidebar e das buscas do sistema.
+                  </p>
+                )}
+              </div>
+
+              <div className="flex items-center justify-end gap-2 border-t bg-[var(--gmax-bg)]/60 px-5 py-3.5">
+                <button
+                  type="button"
+                  disabled={deletingTarget}
+                  onClick={() => setDeleteTarget(null)}
+                  className="rounded-xl border bg-[var(--gmax-surface)] px-4 py-2 text-xs font-bold text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)] disabled:opacity-60"
+                >
+                  Cancelar
+                </button>
+                <button
+                  type="button"
+                  disabled={deletingTarget}
+                  onClick={() => void confirmDeleteTarget()}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-rose-600 px-4 py-2 text-xs font-bold text-white shadow-xs hover:bg-rose-700 disabled:opacity-60"
+                >
+                  {deletingTarget ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <Trash2 className="h-3.5 w-3.5" />
+                  )}
+                  <span>
+                    {deletingTarget ? "Excluindo..." : "Excluir da sidebar"}
+                  </span>
+                </button>
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

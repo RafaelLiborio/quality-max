@@ -755,7 +755,8 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                         <History className="h-4.5 w-4.5 shrink-0" />
                         <span>Histórico Geral</span>
                       </Link>
-                      {isScreenAllowed("/inicio") &&
+                      {Boolean(findScreenByKey("/inicio")) &&
+                        isScreenAllowed("/inicio") &&
                         renderScreenLink("/inicio", "Início (ERP)", "home")}
                       <Link
                         href="/users"

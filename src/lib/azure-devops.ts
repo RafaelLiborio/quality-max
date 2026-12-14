@@ -1735,7 +1735,7 @@ export async function syncAzureDevOpsBoard(options?: {
   try {
     const boardMeta = await fetchAzureBoardMetadata(config, pat);
 
-    const [colsRes, cardsRes, devsRes, attsRes, customNodesRes] =
+    const [colsRes, cardsRes, devsRes, attsRes, customNodesRes, hiddenRes] =
       await Promise.all([
         supabase
           .from("qa_board_columns")
@@ -1747,6 +1747,7 @@ export async function syncAzureDevOpsBoard(options?: {
           .from("qa_board_card_attachments")
           .select("id, card_id, storage_path"),
         supabase.from("qa_custom_nodes").select("*"),
+        supabase.from("qa_hidden_screens").select("screen_key"),
       ]);
 
     if (colsRes.error) throw colsRes.error;
@@ -1758,8 +1759,14 @@ export async function syncAzureDevOpsBoard(options?: {
     const existingCols = (colsRes.data ?? []) as QaBoardColumn[];
     const existingCards = (cardsRes.data ?? []) as QaBoardCard[];
     const developers = (devsRes.data ?? []) as QaDeveloper[];
+    const hiddenKeys = hiddenRes.error
+      ? []
+      : ((hiddenRes.data ?? []) as { screen_key: string }[]).map(
+          (h) => h.screen_key
+        );
     const { allScreens } = buildMergedNavigation(
-      (customNodesRes.data ?? []) as QaCustomNode[]
+      (customNodesRes.data ?? []) as QaCustomNode[],
+      hiddenKeys
     );
     const existingAttKeys = new Set<string>(
       (attsRes.data ?? []).map(

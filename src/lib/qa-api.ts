@@ -13,6 +13,7 @@ import type {
   QaDeveloper,
   QaDevice,
   QaDeviceCategory,
+  QaHiddenScreen,
   QaProgressionStatus,
   QaRunItemStatus,
   QaRunStatus,
@@ -716,6 +717,45 @@ export async function deleteCustomNode(id: string): Promise<void> {
     .from("qa_custom_nodes")
     .delete()
     .eq("id", id);
+  if (error) throw error;
+}
+
+export async function fetchHiddenScreens(): Promise<QaHiddenScreen[]> {
+  const { data, error } = await supabase
+    .from("qa_hidden_screens")
+    .select("*")
+    .order("hidden_at", { ascending: false });
+  if (error) throw error;
+  return (data ?? []) as QaHiddenScreen[];
+}
+
+export async function hideSidebarScreen(payload: {
+  screen_key: string;
+  label: string;
+  module_name: string;
+}): Promise<QaHiddenScreen> {
+  const { data, error } = await supabase
+    .from("qa_hidden_screens")
+    .upsert(
+      {
+        screen_key: payload.screen_key,
+        label: payload.label,
+        module_name: payload.module_name,
+        hidden_at: new Date().toISOString(),
+      },
+      { onConflict: "screen_key" }
+    )
+    .select("*")
+    .single();
+  if (error) throw error;
+  return data as QaHiddenScreen;
+}
+
+export async function restoreSidebarScreen(screenKey: string): Promise<void> {
+  const { error } = await supabase
+    .from("qa_hidden_screens")
+    .delete()
+    .eq("screen_key", screenKey);
   if (error) throw error;
 }
 

@@ -192,6 +192,13 @@ export interface QaCustomNode {
   updated_at: string;
 }
 
+export interface QaHiddenScreen {
+  screen_key: string;
+  label: string;
+  module_name: string;
+  hidden_at: string;
+}
+
 export type QaBoardWorkItemType = "bug" | "alteracao" | "melhoria" | "tarefa";
 export type QaBoardPriority = "critica" | "alta" | "media" | "baixa";
 export type QaAzureOrigin = "local" | "azure" | "qualitymax";
