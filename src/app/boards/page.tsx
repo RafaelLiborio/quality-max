@@ -891,7 +891,11 @@ function BoardsWorkspaceInner() {
     setCards(nextCards);
     const cachedBoard = getBoardMemoryCache();
     if (cachedBoard) {
-      setBoardMemoryCache({ ...cachedBoard, cards: nextCards });
+      setBoardMemoryCache({
+        ...cachedBoard,
+        cards: nextCards,
+        fetchedAt: Date.now(),
+      });
     }
 
     try {

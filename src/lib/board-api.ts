@@ -49,8 +49,10 @@ export function getBoardMemoryCache(): BoardDataSnapshot | null {
 export function setBoardMemoryCache(data: BoardDataSnapshot | null): void {
   if (!data) {
     boardMemoryCache = null;
+    dashboardMemoryCache = null;
     return;
   }
+  dashboardMemoryCache = null;
   boardMemoryCache = {
     ...data,
     fetchedAt: data.fetchedAt ?? Date.now(),

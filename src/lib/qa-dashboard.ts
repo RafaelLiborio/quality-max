@@ -326,24 +326,37 @@ export function computeQaDashboardMetrics(params: {
     );
     for (const h of history) {
       if (h.action !== "movido") continue;
-      if (!isInTestColTitle(h.from_column_title)) continue;
 
-      const isApp = isApprovedColTitle(h.to_column_title);
-      const isRej = isRejectedColTitle(h.to_column_title);
-      if (!isApp && !isRej) continue;
+      const fromInTest = isInTestColTitle(h.from_column_title);
+      const fromVerdict =
+        isApprovedColTitle(h.from_column_title) ||
+        isRejectedColTitle(h.from_column_title);
+      const toApp = isApprovedColTitle(h.to_column_title);
+      const toRej = isRejectedColTitle(h.to_column_title);
+      const toBackToQueue =
+        isInTestColTitle(h.to_column_title) ||
+        isWaitingTestColTitle(h.to_column_title);
 
       const dateKey = getBrDateKey(h.created_at);
-      let dayMap = dailyCardEventMap.get(dateKey);
-      if (!dayMap) {
-        dayMap = new Map<string, TestedCardEvent>();
-        dailyCardEventMap.set(dateKey, dayMap);
+
+      if ((fromInTest || fromVerdict) && (toApp || toRej)) {
+        let dayMap = dailyCardEventMap.get(dateKey);
+        if (!dayMap) {
+          dayMap = new Map<string, TestedCardEvent>();
+          dailyCardEventMap.set(dateKey, dayMap);
+        }
+        dayMap.set(card.id, {
+          card,
+          verdict: toApp ? "approved" : "rejected",
+          testedAt: h.created_at,
+          dateKey,
+        });
+      } else if (fromVerdict && toBackToQueue) {
+        const dayMap = dailyCardEventMap.get(dateKey);
+        if (dayMap) {
+          dayMap.delete(card.id);
+        }
       }
-      dayMap.set(card.id, {
-        card,
-        verdict: isApp ? "approved" : "rejected",
-        testedAt: h.created_at,
-        dateKey,
-      });
     }
   }
 
