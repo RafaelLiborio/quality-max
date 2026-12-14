@@ -7,8 +7,10 @@ import {
   AppWindow,
   Bug,
   Calendar,
+  CalendarClock,
   Check,
   ChevronDown,
+  Code2,
   Columns3,
   Download,
   ExternalLink,
@@ -77,6 +79,7 @@ import {
   type QaBoardColumn,
   type QaBoardWorkItemType,
   type QaCardChecklistSnapshot,
+  type QaDueDateOwner,
   type QaTeamsSettingsPublic,
   type QaTeamsSettingsSummary,
 } from "@/lib/types";
@@ -190,6 +193,7 @@ function BoardCardDrawerContent({
   onOpenTeamsDesktopPost,
 }: BoardCardDrawerProps) {
   const {
+    currentUser,
     developers,
     azureMembers,
     allScreens,
@@ -217,6 +221,8 @@ function BoardCardDrawerContent({
   const [qaResponsibleEmail, setQaResponsibleEmail] = useState("");
   const [severity, setSeverity] = useState("3 - Medium");
   const [occurredAt, setOccurredAt] = useState(toLocalDateTimeInput());
+  const [dueDate, setDueDate] = useState("");
+  const [dueDateOwner, setDueDateOwner] = useState<QaDueDateOwner | null>(null);
   const [tagsText, setTagsText] = useState("");
 
   // Campos estruturados de QA com inscrição automática na descrição
@@ -309,6 +315,8 @@ function BoardCardDrawerContent({
       setQaResponsibleEmail(card.qa_responsible_email ?? "");
       setSeverity(card.severity || "3 - Medium");
       setOccurredAt(toLocalDateTimeInput(card.occurred_at));
+      setDueDate(card.due_date ? card.due_date.slice(0, 10) : "");
+      setDueDateOwner(card.due_date_owner ?? null);
       setTagsText((card.tags ?? []).join(", "));
       setScreenTypes(card.screen_types ?? []);
       setBrowsers(card.browsers ?? []);
@@ -338,6 +346,8 @@ function BoardCardDrawerContent({
       setQaResponsibleEmail(parentCardForBug.qa_responsible_email ?? "");
       setSeverity("3 - Medium");
       setOccurredAt(toLocalDateTimeInput());
+      setDueDate("");
+      setDueDateOwner(null);
       setTagsText(
         (parentCardForBug.tags ?? [])
           .filter((t) => t !== "Azure DevOps" && t !== "QualityMax QA")
@@ -372,6 +382,8 @@ function BoardCardDrawerContent({
       setQaResponsibleEmail("");
       setSeverity("3 - Medium");
       setOccurredAt(toLocalDateTimeInput());
+      setDueDate("");
+      setDueDateOwner(null);
       setTagsText("");
       setScreenTypes([]);
       setBrowsers([]);
@@ -786,7 +798,9 @@ function BoardCardDrawerContent({
         qa_responsible_email: qaResponsibleEmail,
         severity,
         occurred_at: isoOccurred,
-        due_date: null,
+        due_date: dueDate || null,
+        due_date_owner: dueDate ? dueDateOwner ?? "qa" : dueDateOwner,
+        changed_by: currentUser?.full_name || "QA",
         tags,
         screen_types: screenTypes,
         browsers,
@@ -816,7 +830,9 @@ function BoardCardDrawerContent({
           parentCardForBug?.azure_work_item_id ?? null,
         severity,
         occurred_at: isoOccurred,
-        due_date: null,
+        due_date: dueDate || null,
+        due_date_owner: dueDate ? dueDateOwner ?? "qa" : dueDateOwner,
+        changed_by: currentUser?.full_name || "QA",
         tags,
         screen_types: screenTypes,
         browsers,
@@ -1825,6 +1841,107 @@ function BoardCardDrawerContent({
                   value={occurredAt}
                   onChange={setOccurredAt}
                 />
+              </div>
+
+              <div className="rounded-xl border bg-[var(--gmax-surface)] p-3">
+                <div className="mb-1.5 flex items-center justify-between gap-2">
+                  <label className="flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
+                    <CalendarClock className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+                    <span>Prazo de entrega</span>
+                  </label>
+                  {dueDate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setDueDate("");
+                        setDueDateOwner(null);
+                      }}
+                      className="text-[11px] font-semibold text-[var(--gmax-text-muted)] hover:text-rose-600"
+                    >
+                      Limpar
+                    </button>
+                  )}
+                </div>
+
+                <input
+                  type="date"
+                  value={dueDate}
+                  onChange={(e) => {
+                    const val = e.target.value;
+                    setDueDate(val);
+                    if (val && !dueDateOwner) {
+                      setDueDateOwner("qa");
+                    } else if (!val) {
+                      setDueDateOwner(null);
+                    }
+                  }}
+                  className="min-h-[38px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3 py-1.5 text-xs font-medium text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                />
+
+                <div className="mt-2 flex flex-wrap items-center gap-1.5">
+                  {[
+                    { label: "Hoje", days: 0 },
+                    { label: "+1 dia", days: 1 },
+                    { label: "+3 dias", days: 3 },
+                  ].map((quick) => (
+                    <button
+                      key={quick.label}
+                      type="button"
+                      onClick={() => {
+                        const d = new Date();
+                        d.setDate(d.getDate() + quick.days);
+                        const iso = `${d.getFullYear()}-${String(
+                          d.getMonth() + 1
+                        ).padStart(2, "0")}-${String(d.getDate()).padStart(
+                          2,
+                          "0"
+                        )}`;
+                        setDueDate(iso);
+                        if (!dueDateOwner) setDueDateOwner("qa");
+                      }}
+                      className="rounded-lg border bg-[var(--gmax-bg)] px-2 py-0.5 text-[10.5px] font-semibold text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+                    >
+                      {quick.label}
+                    </button>
+                  ))}
+                </div>
+
+                <div className="mt-2.5 grid grid-cols-2 gap-1.5 rounded-xl bg-[var(--gmax-bg)] p-1">
+                  <button
+                    type="button"
+                    onClick={() => setDueDateOwner("dev")}
+                    className={cn(
+                      "inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition-colors",
+                      dueDateOwner === "dev"
+                        ? "bg-[var(--gmax-surface)] text-[var(--gmax-text)] shadow-xs ring-1 ring-[var(--gmax-border)]"
+                        : "text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+                    )}
+                  >
+                    <Code2 className="h-3.5 w-3.5" />
+                    <span>Dev</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDueDateOwner("qa")}
+                    className={cn(
+                      "inline-flex items-center justify-center gap-1.5 rounded-lg py-1.5 text-xs font-bold transition-colors",
+                      dueDateOwner === "qa"
+                        ? "bg-[var(--gmax-blue)] text-white shadow-xs"
+                        : "text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+                    )}
+                  >
+                    <ShieldCheck className="h-3.5 w-3.5" />
+                    <span>QA</span>
+                  </button>
+                </div>
+
+                <p className="mt-1.5 text-[10.5px] leading-snug text-[var(--gmax-text-muted)]">
+                  {dueDateOwner === "qa"
+                    ? "Conta no Crítico."
+                    : dueDateOwner === "dev"
+                    ? "Não conta no Crítico."
+                    : "Selecione Dev ou QA."}
+                </p>
               </div>
 
               <div>

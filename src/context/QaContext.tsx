@@ -42,6 +42,7 @@ import type {
   QaDevice,
   QaProgressionStatus,
   QaScreenReview,
+  QaUserPublic,
 } from "@/lib/types";
 
 export interface ToastMessage {
@@ -96,6 +97,12 @@ interface ToastContextValue {
 }
 
 interface QaContextValue {
+  currentUser: QaUserPublic | null;
+  authLoading: boolean;
+  loginUser: (email: string, password: string) => Promise<QaUserPublic>;
+  logoutUser: () => Promise<void>;
+  refreshCurrentUser: () => Promise<QaUserPublic | null>;
+  patchCurrentUserLocal: (next: QaUserPublic) => void;
   loading: boolean;
   error: string | null;
   developers: QaDeveloper[];
@@ -168,7 +175,55 @@ function writeQaSessionSnapshot(snapshot: Partial<QaSessionSnapshot>) {
   }
 }
 
+function applyDynamicFavicon(accent: QaAccentColor) {
+  if (typeof document === "undefined") return;
+  const href = `/logos/favicon-${accent}.png`;
+  const existing = document.querySelectorAll<HTMLLinkElement>(
+    'link[rel="icon"], link[rel="shortcut icon"]'
+  );
+  if (existing.length > 0) {
+    existing.forEach((link) => {
+      link.type = "image/png";
+      link.href = href;
+    });
+  } else {
+    const link = document.createElement("link");
+    link.rel = "icon";
+    link.type = "image/png";
+    link.href = href;
+    link.setAttribute("data-gmax-dynamic-favicon", "true");
+    document.head.appendChild(link);
+  }
+}
+
+function applyUserPreferencesToDom(user: QaUserPublic) {
+  if (typeof document === "undefined") return;
+  if (user.theme_mode === "dark") {
+    document.documentElement.classList.add("dark");
+  } else {
+    document.documentElement.classList.remove("dark");
+  }
+  document.documentElement.dataset.accent = user.accent_color;
+  applyDynamicFavicon(user.accent_color);
+  try {
+    localStorage.setItem(THEME_STORAGE_KEY, user.theme_mode);
+    localStorage.setItem(ACCENT_STORAGE_KEY, user.accent_color);
+    localStorage.setItem(
+      PINNED_STORAGE_KEY,
+      JSON.stringify(
+        Array.isArray(user.pinned_screens) && user.pinned_screens.length > 0
+          ? user.pinned_screens
+          : DEFAULT_PINNED_SCREEN_KEYS
+      )
+    );
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export function QaProvider({ children }: { children: React.ReactNode }) {
+  const [currentUser, setCurrentUser] = useState<QaUserPublic | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [developers, setDevelopers] = useState<QaDeveloper[]>([]);
@@ -196,6 +251,35 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
     new Map()
   );
   const refreshInFlightRef = useRef<Promise<void> | null>(null);
+  const currentUserRef = useRef<QaUserPublic | null>(null);
+  currentUserRef.current = currentUser;
+
+  const persistUserPreferences = useCallback(
+    async (patch: {
+      theme_mode?: "light" | "dark";
+      accent_color?: QaAccentColor;
+      pinned_screens?: string[];
+    }) => {
+      if (!currentUserRef.current) return;
+      try {
+        const res = await fetch("/api/users/me", {
+          method: "PATCH",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(patch),
+        });
+        if (res.ok) {
+          const data = (await res.json()) as { user?: QaUserPublic };
+          if (data?.user) {
+            setCurrentUser(data.user);
+          }
+        }
+      } catch {
+        // ignore transient network errors on preference sync
+      }
+    },
+    []
+  );
 
   const dismissToast = useCallback((id: string) => {
     const timer = toastTimersRef.current.get(id);
@@ -318,52 +402,144 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
     writeQaSessionSnapshot({ retentionSettings: next });
   }, []);
 
-  useEffect(() => {
-    try {
-      const raw = sessionStorage.getItem(QA_SESSION_CACHE_KEY);
-      if (raw) {
-        const cached = JSON.parse(raw) as Partial<QaSessionSnapshot>;
-        if (Array.isArray(cached.developers)) setDevelopers(cached.developers);
-        if (Array.isArray(cached.devices)) setDevices(cached.devices);
-        if (Array.isArray(cached.azureMembers)) setAzureMembers(cached.azureMembers);
-        if (Array.isArray(cached.screenReviews))
-          setScreenReviews(cached.screenReviews);
-        if (Array.isArray(cached.progressionStatuses))
-          setProgressionStatuses(cached.progressionStatuses);
-        if (cached.retentionSettings)
-          setRetentionSettings(cached.retentionSettings);
-        if (Array.isArray(cached.checklists)) setChecklists(cached.checklists);
-        if (Array.isArray(cached.runs)) setRuns(cached.runs);
-        if (Array.isArray(cached.attachments)) setAttachments(cached.attachments);
-        if (Array.isArray(cached.customNodes)) setCustomNodes(cached.customNodes);
-        setLoading(false);
-      }
-    } catch {
-      // ignore storage errors
-    }
-    void refreshAll();
-  }, [refreshAll]);
+  const applyLoadedUser = useCallback((user: QaUserPublic) => {
+    setCurrentUser(user);
+    setDarkMode(user.theme_mode === "dark");
+    setAccentColorState(user.accent_color);
+    setPinnedKeys(
+      Array.isArray(user.pinned_screens)
+        ? user.pinned_screens
+        : DEFAULT_PINNED_SCREEN_KEYS
+    );
+    applyUserPreferencesToDom(user);
+  }, []);
 
-function applyDynamicFavicon(accent: QaAccentColor) {
-  if (typeof document === "undefined") return;
-  const href = `/logos/favicon-${accent}.png`;
-  const existing = document.querySelectorAll<HTMLLinkElement>(
-    'link[rel="icon"], link[rel="shortcut icon"]'
+  const refreshCurrentUser = useCallback(async () => {
+    try {
+      const res = await fetch("/api/auth/me", {
+        cache: "no-store",
+        credentials: "same-origin",
+      });
+      if (!res.ok) {
+        setCurrentUser(null);
+        return null;
+      }
+      const data = (await res.json()) as {
+        authenticated?: boolean;
+        user?: QaUserPublic | null;
+      };
+      if (data?.authenticated && data.user) {
+        applyLoadedUser(data.user);
+        return data.user;
+      }
+      setCurrentUser(null);
+      return null;
+    } catch {
+      setCurrentUser(null);
+      return null;
+    } finally {
+      setAuthLoading(false);
+    }
+  }, [applyLoadedUser]);
+
+  const loginUser = useCallback(
+    async (email: string, password: string): Promise<QaUserPublic> => {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        user?: QaUserPublic;
+        error?: string;
+      };
+      if (!res.ok || !data?.ok || !data.user) {
+        throw new Error(data?.error || "E-mail ou senha incorretos.");
+      }
+      if (typeof window !== "undefined") {
+        try {
+          sessionStorage.removeItem("qualitymax_board_cache_v1");
+        } catch {
+          // ignore
+        }
+      }
+      applyLoadedUser(data.user);
+      setAuthLoading(false);
+      void refreshAll();
+      return data.user;
+    },
+    [applyLoadedUser, refreshAll]
   );
-  if (existing.length > 0) {
-    existing.forEach((link) => {
-      link.type = "image/png";
-      link.href = href;
-    });
-  } else {
-    const link = document.createElement("link");
-    link.rel = "icon";
-    link.type = "image/png";
-    link.href = href;
-    link.setAttribute("data-gmax-dynamic-favicon", "true");
-    document.head.appendChild(link);
-  }
-}
+
+  const logoutUser = useCallback(async () => {
+    try {
+      await fetch("/api/auth/logout", {
+        method: "POST",
+        credentials: "same-origin",
+      });
+    } catch {
+      // ignore
+    }
+    if (typeof window !== "undefined") {
+      try {
+        sessionStorage.removeItem(QA_SESSION_CACHE_KEY);
+        sessionStorage.removeItem("qualitymax_board_cache_v1");
+      } catch {
+        // ignore
+      }
+    }
+    setCurrentUser(null);
+  }, []);
+
+  const patchCurrentUserLocal = useCallback(
+    (next: QaUserPublic) => {
+      applyLoadedUser(next);
+    },
+    [applyLoadedUser]
+  );
+
+  useEffect(() => {
+    let active = true;
+    (async () => {
+      const user = await refreshCurrentUser();
+      if (!active) return;
+      if (!user) {
+        setLoading(false);
+        return;
+      }
+      try {
+        const raw = sessionStorage.getItem(QA_SESSION_CACHE_KEY);
+        if (raw) {
+          const cached = JSON.parse(raw) as Partial<QaSessionSnapshot>;
+          if (Array.isArray(cached.developers)) setDevelopers(cached.developers);
+          if (Array.isArray(cached.devices)) setDevices(cached.devices);
+          if (Array.isArray(cached.azureMembers))
+            setAzureMembers(cached.azureMembers);
+          if (Array.isArray(cached.screenReviews))
+            setScreenReviews(cached.screenReviews);
+          if (Array.isArray(cached.progressionStatuses))
+            setProgressionStatuses(cached.progressionStatuses);
+          if (cached.retentionSettings)
+            setRetentionSettings(cached.retentionSettings);
+          if (Array.isArray(cached.checklists)) setChecklists(cached.checklists);
+          if (Array.isArray(cached.runs)) setRuns(cached.runs);
+          if (Array.isArray(cached.attachments))
+            setAttachments(cached.attachments);
+          if (Array.isArray(cached.customNodes))
+            setCustomNodes(cached.customNodes);
+          setLoading(false);
+        }
+      } catch {
+        // ignore storage errors
+      }
+      void refreshAll();
+    })();
+    return () => {
+      active = false;
+    };
+  }, [refreshCurrentUser, refreshAll]);
 
   useEffect(() => {
     try {
@@ -396,20 +572,24 @@ function applyDynamicFavicon(accent: QaAccentColor) {
     }
   }, []);
 
-  const togglePin = useCallback((screenKey: string) => {
-    setPinnedKeys((prev) => {
-      const exists = prev.includes(screenKey);
-      const next = exists
-        ? prev.filter((k) => k !== screenKey)
-        : [screenKey, ...prev];
-      try {
-        localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(next));
-      } catch {
-        // ignore
-      }
-      return next;
-    });
-  }, []);
+  const togglePin = useCallback(
+    (screenKey: string) => {
+      setPinnedKeys((prev) => {
+        const exists = prev.includes(screenKey);
+        const next = exists
+          ? prev.filter((k) => k !== screenKey)
+          : [screenKey, ...prev];
+        try {
+          localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(next));
+        } catch {
+          // ignore
+        }
+        void persistUserPreferences({ pinned_screens: next });
+        return next;
+      });
+    },
+    [persistUserPreferences]
+  );
 
   const toggleDarkMode = useCallback(() => {
     setDarkMode((prev) => {
@@ -419,25 +599,31 @@ function applyDynamicFavicon(accent: QaAccentColor) {
       } else {
         document.documentElement.classList.remove("dark");
       }
+      const mode = next ? "dark" : "light";
       try {
-        localStorage.setItem(THEME_STORAGE_KEY, next ? "dark" : "light");
+        localStorage.setItem(THEME_STORAGE_KEY, mode);
       } catch {
         // ignore
       }
+      void persistUserPreferences({ theme_mode: mode });
       return next;
     });
-  }, []);
+  }, [persistUserPreferences]);
 
-  const setAccentColor = useCallback((next: QaAccentColor) => {
-    setAccentColorState(next);
-    document.documentElement.dataset.accent = next;
-    applyDynamicFavicon(next);
-    try {
-      localStorage.setItem(ACCENT_STORAGE_KEY, next);
-    } catch {
-      // ignore
-    }
-  }, []);
+  const setAccentColor = useCallback(
+    (next: QaAccentColor) => {
+      setAccentColorState(next);
+      document.documentElement.dataset.accent = next;
+      applyDynamicFavicon(next);
+      try {
+        localStorage.setItem(ACCENT_STORAGE_KEY, next);
+      } catch {
+        // ignore
+      }
+      void persistUserPreferences({ accent_color: next });
+    },
+    [persistUserPreferences]
+  );
 
   const reviewsByKey = useMemo(() => {
     const map = new Map<string, QaScreenReview>();
@@ -497,6 +683,12 @@ function applyDynamicFavicon(accent: QaAccentColor) {
 
   const value = useMemo<QaContextValue>(
     () => ({
+      currentUser,
+      authLoading,
+      loginUser,
+      logoutUser,
+      refreshCurrentUser,
+      patchCurrentUserLocal,
       loading,
       error,
       developers,
@@ -534,6 +726,12 @@ function applyDynamicFavicon(accent: QaAccentColor) {
       notify,
     }),
     [
+      currentUser,
+      authLoading,
+      loginUser,
+      logoutUser,
+      refreshCurrentUser,
+      patchCurrentUserLocal,
       loading,
       error,
       developers,

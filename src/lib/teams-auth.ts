@@ -1,4 +1,5 @@
 import crypto from "crypto";
+import { verifyPassword, type QaUserRow } from "./auth";
 
 export const TEAMS_ADMIN_COOKIE_NAME = "qmax_teams_admin";
 const SESSION_TTL_SECONDS = 60 * 60 * 8; // 8 hours
@@ -105,22 +106,44 @@ export function verifyTeamsAdminPassword(password: string): boolean {
   }
 }
 
+export function verifyUserTeamsPassword(
+  user: Pick<QaUserRow, "teams_password_hash" | "use_legacy_teams_env">,
+  password: string
+): boolean {
+  if (!password || typeof password !== "string") return false;
+  if (user.teams_password_hash) {
+    return verifyPassword(password, user.teams_password_hash);
+  }
+  if (user.use_legacy_teams_env) {
+    return verifyTeamsAdminPassword(password);
+  }
+  return false;
+}
+
 function getSessionSecret(): string | null {
   const secret = (process.env.TEAMS_ADMIN_SESSION_SECRET || "").trim();
   return secret.length >= 16 ? secret : null;
 }
 
 export function createTeamsAdminSessionToken(
+  userId?: string,
   ttlSeconds = SESSION_TTL_SECONDS
 ): string | null {
   const secret = getSessionSecret();
   if (!secret) return null;
 
-  const payload = {
-    v: 1,
-    exp: Date.now() + ttlSeconds * 1000,
-    nonce: crypto.randomBytes(12).toString("hex"),
-  };
+  const payload = userId
+    ? {
+        v: 2,
+        uid: userId,
+        exp: Date.now() + ttlSeconds * 1000,
+        nonce: crypto.randomBytes(12).toString("hex"),
+      }
+    : {
+        v: 1,
+        exp: Date.now() + ttlSeconds * 1000,
+        nonce: crypto.randomBytes(12).toString("hex"),
+      };
   const payloadB64 = Buffer.from(JSON.stringify(payload), "utf8").toString(
     "base64url"
   );
@@ -131,7 +154,10 @@ export function createTeamsAdminSessionToken(
   return `${payloadB64}.${sigB64}`;
 }
 
-export function verifyTeamsAdminSessionToken(token: string | null | undefined): boolean {
+export function verifyTeamsAdminSessionToken(
+  token: string | null | undefined,
+  expectedUserId?: string
+): boolean {
   if (!token || typeof token !== "string") return false;
   const secret = getSessionSecret();
   if (!secret) return false;
@@ -154,12 +180,14 @@ export function verifyTeamsAdminSessionToken(token: string | null | undefined): 
 
     const decoded = JSON.parse(
       Buffer.from(payloadB64, "base64url").toString("utf8")
-    ) as { v?: number; exp?: number };
-    if (decoded.v !== 1) return false;
+    ) as { v?: number; uid?: string; exp?: number };
     if (typeof decoded.exp !== "number" || decoded.exp <= Date.now()) {
       return false;
     }
-    return true;
+    if (expectedUserId) {
+      return decoded.v === 2 && decoded.uid === expectedUserId;
+    }
+    return decoded.v === 1 || (decoded.v === 2 && Boolean(decoded.uid));
   } catch {
     return false;
   }
@@ -184,6 +212,14 @@ export function getTeamsSessionCookieFromRequest(req: Request): string | null {
 export function isTeamsAdminRequest(req: Request): boolean {
   const token = getTeamsSessionCookieFromRequest(req);
   return verifyTeamsAdminSessionToken(token);
+}
+
+export function isTeamsAdminRequestForUser(
+  req: Request,
+  userId: string
+): boolean {
+  const token = getTeamsSessionCookieFromRequest(req);
+  return verifyTeamsAdminSessionToken(token, userId);
 }
 
 function isHttpsRequest(req?: Request): boolean {

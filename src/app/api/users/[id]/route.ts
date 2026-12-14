@@ -1,0 +1,171 @@
+import { NextResponse } from "next/server";
+import {
+  getSessionUserFromRequest,
+  serverDb,
+  toPublicUser,
+  type QaUserRow,
+} from "@/lib/auth";
+
+export const runtime = "nodejs";
+export const dynamic = "force-dynamic";
+
+export async function PATCH(
+  req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const sessionUser = await getSessionUserFromRequest(req);
+    if (!sessionUser) {
+      return NextResponse.json(
+        { ok: false, error: "Não autenticado." },
+        { status: 401 }
+      );
+    }
+    if (!sessionUser.is_admin) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Apenas administradores podem gerenciar outros usuários.",
+        },
+        { status: 403 }
+      );
+    }
+
+    const { id } = await context.params;
+    const body = (await req.json().catch(() => ({}))) as {
+      active?: boolean;
+      is_admin?: boolean;
+      job_title?: string;
+    };
+
+    if (id === sessionUser.id && body.active === false) {
+      return NextResponse.json(
+        { ok: false, error: "Você não pode inativar sua própria conta." },
+        { status: 400 }
+      );
+    }
+
+    if (id === sessionUser.id && body.is_admin === false) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Você não pode remover seu próprio privilégio de administrador.",
+        },
+        { status: 400 }
+      );
+    }
+
+    const patch: Record<string, unknown> = {
+      updated_at: new Date().toISOString(),
+    };
+    if (body.active !== undefined) patch.active = Boolean(body.active);
+    if (body.is_admin !== undefined) patch.is_admin = Boolean(body.is_admin);
+    if (body.job_title !== undefined) {
+      patch.job_title = body.job_title.trim() || "Analista de QA";
+    }
+
+    const { data, error } = await serverDb
+      .from("qa_users")
+      .update(patch)
+      .eq("id", id)
+      .select("*")
+      .single();
+
+    if (error) throw error;
+
+    return NextResponse.json(
+      { ok: true, user: toPublicUser(data as QaUserRow) },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (err) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error:
+          err instanceof Error ? err.message : "Erro ao atualizar usuário.",
+      },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(
+  req: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const sessionUser = await getSessionUserFromRequest(req);
+    if (!sessionUser) {
+      return NextResponse.json(
+        { ok: false, error: "Não autenticado." },
+        { status: 401 }
+      );
+    }
+    if (!sessionUser.is_admin) {
+      return NextResponse.json(
+        {
+          ok: false,
+          error: "Apenas administradores podem excluir usuários.",
+        },
+        { status: 403 }
+      );
+    }
+
+    const { id } = await context.params;
+    if (id === sessionUser.id) {
+      return NextResponse.json(
+        { ok: false, error: "Você não pode excluir sua própria conta." },
+        { status: 400 }
+      );
+    }
+
+    const { data: target, error: findErr } = await serverDb
+      .from("qa_users")
+      .select("id, is_admin, active")
+      .eq("id", id)
+      .maybeSingle();
+    if (findErr) throw findErr;
+    if (!target) {
+      return NextResponse.json(
+        { ok: false, error: "Usuário não encontrado." },
+        { status: 404 }
+      );
+    }
+
+    if (target.is_admin && target.active) {
+      const { count } = await serverDb
+        .from("qa_users")
+        .select("id", { count: "exact", head: true })
+        .eq("is_admin", true)
+        .eq("active", true);
+      if ((count ?? 0) <= 1) {
+        return NextResponse.json(
+          {
+            ok: false,
+            error: "Não é possível excluir o único administrador ativo.",
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    const { error: delErr } = await serverDb
+      .from("qa_users")
+      .delete()
+      .eq("id", id);
+    if (delErr) throw delErr;
+
+    return NextResponse.json(
+      { ok: true },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (err) {
+    return NextResponse.json(
+      {
+        ok: false,
+        error: err instanceof Error ? err.message : "Erro ao excluir usuário.",
+      },
+      { status: 500 }
+    );
+  }
+}

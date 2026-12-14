@@ -13,6 +13,8 @@ import {
   Home,
   Info,
   Layers,
+  Loader2,
+  LogOut,
   Maximize2,
   Menu,
   MonitorSmartphone,
@@ -22,12 +24,15 @@ import {
   Search,
   SquareKanban,
   Sun,
+  TrendingUp,
+  UserCheck,
   Users,
   X,
 } from "lucide-react";
 import { ErpSidebar } from "./ErpSidebar";
 import { QaSplashLoader } from "./QaSplashLoader";
 import { QualityMaxWordmark } from "@/components/brand/QualityMaxLogo";
+import { getInitials } from "@/components/users/AvatarUploader";
 import { ErpIcon } from "@/components/ui/ErpIcon";
 import { HighlightText } from "@/components/ui/HighlightText";
 import {
@@ -41,9 +46,21 @@ import { cn, matchesSearchQuery } from "@/lib/utils";
 const CMD_SYSTEM_PAGES = [
   {
     href: "/",
-    label: "Dashboard Quality Max",
-    subtitle: "Início › Visão Geral QA",
-    keywords: "inicio dashboard visao geral home progressao",
+    label: "Dashboard QA",
+    subtitle: "Início › Métricas e Gráficos QA",
+    keywords: "inicio dashboard qa graficos produtividade critico testado",
+  },
+  {
+    href: "/users",
+    label: "Users",
+    subtitle: "Início › Usuários, Perfis e Teams",
+    keywords: "users usuarios login perfil foto senha teams",
+  },
+  {
+    href: "/progressao",
+    label: "Progressão de telas",
+    subtitle: "Início › Estágio de Prontidão das Telas",
+    keywords: "progressao telas modulos status prontidao quality max",
   },
   {
     href: "/historico",
@@ -94,6 +111,8 @@ const TOP_NAV_LINKS = [
 
 const MOBILE_NAV_LINKS = [
   ...TOP_NAV_LINKS,
+  { href: "/users", label: "Users", icon: UserCheck },
+  { href: "/progressao", label: "Progressão de telas", icon: TrendingUp },
   { href: "/historico", label: "Histórico Geral", icon: History },
 ];
 
@@ -424,13 +443,20 @@ function CommandPalette() {
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const router = useRouter();
+  const isLoginRoute = pathname === "/login";
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [accentMenuOpen, setAccentMenuOpen] = useState(false);
+  const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [compactSearchButton, setCompactSearchButton] = useState(true);
   const accentMenuRef = useRef<HTMLDivElement | null>(null);
+  const userMenuRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
   const navRef = useRef<HTMLElement | null>(null);
   const {
+    currentUser,
+    authLoading,
+    logoutUser,
     darkMode,
     toggleDarkMode,
     accentColor,
@@ -443,7 +469,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     setMobileMenuOpen(false);
     setAccentMenuOpen(false);
+    setUserMenuOpen(false);
   }, [pathname]);
+
+  useEffect(() => {
+    if (authLoading) return;
+    if (!currentUser && !isLoginRoute) {
+      router.replace("/login");
+    } else if (currentUser && isLoginRoute) {
+      router.replace("/");
+    }
+  }, [authLoading, currentUser, isLoginRoute, router]);
 
   useEffect(() => {
     const checkHeaderSpace = () => {
@@ -467,17 +503,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
-    if (!accentMenuOpen) return;
+    if (!accentMenuOpen && !userMenuOpen) return;
     const onPointerDown = (e: MouseEvent) => {
       if (
+        accentMenuOpen &&
         accentMenuRef.current &&
         !accentMenuRef.current.contains(e.target as Node)
       ) {
         setAccentMenuOpen(false);
       }
+      if (
+        userMenuOpen &&
+        userMenuRef.current &&
+        !userMenuRef.current.contains(e.target as Node)
+      ) {
+        setUserMenuOpen(false);
+      }
     };
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setAccentMenuOpen(false);
+      if (e.key === "Escape") {
+        setAccentMenuOpen(false);
+        setUserMenuOpen(false);
+      }
     };
     document.addEventListener("mousedown", onPointerDown);
     window.addEventListener("keydown", onKeyDown);
@@ -485,7 +532,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       document.removeEventListener("mousedown", onPointerDown);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [accentMenuOpen]);
+  }, [accentMenuOpen, userMenuOpen]);
 
   const activeAccentMeta = useMemo(
     () =>
@@ -500,6 +547,29 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       document.exitFullscreen?.().catch(() => {});
     }
   };
+
+  if (isLoginRoute) {
+    return (
+      <>
+        {children}
+        <ToastViewport />
+      </>
+    );
+  }
+
+  if (authLoading || !currentUser) {
+    return (
+      <div className="flex h-screen w-screen flex-col items-center justify-center gap-3 bg-[var(--gmax-bg)] text-[var(--gmax-text)]">
+        <Loader2 className="h-7 w-7 animate-spin text-[var(--gmax-blue)]" />
+        <p className="text-xs font-semibold text-[var(--gmax-text-muted)]">
+          {authLoading
+            ? "Verificando sessão..."
+            : "Redirecionando para o login..."}
+        </p>
+        <ToastViewport />
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-[var(--gmax-bg)] text-[var(--gmax-text)]">
@@ -517,14 +587,17 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           ref={headerRef}
           className="no-print relative flex h-[72px] shrink-0 items-center justify-between gap-2 border-b bg-[var(--gmax-surface)] px-3 sm:gap-3 sm:px-5"
         >
-          <div className="flex min-w-0 flex-1 items-center gap-2 overflow-hidden lg:gap-4">
+          <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden xl:gap-2">
             <Link href="/" className="flex shrink-0 items-center py-1">
-              <QualityMaxWordmark size="sm" />
+              <QualityMaxWordmark
+                size="sm"
+                className="origin-left scale-[0.82] sm:scale-[0.9] xl:scale-95 2xl:scale-100"
+              />
             </Link>
 
             <nav
               ref={navRef}
-              className="qa-rail-scroll hidden min-w-0 flex-1 items-center gap-0.5 overflow-x-auto md:flex lg:gap-1"
+              className="qa-rail-scroll hidden min-w-0 flex-1 items-center gap-0.5 overflow-x-auto md:flex"
             >
               {TOP_NAV_LINKS.map((item) => {
                 const active = pathname === item.href;
@@ -534,13 +607,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                     key={item.href}
                     href={item.href}
                     className={cn(
-                      "inline-flex h-9 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl px-2 text-[12.5px] font-semibold transition-colors xl:px-2.5 xl:text-[13px]",
+                      "inline-flex h-8 shrink-0 items-center gap-1 whitespace-nowrap rounded-xl px-1.5 text-[11.5px] font-semibold transition-colors 2xl:h-9 2xl:gap-1.5 2xl:px-2.5 2xl:text-[13px]",
                       active
                         ? "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
                         : "text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
                     )}
                   >
-                    <Icon className="h-4 w-4 shrink-0" />
+                    <Icon className="h-3.5 w-3.5 shrink-0 2xl:h-4 2xl:w-4" />
                     <span>{item.label}</span>
                   </Link>
                 );
@@ -693,18 +766,88 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </button>
 
-            <div className="ml-1 hidden shrink-0 items-center gap-2.5 border-l pl-3 2xl:flex">
-              <div className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--gmax-blue-soft)] text-xs font-bold text-[var(--gmax-blue)]">
-                QA
-              </div>
-              <div className="leading-tight whitespace-nowrap">
-                <div className="text-xs font-semibold text-[var(--gmax-text)]">
-                  Quality Max
+            <div ref={userMenuRef} className="relative ml-1 border-l pl-2 sm:pl-3">
+              <button
+                type="button"
+                onClick={() => setUserMenuOpen((v) => !v)}
+                aria-expanded={userMenuOpen}
+                aria-haspopup="menu"
+                title={currentUser.full_name}
+                className="flex items-center gap-2.5 rounded-xl p-1 pr-2 transition-colors hover:bg-[var(--gmax-surface-muted)]"
+              >
+                <div
+                  className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--gmax-border)] text-xs font-bold text-white"
+                  style={{
+                    background: currentUser.avatar_url
+                      ? "var(--gmax-surface-muted)"
+                      : `linear-gradient(135deg, ${activeAccentMeta.color}, #06b6d4)`,
+                  }}
+                >
+                  {currentUser.avatar_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={currentUser.avatar_url}
+                      alt={currentUser.full_name}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    getInitials(currentUser.full_name)
+                  )}
                 </div>
-                <div className="text-[11px] text-[var(--gmax-text-muted)]">
-                  Plataforma QA
+                <div className="hidden text-left leading-tight whitespace-nowrap 2xl:block">
+                  <div className="max-w-[140px] truncate text-xs font-bold text-[var(--gmax-text)]">
+                    {currentUser.full_name}
+                  </div>
+                  <div className="max-w-[140px] truncate text-[11px] text-[var(--gmax-text-muted)]">
+                    {currentUser.job_title}
+                  </div>
                 </div>
-              </div>
+              </button>
+
+              {userMenuOpen && (
+                <div
+                  role="menu"
+                  className="absolute right-0 top-full z-50 mt-2 w-60 overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] p-1.5 shadow-2xl ring-1 ring-black/5 dark:ring-white/10"
+                >
+                  <div className="border-b px-3 py-2">
+                    <div className="truncate text-xs font-extrabold text-[var(--gmax-text)]">
+                      {currentUser.full_name}
+                    </div>
+                    <div className="truncate text-[11px] text-[var(--gmax-text-muted)]">
+                      {currentUser.email}
+                    </div>
+                  </div>
+                  <div className="space-y-0.5 pt-1">
+                    <Link
+                      href="/users"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                    >
+                      <UserCheck className="h-4 w-4 text-[var(--gmax-blue)]" />
+                      <span>Meu Perfil &amp; Users</span>
+                    </Link>
+                    <Link
+                      href="/progressao"
+                      onClick={() => setUserMenuOpen(false)}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-semibold text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                    >
+                      <TrendingUp className="h-4 w-4 text-[var(--gmax-blue)]" />
+                      <span>Progressão de telas</span>
+                    </Link>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setUserMenuOpen(false);
+                        void logoutUser().then(() => router.replace("/login"));
+                      }}
+                      className="flex w-full items-center gap-2 rounded-xl px-3 py-2 text-xs font-bold text-rose-600 hover:bg-rose-50 dark:text-rose-400 dark:hover:bg-rose-950/40"
+                    >
+                      <LogOut className="h-4 w-4" />
+                      <span>Sair da conta</span>
+                    </button>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
 
@@ -732,6 +875,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   );
                 })}
               </nav>
+              <div className="mt-2 border-t pt-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMobileMenuOpen(false);
+                    void logoutUser().then(() => router.replace("/login"));
+                  }}
+                  className="flex w-full items-center justify-center gap-2 rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-xs font-bold text-rose-700 dark:border-rose-900 dark:bg-rose-950/40 dark:text-rose-300"
+                >
+                  <LogOut className="h-4 w-4" />
+                  <span>Sair ({currentUser.full_name})</span>
+                </button>
+              </div>
             </div>
           )}
         </header>
@@ -753,7 +909,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <main className="qa-scroll min-w-0 flex-1 overflow-y-auto px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-3">
+          <main className="qa-scroll min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3.5 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-3">
             <div className="h-full">{children}</div>
           </main>
         </div>

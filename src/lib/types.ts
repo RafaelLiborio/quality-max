@@ -314,6 +314,64 @@ export interface QaBoardCardHistory {
   created_at: string;
 }
 
+export type QaDueDateOwner = "dev" | "qa";
+
+export type QaUserThemeMode = "light" | "dark";
+export type QaUserAccentColor = "purple" | "blue" | "emerald" | "slate";
+
+export interface QaUserPublic {
+  id: string;
+  email: string;
+  full_name: string;
+  job_title: string;
+  avatar_url: string | null;
+  is_admin: boolean;
+  active: boolean;
+  theme_mode: QaUserThemeMode;
+  accent_color: QaUserAccentColor;
+  pinned_screens: string[];
+  has_custom_teams_password: boolean;
+  last_login_at: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface QaUserListItem extends QaUserPublic {
+  teams_configured: boolean;
+  teams_enabled: boolean;
+  teams_delivery_mode: QaTeamsDeliveryMode | null;
+  teams_channel_name: string | null;
+}
+
+export interface QaUserRegisterPayload {
+  full_name: string;
+  job_title?: string;
+  email: string;
+  password: string;
+  avatar_url?: string | null;
+  theme_mode: QaUserThemeMode;
+  accent_color: QaUserAccentColor;
+  pinned_screens: string[];
+  teams_enabled: boolean;
+  teams_delivery_mode: QaTeamsDeliveryMode;
+  teams_team_name?: string;
+  teams_channel_name?: string;
+  teams_channel_link?: string;
+  teams_channel_email?: string;
+  teams_smtp_host?: string;
+  teams_smtp_port?: number;
+  teams_smtp_secure?: boolean;
+  teams_smtp_user?: string;
+  teams_smtp_pass?: string;
+  teams_smtp_from?: string;
+  teams_webhook_url?: string;
+  teams_payload_mode?: QaTeamsPayloadMode;
+  teams_notify_on_card_create?: boolean;
+  teams_notify_on_bug_create?: boolean;
+  teams_security_password: string;
+  auto_login?: boolean;
+}
+
 export interface QaBoardCard {
   id: string;
   code: number;
@@ -335,6 +393,7 @@ export interface QaBoardCard {
   severity?: string | null;
   occurred_at: string;
   due_date: string | null;
+  due_date_owner?: QaDueDateOwner | null;
   tags: string[];
   screen_types?: string[];
   browsers?: string[];

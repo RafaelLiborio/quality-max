@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
+import { getSessionUserFromRequest } from "@/lib/auth";
 import {
-  loadTeamsSettingsRow,
+  loadTeamsSettingsRowForUser,
   normalizeDeliveryMode,
   normalizePayloadMode,
   teamsDb,
@@ -9,7 +10,7 @@ import {
   validateTeamsChannelEmail,
   validateTeamsWebhookUrl,
 } from "@/lib/teams";
-import { isTeamsAdminRequest } from "@/lib/teams-auth";
+import { isTeamsAdminRequestForUser } from "@/lib/teams-auth";
 import { validateTeamsChannelLink } from "@/lib/teams-links";
 import type { QaTeamsDeliveryMode, QaTeamsPayloadMode } from "@/lib/types";
 
@@ -18,10 +19,19 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: Request) {
   try {
-    const row = await loadTeamsSettingsRow();
-    const payload = isTeamsAdminRequest(req)
-      ? toPublicTeamsSettings(row)
-      : toLockedTeamsSettingsSummary(row);
+    const sessionUser = await getSessionUserFromRequest(req);
+    if (!sessionUser) {
+      return NextResponse.json(
+        { error: "Não autenticado." },
+        { status: 401, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const row = await loadTeamsSettingsRowForUser(sessionUser);
+    const allowEnvFallback = Boolean(sessionUser.use_legacy_teams_env);
+    const payload = isTeamsAdminRequestForUser(req, sessionUser.id)
+      ? toPublicTeamsSettings(row, allowEnvFallback)
+      : toLockedTeamsSettingsSummary(row, allowEnvFallback);
     return NextResponse.json(payload, {
       headers: { "Cache-Control": "no-store" },
     });
@@ -39,11 +49,19 @@ export async function GET(req: Request) {
 }
 
 export async function POST(req: Request) {
-  if (!isTeamsAdminRequest(req)) {
+  const sessionUser = await getSessionUserFromRequest(req);
+  if (!sessionUser) {
+    return NextResponse.json(
+      { error: "Não autenticado." },
+      { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  if (!isTeamsAdminRequestForUser(req, sessionUser.id)) {
     return NextResponse.json(
       {
         error:
-          "Acesso bloqueado. Informe a senha de administrador para alterar a integração do Teams.",
+          "Acesso bloqueado. Informe a senha de segurança do seu botão Teams.",
       },
       { status: 401, headers: { "Cache-Control": "no-store" } }
     );
@@ -72,7 +90,8 @@ export async function POST(req: Request) {
       notify_on_bug_create?: boolean;
     };
 
-    const existing = await loadTeamsSettingsRow();
+    const existing = await loadTeamsSettingsRowForUser(sessionUser);
+    const allowEnvFallback = Boolean(sessionUser.use_legacy_teams_env);
     const now = new Date().toISOString();
 
     let nextChannelLink = existing.channel_link || "";
@@ -160,14 +179,14 @@ export async function POST(req: Request) {
           body.notify_on_bug_create ?? existing.notify_on_bug_create,
         updated_at: now,
       })
-      .eq("id", "default")
+      .eq("id", existing.id)
       .select("*")
       .single();
 
     if (error) throw error;
 
     return NextResponse.json(
-      toPublicTeamsSettings(data as typeof existing),
+      toPublicTeamsSettings(data as typeof existing, allowEnvFallback),
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {

@@ -247,7 +247,7 @@ export function TeamsConfigModal({
                         Integração Microsoft Teams
                       </h2>
                       <p className="text-xs text-[var(--gmax-text-muted)]">
-                        Área protegida por senha de acesso
+                        Conexão individual protegida pela sua senha
                       </p>
                     </div>
                   </div>
@@ -265,10 +265,10 @@ export function TeamsConfigModal({
                   <div className="rounded-2xl border border-indigo-200/70 bg-indigo-50/70 p-3.5 text-xs leading-relaxed text-indigo-950 dark:border-indigo-800/60 dark:bg-indigo-950/35 dark:text-indigo-100">
                     <div className="mb-1 flex items-center gap-1.5 font-bold">
                       <ShieldCheck className="h-4 w-4 text-indigo-600 dark:text-indigo-300" />
-                      <span>Configurações protegidas no servidor</span>
+                      <span>Configuração pessoal isolada no servidor</span>
                     </div>
                     <p className="text-[11.5px] opacity-90">
-                      Para visualizar ou alterar e-mails, credenciais SMTP, webhooks ou links do Teams, informe a senha de acesso.
+                      Para visualizar ou alterar seu e-mail de canal, credenciais SMTP, webhook ou link do Teams, informe a senha de segurança do seu botão Teams.
                     </p>
                   </div>
 
@@ -278,7 +278,7 @@ export function TeamsConfigModal({
                       className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-[var(--gmax-text)]"
                     >
                       <KeyRound className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
-                      <span>Senha de acesso</span>
+                      <span>Senha do Teams</span>
                     </label>
                     <div className="relative">
                       <input

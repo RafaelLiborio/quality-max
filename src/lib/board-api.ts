@@ -24,6 +24,7 @@ import {
   type QaBoardWorkItemType,
   type QaCardChecklistSnapshot,
   type QaChecklistRun,
+  type QaDueDateOwner,
   type QaScreenReview,
   type QaScreenStatus,
 } from "./types";
@@ -357,6 +358,8 @@ export async function createBoardCard(payload: {
   severity?: string | null;
   occurred_at: string;
   due_date: string | null;
+  due_date_owner?: QaDueDateOwner | null;
+  changed_by?: string;
   tags: string[];
   screen_types?: string[];
   browsers?: string[];
@@ -387,6 +390,7 @@ export async function createBoardCard(payload: {
       severity: payload.severity || "3 - Medium",
       occurred_at: payload.occurred_at || new Date().toISOString(),
       due_date: payload.due_date || null,
+      due_date_owner: payload.due_date ? payload.due_date_owner ?? null : null,
       tags: payload.tags,
       screen_types: payload.screen_types ?? [],
       browsers: payload.browsers ?? [],
@@ -418,6 +422,7 @@ export async function createBoardCard(payload: {
     to_column_title: payload.column_title,
     to_lane_title: payload.lane_title || null,
     developer_id: payload.developer_id || null,
+    changed_by: payload.changed_by || "QA",
   });
 
   if (payload.parent_card_id) {
@@ -462,6 +467,8 @@ export async function updateBoardCard(
     severity?: string | null;
     occurred_at: string;
     due_date: string | null;
+    due_date_owner?: QaDueDateOwner | null;
+    changed_by?: string;
     tags: string[];
     screen_types?: string[];
     browsers?: string[];
@@ -483,6 +490,7 @@ export async function updateBoardCard(
     developer_id: payload.developer_id || null,
     occurred_at: payload.occurred_at,
     due_date: payload.due_date || null,
+    due_date_owner: payload.due_date ? payload.due_date_owner ?? null : null,
     tags: payload.tags,
     updated_at: now,
   };
@@ -555,6 +563,17 @@ export async function updateBoardCard(
   if (existing.description !== payload.description.trim()) {
     changes.push("Descrição atualizada");
   }
+  const prevDue = existing.due_date ?? null;
+  const nextDue = payload.due_date || null;
+  const prevOwner = existing.due_date_owner ?? null;
+  const nextOwner = nextDue ? payload.due_date_owner ?? null : null;
+  if (prevDue !== nextDue || prevOwner !== nextOwner) {
+    changes.push(
+      nextDue
+        ? `Prazo de entrega (${nextOwner === "dev" ? "Dev" : "QA"}): ${nextDue.split("-").reverse().join("/")}`
+        : "Prazo de entrega removido"
+    );
+  }
 
   if (changes.length > 0) {
     await supabase.from("qa_board_card_history").insert({
@@ -566,6 +585,7 @@ export async function updateBoardCard(
       from_lane_title: laneChanged ? payload.old_lane_title ?? null : null,
       to_lane_title: laneChanged ? payload.lane_title ?? null : null,
       developer_id: payload.developer_id || null,
+      changed_by: payload.changed_by || "QA",
     });
   }
 
@@ -590,6 +610,7 @@ export async function moveBoardCard(payload: {
   toLaneTitle?: string;
   targetColumnCardIds?: string[];
   targetCellCardIds?: string[];
+  changed_by?: string;
 }): Promise<void> {
   const now = new Date().toISOString();
   const orderedIds =
@@ -636,6 +657,7 @@ export async function moveBoardCard(payload: {
       from_lane_title: laneChanged ? payload.fromLaneTitle ?? null : null,
       to_lane_title: laneChanged ? payload.toLaneTitle ?? null : null,
       developer_id: payload.card.developer_id,
+      changed_by: payload.changed_by || "QA",
     });
   }
 

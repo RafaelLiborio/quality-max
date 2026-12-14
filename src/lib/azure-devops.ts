@@ -2026,6 +2026,18 @@ export async function syncAzureDevOpsBoard(options?: {
             })
             .eq("id", existing.id);
           if (updCardErr) throw updCardErr;
+          if (colChanged && !isChildBug) {
+            const oldColTitle = colById.get(existing.column_id)?.title ?? null;
+            await supabase.from("qa_board_card_history").insert({
+              card_id: existing.id,
+              action: "movido",
+              summary: `Azure DevOps: "${oldColTitle ?? "—"}" → "${targetCol.title}"`,
+              from_column_title: oldColTitle,
+              to_column_title: targetCol.title,
+              developer_id: devId ?? existing.developer_id,
+              changed_by: "Azure Sync",
+            });
+          }
           cardsUpdated++;
         } else if (detectedScreen) {
           screensLinked++;

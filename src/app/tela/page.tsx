@@ -149,6 +149,7 @@ function ScreenWorkspaceInner() {
   const screenKey = searchParams.get("key") || "/inicio";
 
   const {
+    currentUser,
     developers,
     azureMembers,
     reviewsByKey,
@@ -355,8 +356,12 @@ function ScreenWorkspaceInner() {
 
   useEffect(() => {
     fetchAzureDevOpsConfig().then(setAzureConfig).catch(() => {});
-    fetchTeamsConfig().then(setTeamsConfig).catch(() => {});
   }, []);
+
+  useEffect(() => {
+    if (!currentUser?.id) return;
+    fetchTeamsConfig().then(setTeamsConfig).catch(() => {});
+  }, [currentUser?.id]);
 
   useEffect(() => {
     if (azureConfig) {

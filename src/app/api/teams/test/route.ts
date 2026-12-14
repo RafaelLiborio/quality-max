@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
+import { getSessionUserFromRequest } from "@/lib/auth";
 import { supabase } from "@/lib/supabase";
 import {
   buildTeamsCardLinks,
   buildTeamsWebhookPayload,
-  loadTeamsSettingsRow,
+  loadTeamsSettingsRowForUser,
   normalizeDeliveryMode,
   normalizePayloadMode,
   resolveEffectiveSmtpConfig,
@@ -14,19 +15,27 @@ import {
   validateTeamsChannelEmail,
   validateTeamsWebhookUrl,
 } from "@/lib/teams";
-import { isTeamsAdminRequest } from "@/lib/teams-auth";
+import { isTeamsAdminRequestForUser } from "@/lib/teams-auth";
 import type { QaTeamsDeliveryMode, QaTeamsPayloadMode } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
-  if (!isTeamsAdminRequest(req)) {
+  const sessionUser = await getSessionUserFromRequest(req);
+  if (!sessionUser) {
+    return NextResponse.json(
+      { ok: false, error: "Não autenticado." },
+      { status: 401, headers: { "Cache-Control": "no-store" } }
+    );
+  }
+
+  if (!isTeamsAdminRequestForUser(req, sessionUser.id)) {
     return NextResponse.json(
       {
         ok: false,
         error:
-          "Acesso bloqueado. Informe a senha de administrador para testar a integração do Teams.",
+          "Acesso bloqueado. Informe a senha de segurança do seu botão Teams.",
       },
       { status: 401, headers: { "Cache-Control": "no-store" } }
     );
@@ -48,7 +57,8 @@ export async function POST(req: Request) {
       app_base_url?: string;
     };
 
-    const existing = await loadTeamsSettingsRow();
+    const existing = await loadTeamsSettingsRowForUser(sessionUser);
+    const allowEnvFallback = Boolean(sessionUser.use_legacy_teams_env);
     const effectiveMode = normalizeDeliveryMode(
       body.delivery_mode || existing.delivery_mode
     );
@@ -80,7 +90,7 @@ export async function POST(req: Request) {
     ).trim();
 
     if (effectiveMode === "email") {
-      const savedSmtp = resolveEffectiveSmtpConfig(existing);
+      const savedSmtp = resolveEffectiveSmtpConfig(existing, allowEnvFallback);
       const candidateEmail =
         body.channel_email?.trim() || savedSmtp.channelEmail;
       const candidateHost = body.smtp_host?.trim() || savedSmtp.smtpHost;
@@ -126,7 +136,7 @@ export async function POST(req: Request) {
             last_error: null,
             updated_at: now,
           })
-          .eq("id", "default");
+          .eq("id", existing.id);
 
         return NextResponse.json({
           ok: true,
@@ -146,12 +156,15 @@ export async function POST(req: Request) {
             last_error: msg,
             updated_at: now,
           })
-          .eq("id", "default");
+          .eq("id", existing.id);
         return NextResponse.json({ ok: false, error: msg }, { status: 400 });
       }
     }
 
-    const { webhookUrl: savedWebhook } = resolveEffectiveTeamsWebhook(existing);
+    const { webhookUrl: savedWebhook } = resolveEffectiveTeamsWebhook(
+      existing,
+      allowEnvFallback
+    );
     const candidateWebhook = body.webhook_url?.trim() || savedWebhook;
 
     if (!candidateWebhook) {
@@ -191,7 +204,7 @@ export async function POST(req: Request) {
           last_error: null,
           updated_at: now,
         })
-        .eq("id", "default");
+        .eq("id", existing.id);
 
       return NextResponse.json({
         ok: true,
@@ -210,7 +223,7 @@ export async function POST(req: Request) {
           last_error: msg,
           updated_at: now,
         })
-        .eq("id", "default");
+        .eq("id", existing.id);
       return NextResponse.json({ ok: false, error: msg }, { status: 400 });
     }
   } catch (err) {

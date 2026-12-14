@@ -4,7 +4,15 @@ import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { motion } from "framer-motion";
-import { ChevronRight, History, Search, Star, X } from "lucide-react";
+import {
+  ChevronRight,
+  History,
+  Search,
+  Star,
+  TrendingUp,
+  Users,
+  X,
+} from "lucide-react";
 import {
   collectScreenKeysInModule,
   collectScreenKeysInNode,
@@ -34,9 +42,9 @@ const SIDEBAR_SYSTEM_PAGES: {
 }[] = [
   {
     href: "/",
-    label: "Dashboard Quality Max",
-    subtitle: "Início • Visão Geral QA",
-    keywords: "inicio dashboard visao geral home progressao",
+    label: "Dashboard QA",
+    subtitle: "Início • Métricas e Gráficos QA",
+    keywords: "inicio dashboard qa graficos produtividade critico testado",
     icon: "layout-dashboard",
   },
   {
@@ -45,6 +53,20 @@ const SIDEBAR_SYSTEM_PAGES: {
     subtitle: "Início • Registros e Arquivados",
     keywords: "historico geral arquivo registros datas",
     icon: "history",
+  },
+  {
+    href: "/users",
+    label: "Users",
+    subtitle: "Início • Usuários, Perfis e Teams",
+    keywords: "users usuarios login perfil foto senha teams",
+    icon: "users",
+  },
+  {
+    href: "/progressao",
+    label: "Progressão de telas",
+    subtitle: "Início • Estágio de Prontidão das Telas",
+    keywords: "progressao telas modulos status prontidao quality max",
+    icon: "trending-up",
   },
   {
     href: "/checklists",
@@ -101,9 +123,15 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
   const [navDir, setNavDir] = useState<1 | -1>(1);
 
   useEffect(() => {
-    if (typeof window !== "undefined" && window.innerWidth < 1024) {
-      setPanelOpen(false);
-    }
+    if (typeof window === "undefined") return;
+    const syncBreakpoint = () => {
+      if (window.innerWidth < 1024) {
+        setPanelOpen(false);
+      }
+    };
+    syncBreakpoint();
+    window.addEventListener("resize", syncBreakpoint);
+    return () => window.removeEventListener("resize", syncBreakpoint);
   }, []);
 
   const closePanelOnMobile = () => {
@@ -677,8 +705,8 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                             : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
                         )}
                       >
-                        <ErpIcon name="home" className="h-4.5 w-4.5" />
-                        <span>Visão Geral QA</span>
+                        <ErpIcon name="layout-dashboard" className="h-4.5 w-4.5" />
+                        <span>Dashboard QA</span>
                       </Link>
                       <Link
                         href="/historico"
@@ -694,6 +722,32 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                         <span>Histórico Geral</span>
                       </Link>
                       {renderScreenLink("/inicio", "Início (ERP)", "home")}
+                      <Link
+                        href="/users"
+                        onClick={closePanelOnMobile}
+                        className={cn(
+                          "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-medium transition-colors",
+                          pathname === "/users"
+                            ? "bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
+                            : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                        )}
+                      >
+                        <Users className="h-4.5 w-4.5 shrink-0" />
+                        <span>Users</span>
+                      </Link>
+                      <Link
+                        href="/progressao"
+                        onClick={closePanelOnMobile}
+                        className={cn(
+                          "flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-medium transition-colors",
+                          pathname === "/progressao"
+                            ? "bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
+                            : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                        )}
+                      >
+                        <TrendingUp className="h-4.5 w-4.5 shrink-0" />
+                        <span>Progressão de telas</span>
+                      </Link>
 
                       {railModules.filter(
                         (m) => m.id === "dashboards" || m.id === "cadastros"
@@ -807,7 +861,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                             )}
                           >
                             <ErpIcon name="layout-dashboard" className="h-4.5 w-4.5" />
-                            <span>Dashboard Quality Max</span>
+                            <span>Dashboard QA</span>
                           </Link>
                           <Link
                             href="/historico"
@@ -875,6 +929,37 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                           </React.Fragment>
                         );
                       })}
+
+                      {activeModule?.isHome && crumbs.length === 0 && (
+                        <>
+                          <Link
+                            href="/users"
+                            onClick={closePanelOnMobile}
+                            className={cn(
+                              "mt-1 flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-medium transition-colors",
+                              pathname === "/users"
+                                ? "bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
+                                : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                            )}
+                          >
+                            <Users className="h-4.5 w-4.5 shrink-0" />
+                            <span>Users</span>
+                          </Link>
+                          <Link
+                            href="/progressao"
+                            onClick={closePanelOnMobile}
+                            className={cn(
+                              "mt-1 flex items-center gap-2.5 rounded-xl px-3 py-2.5 text-[14px] font-medium transition-colors",
+                              pathname === "/progressao"
+                                ? "bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
+                                : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+                            )}
+                          >
+                            <TrendingUp className="h-4.5 w-4.5 shrink-0" />
+                            <span>Progressão de telas</span>
+                          </Link>
+                        </>
+                      )}
                     </div>
                   )}
               </div>

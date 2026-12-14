@@ -1,12 +1,16 @@
 import { NextResponse } from "next/server";
-import { loadTeamsSettingsRow, toPublicTeamsSettings } from "@/lib/teams";
+import { getSessionUserFromRequest } from "@/lib/auth";
+import {
+  loadTeamsSettingsRowForUser,
+  toPublicTeamsSettings,
+} from "@/lib/teams";
 import {
   buildTeamsSessionCookieHeader,
   checkUnlockRateLimit,
   clearFailedUnlockAttempts,
   createTeamsAdminSessionToken,
   recordFailedUnlockAttempt,
-  verifyTeamsAdminPassword,
+  verifyUserTeamsPassword,
 } from "@/lib/teams-auth";
 
 export const runtime = "nodejs";
@@ -14,6 +18,14 @@ export const dynamic = "force-dynamic";
 
 export async function POST(req: Request) {
   try {
+    const sessionUser = await getSessionUserFromRequest(req);
+    if (!sessionUser) {
+      return NextResponse.json(
+        { ok: false, error: "Faça login para acessar sua integração Teams." },
+        { status: 401, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
     const rate = checkUnlockRateLimit(req);
     if (!rate.allowed) {
       return NextResponse.json(
@@ -38,7 +50,7 @@ export async function POST(req: Request) {
     };
     const password = typeof body.password === "string" ? body.password : "";
 
-    if (!verifyTeamsAdminPassword(password)) {
+    if (!verifyUserTeamsPassword(sessionUser, password)) {
       const attempt = recordFailedUnlockAttempt(req);
       const status = attempt.locked ? 429 : 401;
       return NextResponse.json(
@@ -61,7 +73,7 @@ export async function POST(req: Request) {
     }
 
     clearFailedUnlockAttempts(req);
-    const token = createTeamsAdminSessionToken();
+    const token = createTeamsAdminSessionToken(sessionUser.id);
     if (!token) {
       return NextResponse.json(
         {
@@ -72,8 +84,11 @@ export async function POST(req: Request) {
       );
     }
 
-    const row = await loadTeamsSettingsRow();
-    const config = toPublicTeamsSettings(row);
+    const row = await loadTeamsSettingsRowForUser(sessionUser);
+    const config = toPublicTeamsSettings(
+      row,
+      Boolean(sessionUser.use_legacy_teams_env)
+    );
 
     const res = NextResponse.json(
       { ok: true, config },

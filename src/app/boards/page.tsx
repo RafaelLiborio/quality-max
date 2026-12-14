@@ -44,6 +44,7 @@ import {
   syncAzureDevOpsBoardClient,
 } from "@/lib/board-api";
 import { describeBoardRetention, isBoardCardExpired } from "@/lib/retention";
+import { isPostQaOrDoneCol } from "@/lib/qa-dashboard";
 import {
   BOARD_TYPE_META,
   type QaAzureDevOpsSettingsPublic,
@@ -60,6 +61,7 @@ function BoardsWorkspaceInner() {
   const initialScreenParam = searchParams.get("screen") ?? "";
 
   const {
+    currentUser,
     developers,
     allScreens,
     findScreenByKey,
@@ -168,10 +170,14 @@ function BoardsWorkspaceInner() {
     fetchAzureDevOpsConfig()
       .then(setAzureConfig)
       .catch(() => {});
+  }, []);
+
+  useEffect(() => {
+    if (!currentUser?.id) return;
     fetchTeamsConfig()
       .then(setTeamsConfig)
       .catch(() => {});
-  }, []);
+  }, [currentUser?.id]);
 
   useEffect(() => {
     const cardParam = searchParams.get("card")?.trim();
@@ -810,6 +816,7 @@ function BoardsWorkspaceInner() {
         fromColumnTitle: fromCol?.title ?? "",
         toColumnTitle: toCol.title,
         targetColumnCardIds: nextColIds,
+        changed_by: currentUser?.full_name || "QA",
       });
       notify(`#${movingCard.code} → ${toCol.title}`);
 
@@ -1295,6 +1302,7 @@ function BoardsWorkspaceInner() {
                         }
                         childBugs={childBugsByParentId.get(card.id) ?? []}
                         parentCard={resolveParentCard(card)}
+                        isPostQaOrDone={isPostQaOrDoneCol(col)}
                         isDragging={dragCardId === card.id}
                         onDragStart={handleDragStart}
                         onDragEnd={handleDragEnd}

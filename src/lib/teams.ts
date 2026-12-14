@@ -1,5 +1,5 @@
-import { createClient } from "@supabase/supabase-js";
 import nodemailer from "nodemailer";
+import { serverDb, type QaUserRow } from "./auth";
 import { supabase } from "./supabase";
 import type {
   QaBoardCard,
@@ -9,24 +9,11 @@ import type {
   QaTeamsSettingsSummary,
 } from "./types";
 
-const teamsSupabaseUrl =
-  process.env.NEXT_PUBLIC_SUPABASE_URL ||
-  "https://eifwvrmoyotgtmvxzzfb.supabase.co";
-const teamsSupabaseKey =
-  process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ||
-  "sb_publishable_tGVgG52xtPePsVf9xlwLAw_nFpF0n2M";
-
-export const teamsDb = createClient(teamsSupabaseUrl, teamsSupabaseKey, {
-  auth: { persistSession: false },
-  global: {
-    headers: {
-      "x-qmax-server-key": (process.env.QMAX_INTERNAL_DB_KEY || "").trim(),
-    },
-  },
-});
+export const teamsDb = serverDb;
 
 export interface QaTeamsSettingsRow {
   id: string;
+  user_id?: string | null;
   enabled: boolean;
   delivery_mode: QaTeamsDeliveryMode;
   team_name: string;
@@ -171,7 +158,10 @@ export function validateTeamsChannelEmail(raw: string): {
   return { ok: true, normalized: trimmed.toLowerCase() };
 }
 
-export function resolveEffectiveSmtpConfig(row: QaTeamsSettingsRow): {
+export function resolveEffectiveSmtpConfig(
+  row: QaTeamsSettingsRow,
+  allowEnvFallback = false
+): {
   channelEmail: string;
   smtpHost: string;
   smtpPort: number;
@@ -182,28 +172,33 @@ export function resolveEffectiveSmtpConfig(row: QaTeamsSettingsRow): {
   source: "db" | "env" | "none";
 } {
   const dbPass = (row.smtp_pass || "").trim();
-  const envPass = (process.env.TEAMS_SMTP_PASS || "").trim();
+  const envPass = allowEnvFallback ? (process.env.TEAMS_SMTP_PASS || "").trim() : "";
   const dbHost = (row.smtp_host || "").trim();
-  const envHost = (process.env.TEAMS_SMTP_HOST || "").trim();
+  const envHost = allowEnvFallback ? (process.env.TEAMS_SMTP_HOST || "").trim() : "";
   const dbUser = (row.smtp_user || "").trim();
-  const envUser = (process.env.TEAMS_SMTP_USER || "").trim();
+  const envUser = allowEnvFallback ? (process.env.TEAMS_SMTP_USER || "").trim() : "";
   const dbEmail = (row.channel_email || "").trim();
-  const envEmail = (process.env.TEAMS_CHANNEL_EMAIL || "").trim();
+  const envEmail = allowEnvFallback ? (process.env.TEAMS_CHANNEL_EMAIL || "").trim() : "";
 
   const channelEmail = dbEmail || envEmail;
   const smtpHost = dbHost || envHost;
   const smtpPort =
     Number(row.smtp_port) > 0
       ? Number(row.smtp_port)
-      : Number(process.env.TEAMS_SMTP_PORT) || 587;
+      : allowEnvFallback
+      ? Number(process.env.TEAMS_SMTP_PORT) || 587
+      : 587;
   const smtpSecure =
     dbHost
       ? Boolean(row.smtp_secure)
-      : process.env.TEAMS_SMTP_SECURE === "true" || smtpPort === 465;
+      : allowEnvFallback
+      ? process.env.TEAMS_SMTP_SECURE === "true" || smtpPort === 465
+      : smtpPort === 465;
   const smtpUser = dbUser || envUser;
   const smtpPass = dbPass || envPass;
   const smtpFrom =
-    (row.smtp_from || "").trim() || (process.env.TEAMS_SMTP_FROM || "").trim();
+    (row.smtp_from || "").trim() ||
+    (allowEnvFallback ? (process.env.TEAMS_SMTP_FROM || "").trim() : "");
 
   const source: "db" | "env" | "none" = dbPass
     ? "db"
@@ -223,14 +218,17 @@ export function resolveEffectiveSmtpConfig(row: QaTeamsSettingsRow): {
   };
 }
 
-export function resolveEffectiveTeamsWebhook(row: QaTeamsSettingsRow): {
+export function resolveEffectiveTeamsWebhook(
+  row: QaTeamsSettingsRow,
+  allowEnvFallback = false
+): {
   webhookUrl: string;
   source: "db" | "env" | "none";
 } {
   if (row.webhook_url && row.webhook_url.trim().length > 0) {
     return { webhookUrl: row.webhook_url.trim(), source: "db" };
   }
-  const envUrl = (process.env.TEAMS_WEBHOOK_URL || "").trim();
+  const envUrl = allowEnvFallback ? (process.env.TEAMS_WEBHOOK_URL || "").trim() : "";
   if (envUrl.length > 0) {
     return { webhookUrl: envUrl, source: "env" };
   }
@@ -252,10 +250,14 @@ export function maskWebhookUrl(rawUrl: string): string {
 }
 
 export function toPublicTeamsSettings(
-  row: QaTeamsSettingsRow
+  row: QaTeamsSettingsRow,
+  allowEnvFallback = false
 ): QaTeamsSettingsPublic {
-  const { webhookUrl, source } = resolveEffectiveTeamsWebhook(row);
-  const smtp = resolveEffectiveSmtpConfig(row);
+  const { webhookUrl, source } = resolveEffectiveTeamsWebhook(
+    row,
+    allowEnvFallback
+  );
+  const smtp = resolveEffectiveSmtpConfig(row, allowEnvFallback);
   const hasEmailConfig = Boolean(
     smtp.channelEmail && smtp.smtpHost && smtp.smtpUser && smtp.smtpPass
   );
@@ -294,11 +296,12 @@ export function toPublicTeamsSettings(
 }
 
 export function toLockedTeamsSettingsSummary(
-  row: QaTeamsSettingsRow
+  row: QaTeamsSettingsRow,
+  allowEnvFallback = false
 ): QaTeamsSettingsSummary {
   const mode = normalizeDeliveryMode(row.delivery_mode);
-  const { webhookUrl } = resolveEffectiveTeamsWebhook(row);
-  const smtp = resolveEffectiveSmtpConfig(row);
+  const { webhookUrl } = resolveEffectiveTeamsWebhook(row, allowEnvFallback);
+  const smtp = resolveEffectiveSmtpConfig(row, allowEnvFallback);
   const hasEmailConfig = Boolean(
     smtp.channelEmail && smtp.smtpHost && smtp.smtpUser && smtp.smtpPass
   );
@@ -342,6 +345,57 @@ export async function loadTeamsSettingsRow(): Promise<QaTeamsSettingsRow> {
     .select("*")
     .single();
   if (insertErr) throw insertErr;
+  return created as QaTeamsSettingsRow;
+}
+
+export async function loadTeamsSettingsRowForUser(
+  user: Pick<QaUserRow, "id" | "use_legacy_teams_env">
+): Promise<QaTeamsSettingsRow> {
+  const { data: byUser, error: userErr } = await teamsDb
+    .from("qa_teams_settings")
+    .select("*")
+    .eq("user_id", user.id)
+    .maybeSingle();
+  if (userErr) throw userErr;
+  if (byUser) return byUser as QaTeamsSettingsRow;
+
+  if (user.use_legacy_teams_env) {
+    const legacy = await loadTeamsSettingsRow();
+    if (!legacy.user_id) {
+      await teamsDb
+        .from("qa_teams_settings")
+        .update({ user_id: user.id })
+        .eq("id", legacy.id);
+      legacy.user_id = user.id;
+    }
+    return legacy;
+  }
+
+  const { data: existingById, error: byIdErr } = await teamsDb
+    .from("qa_teams_settings")
+    .select("*")
+    .eq("id", user.id)
+    .maybeSingle();
+  if (byIdErr) throw byIdErr;
+  if (existingById) return existingById as QaTeamsSettingsRow;
+
+  const { data: created, error: createErr } = await teamsDb
+    .from("qa_teams_settings")
+    .insert({
+      id: user.id,
+      user_id: user.id,
+      enabled: false,
+      delivery_mode: "desktop",
+      team_name: "GerenteMax Geral",
+      channel_name: "Cards",
+      payload_mode: "unified",
+      app_base_url: DEFAULT_APP_BASE_URL,
+      notify_on_card_create: true,
+      notify_on_bug_create: true,
+    })
+    .select("*")
+    .single();
+  if (createErr) throw createErr;
   return created as QaTeamsSettingsRow;
 }
 
@@ -610,13 +664,17 @@ export async function sendTeamsChannelEmail(params: {
   });
 }
 
-export async function notifyTeamsForNewCard(cardId: string): Promise<{
+export async function notifyTeamsForNewCard(
+  cardId: string,
+  user: Pick<QaUserRow, "id" | "full_name" | "use_legacy_teams_env">
+): Promise<{
   ok: boolean;
   sent?: boolean;
   skipped?: boolean;
   reason?: string;
 }> {
-  const settings = await loadTeamsSettingsRow();
+  const allowEnvFallback = Boolean(user.use_legacy_teams_env);
+  const settings = await loadTeamsSettingsRowForUser(user);
   const mode = normalizeDeliveryMode(settings.delivery_mode);
 
   if (!settings.enabled) {
@@ -626,8 +684,11 @@ export async function notifyTeamsForNewCard(cardId: string): Promise<{
     return { ok: true, skipped: true, reason: "desktop_mode" };
   }
 
-  const { webhookUrl } = resolveEffectiveTeamsWebhook(settings);
-  const smtp = resolveEffectiveSmtpConfig(settings);
+  const { webhookUrl } = resolveEffectiveTeamsWebhook(
+    settings,
+    allowEnvFallback
+  );
+  const smtp = resolveEffectiveSmtpConfig(settings, allowEnvFallback);
 
   if (mode === "webhook" && !webhookUrl) {
     return { ok: true, skipped: true, reason: "no_webhook" };
@@ -714,6 +775,7 @@ export async function notifyTeamsForNewCard(cardId: string): Promise<{
           ? `Postado no Teams por e-mail (canal "${settings.channel_name || "Cards"}")`
           : `Postado no Teams (canal "${settings.channel_name || "Cards"}")`,
       developer_id: card.developer_id,
+      changed_by: user.full_name || "QA",
     });
 
     await teamsDb
@@ -724,7 +786,7 @@ export async function notifyTeamsForNewCard(cardId: string): Promise<{
         last_error: null,
         updated_at: now,
       })
-      .eq("id", "default");
+      .eq("id", settings.id);
 
     return { ok: true, sent: true };
   } catch (err) {
@@ -739,7 +801,7 @@ export async function notifyTeamsForNewCard(cardId: string): Promise<{
         last_error: msg,
         updated_at: now,
       })
-      .eq("id", "default");
+      .eq("id", settings.id);
     throw err;
   }
 }

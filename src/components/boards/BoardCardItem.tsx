@@ -4,6 +4,7 @@ import React, { useMemo } from "react";
 import {
   Bug,
   Calendar,
+  CalendarClock,
   ClipboardCheck,
   ExternalLink,
   GitCommitHorizontal,
@@ -30,6 +31,11 @@ import {
   QA_AUTO_BLOCK_START,
 } from "@/lib/board-card-template";
 import {
+  diffDateKeysDays,
+  formatShortDateKeyBr,
+  getBrDateKey,
+} from "@/lib/qa-dashboard";
+import {
   BOARD_TYPE_META,
   type QaBoardCard,
   type QaDeveloper,
@@ -43,6 +49,7 @@ interface BoardCardItemProps {
   progressionStatus?: QaProgressionStatus | null;
   childBugs?: QaBoardCard[];
   parentCard?: QaBoardCard | null;
+  isPostQaOrDone?: boolean;
   isDragging?: boolean;
   onDragStart: (e: React.DragEvent<HTMLDivElement>, cardId: string) => void;
   onDragEnd: () => void;
@@ -87,6 +94,7 @@ export const BoardCardItem = React.memo(function BoardCardItem({
   progressionStatus,
   childBugs = [],
   parentCard = null,
+  isPostQaOrDone = false,
   isDragging,
   onDragStart,
   onDragEnd,
@@ -162,6 +170,11 @@ export const BoardCardItem = React.memo(function BoardCardItem({
   const historyCount = card.history?.length ?? 0;
   const dateLabel = formatDayMonth(card.occurred_at || card.created_at);
   const devFirstName = developer?.name.trim().split(/\s+/)[0] ?? "";
+  const dueDateKey = card.due_date ? card.due_date.slice(0, 10) : "";
+  const dueOverdueDays =
+    dueDateKey && card.due_date_owner === "qa" && !isPostQaOrDone
+      ? diffDateKeysDays(getBrDateKey(new Date()), dueDateKey)
+      : 0;
 
   const TypeIcon =
     card.work_item_type === "bug"
@@ -425,6 +438,28 @@ export const BoardCardItem = React.memo(function BoardCardItem({
                 >
                   <Calendar className="h-3.5 w-3.5" />
                   <span className="font-medium">{dateLabel}</span>
+                </span>
+              )}
+              {dueDateKey && (
+                <span
+                  title={`Prazo de entrega (${
+                    card.due_date_owner === "dev" ? "Dev" : "QA"
+                  })`}
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold",
+                    dueOverdueDays >= 1
+                      ? "bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300"
+                      : card.due_date_owner === "qa"
+                      ? "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
+                      : "bg-[var(--gmax-surface-muted)] text-[var(--gmax-text-muted)]"
+                  )}
+                >
+                  <CalendarClock className="h-3 w-3" />
+                  <span>
+                    {dueOverdueDays >= 1
+                      ? `Crítico +${dueOverdueDays}d`
+                      : `${card.due_date_owner === "dev" ? "Dev" : "QA"} ${formatShortDateKeyBr(dueDateKey)}`}
+                  </span>
                 </span>
               )}
               {historyCount > 0 && (
