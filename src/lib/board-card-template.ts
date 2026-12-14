@@ -124,19 +124,67 @@ export interface QaAutoTemplateInput {
   checklists: QaCardChecklistSnapshot[];
 }
 
+interface CheckedChecklistItem {
+  title: string;
+  options: string[];
+  hasOptions: boolean;
+  note?: string;
+}
+
+interface CheckedChecklistGroup {
+  title: string;
+  items: CheckedChecklistItem[];
+}
+
+function extractCheckedChecklists(
+  checklists: QaCardChecklistSnapshot[]
+): CheckedChecklistGroup[] {
+  const result: CheckedChecklistGroup[] = [];
+  for (const ck of checklists) {
+    const items: CheckedChecklistItem[] = [];
+    for (const item of ck.items) {
+      if (item.options && item.options.length > 0) {
+        const checkedSet = new Set(item.checked_options ?? []);
+        const selectedOptions = item.options.filter((_, idx) =>
+          checkedSet.has(idx)
+        );
+        if (selectedOptions.length > 0) {
+          items.push({
+            title: item.title,
+            options: selectedOptions,
+            hasOptions: true,
+            note: item.note?.trim() || undefined,
+          });
+        }
+      } else if ((item.checked_options ?? []).includes(0)) {
+        items.push({
+          title: item.title,
+          options: [],
+          hasOptions: false,
+          note: item.note?.trim() || undefined,
+        });
+      }
+    }
+    if (items.length > 0) {
+      result.push({ title: ck.title, items });
+    }
+  }
+  return result;
+}
+
 export function formatQaAutoBlock(data: QaAutoTemplateInput): string {
   const screenTypes = (data.screenTypes ?? [])
     .map((s) => s.trim())
     .filter(Boolean);
   const browsers = (data.browsers ?? []).map((b) => b.trim()).filter(Boolean);
   const testedSystem = (data.testedSystem ?? "").trim();
-  const checklists = data.checklists ?? [];
+  const checkedChecklists = extractCheckedChecklists(data.checklists ?? []);
 
   if (
     screenTypes.length === 0 &&
     browsers.length === 0 &&
     !testedSystem &&
-    checklists.length === 0
+    checkedChecklists.length === 0
   ) {
     return "";
   }
@@ -153,22 +201,20 @@ export function formatQaAutoBlock(data: QaAutoTemplateInput): string {
     lines.push(`Sistema testado: ${testedSystem}`);
   }
 
-  for (const ck of checklists) {
+  for (const ck of checkedChecklists) {
     if (lines.length > 1) lines.push("");
     lines.push(`Checklist: ${ck.title}`);
     for (const item of ck.items) {
-      if (item.options && item.options.length > 0) {
+      if (item.hasOptions) {
         lines.push(item.title);
-        const checkedSet = new Set(item.checked_options ?? []);
-        item.options.forEach((opt, idx) => {
-          lines.push(`[${checkedSet.has(idx) ? "x" : " "}] ${opt}`);
-        });
+        for (const opt of item.options) {
+          lines.push(`[x] ${opt}`);
+        }
       } else {
-        const checked = (item.checked_options ?? []).includes(0);
-        lines.push(`[${checked ? "x" : " "}] ${item.title}`);
+        lines.push(`[x] ${item.title}`);
       }
-      if (item.note?.trim()) {
-        lines.push(`Obs: ${item.note.trim()}`);
+      if (item.note) {
+        lines.push(`Obs: ${item.note}`);
       }
     }
   }
@@ -197,13 +243,13 @@ export function formatQaAutoBlockHtml(data: QaAutoTemplateInput): string {
     .filter(Boolean);
   const browsers = (data.browsers ?? []).map((b) => b.trim()).filter(Boolean);
   const testedSystem = (data.testedSystem ?? "").trim();
-  const checklists = data.checklists ?? [];
+  const checkedChecklists = extractCheckedChecklists(data.checklists ?? []);
 
   if (
     screenTypes.length === 0 &&
     browsers.length === 0 &&
     !testedSystem &&
-    checklists.length === 0
+    checkedChecklists.length === 0
   ) {
     return "";
   }
@@ -234,31 +280,27 @@ export function formatQaAutoBlockHtml(data: QaAutoTemplateInput): string {
     );
   }
 
-  for (const ck of checklists) {
+  for (const ck of checkedChecklists) {
     if (rows.length > 1) rows.push("<div><br /></div>");
     rows.push(
       `<div><strong>Checklist:</strong> ${escapeHtmlText(ck.title)}</div>`
     );
     for (const item of ck.items) {
-      if (item.options && item.options.length > 0) {
+      if (item.hasOptions) {
         rows.push(`<div>${escapeHtmlText(item.title)}</div>`);
-        const checkedSet = new Set(item.checked_options ?? []);
-        item.options.forEach((opt, idx) => {
+        for (const opt of item.options) {
           rows.push(
-            `<div>[${checkedSet.has(idx) ? "x" : " "}] ${escapeHtmlText(
-              opt
-            )}</div>`
+            `<div><strong>[x]</strong> ${escapeHtmlText(opt)}</div>`
           );
-        });
+        }
       } else {
-        const checked = (item.checked_options ?? []).includes(0);
         rows.push(
-          `<div>[${checked ? "x" : " "}] ${escapeHtmlText(item.title)}</div>`
+          `<div><strong>[x]</strong> ${escapeHtmlText(item.title)}</div>`
         );
       }
-      if (item.note?.trim()) {
+      if (item.note) {
         rows.push(
-          `<div><em>Obs: ${escapeHtmlText(item.note.trim())}</em></div>`
+          `<div><em>Obs: ${escapeHtmlText(item.note)}</em></div>`
         );
       }
     }
