@@ -204,11 +204,17 @@ export async function GET(req: Request) {
     })
     .eq("id", user.id);
 
-  await sendAccountApprovedEmail({
+  const mailResult = await sendAccountApprovedEmail({
     req,
     fullName: user.full_name,
     email: user.email,
   });
+
+  const emailNote = mailResult.sent
+    ? `<br/><br/>Um e-mail de confirmação foi enviado para <strong>${escapeHtml(
+        user.email
+      )}</strong>.`
+    : "";
 
   return renderHtmlPage({
     title: "Cadastro aprovado",
@@ -217,7 +223,7 @@ export async function GET(req: Request) {
       user.full_name
     )}</strong> (${escapeHtml(user.email)} — ${escapeHtml(
       user.job_title
-    )}) já pode acessar o QualityMax.`,
+    )}) já pode acessar o QualityMax.${emailNote}`,
     accent: "#059669",
     badge: "Aprovado",
     loginUrl,

@@ -111,6 +111,37 @@ function sanitizeFileName(name: string): string {
     .slice(-80);
 }
 
+async function emitCardNotificationEvent(payload: {
+  event: "created" | "assigned";
+  card_id: string;
+  card_code?: number | null;
+  card_title: string;
+  work_item_type?: string;
+  screen_name?: string;
+  module_name?: string;
+  column_title?: string;
+  developer_id?: string | null;
+  qa_responsible_name?: string;
+  qa_responsible_email?: string;
+  due_date_owner?: QaDueDateOwner | null;
+  previous_developer_id?: string | null;
+  previous_qa_responsible_name?: string;
+  previous_qa_responsible_email?: string;
+}): Promise<void> {
+  if (typeof window === "undefined") return;
+  try {
+    await fetch("/api/notifications/card-event", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(payload),
+    });
+    window.dispatchEvent(new CustomEvent("qa:notifications-updated"));
+  } catch {
+    // Best-effort notification dispatch
+  }
+}
+
 export async function fetchBoardData(): Promise<{
   columns: QaBoardColumn[];
   lanes: QaBoardLane[];
@@ -441,6 +472,20 @@ export async function createBoardCard(payload: {
   }
 
   clearBoardMemoryCache();
+  void emitCardNotificationEvent({
+    event: "created",
+    card_id: card.id,
+    card_code: card.code,
+    card_title: card.title,
+    work_item_type: card.work_item_type,
+    screen_name: card.screen_name,
+    module_name: card.module_name,
+    column_title: payload.column_title,
+    developer_id: card.developer_id,
+    qa_responsible_name: card.qa_responsible_name,
+    qa_responsible_email: card.qa_responsible_email,
+    due_date_owner: card.due_date_owner ?? null,
+  });
   return card;
 }
 
@@ -597,6 +642,40 @@ export async function updateBoardCard(
   }
 
   clearBoardMemoryCache();
+
+  const nextDevId = payload.developer_id ?? null;
+  const prevDevId = existing.developer_id ?? null;
+  const devAssigned = Boolean(nextDevId) && nextDevId !== prevDevId;
+
+  const nextQaName = (payload.qa_responsible_name ?? existing.qa_responsible_name ?? "").trim();
+  const nextQaEmail = (payload.qa_responsible_email ?? existing.qa_responsible_email ?? "").trim();
+  const prevQaName = (existing.qa_responsible_name ?? "").trim();
+  const prevQaEmail = (existing.qa_responsible_email ?? "").trim();
+  const qaAssigned =
+    (Boolean(nextQaName) || Boolean(nextQaEmail)) &&
+    (nextQaName !== prevQaName || nextQaEmail !== prevQaEmail);
+
+  if (devAssigned || qaAssigned) {
+    const updatedCard = data as QaBoardCard;
+    void emitCardNotificationEvent({
+      event: "assigned",
+      card_id: updatedCard.id,
+      card_code: updatedCard.code,
+      card_title: updatedCard.title,
+      work_item_type: updatedCard.work_item_type,
+      screen_name: updatedCard.screen_name,
+      module_name: updatedCard.module_name,
+      column_title: payload.column_title,
+      developer_id: updatedCard.developer_id,
+      qa_responsible_name: updatedCard.qa_responsible_name,
+      qa_responsible_email: updatedCard.qa_responsible_email,
+      due_date_owner: updatedCard.due_date_owner ?? null,
+      previous_developer_id: prevDevId,
+      previous_qa_responsible_name: prevQaName,
+      previous_qa_responsible_email: prevQaEmail,
+    });
+  }
+
   return data as QaBoardCard;
 }
 

@@ -107,7 +107,8 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
 
   const {
     railModules,
-    allScreens,
+    visibleScreens,
+    isScreenAllowed,
     findScreenByKey,
     reviewsByKey,
     getScreenProgressionStatus,
@@ -144,6 +145,16 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
     () => railModules.find((m) => m.id === selectedRailId) ?? null,
     [railModules, selectedRailId]
   );
+
+  useEffect(() => {
+    if (
+      selectedRailId !== "todo" &&
+      !railModules.some((m) => m.id === selectedRailId)
+    ) {
+      setSelectedRailId("todo");
+      setCrumbs([]);
+    }
+  }, [railModules, selectedRailId]);
 
   const handleSelectRail = (mod: ErpRailModule) => {
     if (mod.id === "inicio" && selectedRailId === "inicio" && panelOpen) {
@@ -225,7 +236,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
       }
     }
 
-    const matchedScreens = allScreens.filter((s) =>
+    const matchedScreens = visibleScreens.filter((s) =>
       matchesSearchQuery(
         q,
         s.label,
@@ -259,7 +270,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
     crumbs.length,
     activeModule?.isShortcuts,
     pinnedKeys,
-    allScreens,
+    visibleScreens,
     currentNodes,
   ]);
 
@@ -721,7 +732,8 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                         <History className="h-4.5 w-4.5 shrink-0" />
                         <span>Histórico Geral</span>
                       </Link>
-                      {renderScreenLink("/inicio", "Início (ERP)", "home")}
+                      {isScreenAllowed("/inicio") &&
+                        renderScreenLink("/inicio", "Início (ERP)", "home")}
                       <Link
                         href="/users"
                         onClick={closePanelOnMobile}
@@ -816,12 +828,15 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                       <div className="px-2.5 pb-1.5 text-[11px] font-bold uppercase tracking-wider text-[var(--gmax-text-muted)]">
                         Fixados & Recentes
                       </div>
-                      {pinnedKeys.length === 0 ? (
+                      {pinnedKeys.filter((k) => isScreenAllowed(k)).length === 0 ? (
                         <div className="px-3 py-8 text-center text-sm text-[var(--gmax-text-muted)]">
-                          Clique na estrela ao lado de qualquer tela para fixá-la aqui.
+                          {pinnedKeys.length === 0
+                            ? "Clique na estrela ao lado de qualquer tela para fixá-la aqui."
+                            : "Nenhuma tela contratada está fixada nos atalhos."}
                         </div>
                       ) : (
                         pinnedKeys.map((key) => {
+                          if (!isScreenAllowed(key)) return null;
                           const scr = findScreenByKey(key);
                           if (!scr) return null;
                           return renderScreenLink(

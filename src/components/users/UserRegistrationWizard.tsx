@@ -20,10 +20,8 @@ import {
   Monitor,
   Moon,
   Palette,
-  Search,
   ShieldCheck,
   Sparkles,
-  Star,
   Sun,
   User,
   UserPlus,
@@ -44,14 +42,19 @@ import {
   type QaUserPublic,
   type QaUserThemeMode,
 } from "@/lib/types";
-import { cn, matchesSearchQuery } from "@/lib/utils";
+import { cn } from "@/lib/utils";
 import { AvatarUploader, getInitials } from "./AvatarUploader";
+import { UserSidebarAccessSelector } from "./UserSidebarAccessSelector";
 
 interface UserRegistrationWizardProps {
   open: boolean;
   autoLogin?: boolean;
   onClose: () => void;
-  onSuccess: (result: { user: QaUserPublic; pendingApproval: boolean }) => void;
+  onSuccess: (result: {
+    user: QaUserPublic;
+    pendingApproval: boolean;
+    credentials?: { email: string; password: string };
+  }) => void;
 }
 
 const ROLE_SELECT_OPTIONS: SelectOption[] = QA_USER_ROLE_OPTIONS.map((role) => ({
@@ -116,12 +119,19 @@ export function UserRegistrationWizard({
   onClose,
   onSuccess,
 }: UserRegistrationWizardProps) {
-  const { allScreens: contextScreens, notify } = useQa();
+  const {
+    currentUser,
+    allSystemRailModules: contextRailModules,
+    notify,
+  } = useQa();
   const backdropMouseDownRef = useRef(false);
 
   const fallbackNav = useMemo(() => buildMergedNavigation([]), []);
-  const allScreens =
-    contextScreens.length > 0 ? contextScreens : fallbackNav.allScreens;
+  const catalogRailModules =
+    contextRailModules.length > 0
+      ? contextRailModules
+      : fallbackNav.railModules;
+  const canContractSidebar = !autoLogin && Boolean(currentUser?.is_admin);
 
   const [step, setStep] = useState<1 | 2 | 3 | 4>(1);
   const [stepError, setStepError] = useState<string | null>(null);
@@ -142,13 +152,11 @@ export function UserRegistrationWizard({
   const [confirmPassword, setConfirmPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
-  // Passo 2 — Tema & Atalhos
+  // Passo 2 — Tema & Contratação de Sidebar (Admin)
   const [themeMode, setThemeMode] = useState<QaUserThemeMode>("light");
   const [accentColor, setAccentColor] = useState<QaUserAccentColor>("purple");
-  const [pinnedScreens, setPinnedScreens] = useState<string[]>(
-    DEFAULT_PINNED_SCREEN_KEYS
-  );
-  const [screenSearch, setScreenSearch] = useState("");
+  const [allowedModules, setAllowedModules] = useState<string[] | null>(null);
+  const [allowedScreens, setAllowedScreens] = useState<string[] | null>(null);
 
   // Passo 3 — Conexão Teams individual
   const [teamsChoice, setTeamsChoice] = useState<TeamsChoice>("desktop");
@@ -188,8 +196,8 @@ export function UserRegistrationWizard({
       setShowPassword(false);
       setThemeMode("light");
       setAccentColor("purple");
-      setPinnedScreens(DEFAULT_PINNED_SCREEN_KEYS);
-      setScreenSearch("");
+      setAllowedModules(null);
+      setAllowedScreens(null);
       setTeamsChoice("desktop");
       setTeamName("GerenteMax Geral");
       setChannelName("Cards");
@@ -223,30 +231,8 @@ export function UserRegistrationWizard({
   const activeAccentMeta =
     QA_ACCENT_THEMES.find((t) => t.id === accentColor) ?? QA_ACCENT_THEMES[0];
 
-  const filteredScreens = useMemo(() => {
-    const q = screenSearch.trim();
-    if (!q) return allScreens.slice(0, 18);
-    return allScreens
-      .filter((s) =>
-        matchesSearchQuery(q, s.label, s.screenKey, s.moduleName)
-      )
-      .slice(0, 24);
-  }, [allScreens, screenSearch]);
-
-  const screenMap = useMemo(() => {
-    const map = new Map<string, (typeof allScreens)[number]>();
-    for (const s of allScreens) map.set(s.screenKey, s);
-    return map;
-  }, [allScreens]);
-
   const pwdStrength = computePasswordStrength(password);
   const teamsPwdStrength = computePasswordStrength(teamsPassword);
-
-  const toggleShortcut = (key: string) => {
-    setPinnedScreens((prev) =>
-      prev.includes(key) ? prev.filter((k) => k !== key) : [key, ...prev]
-    );
-  };
 
   const validateCurrentStep = (): boolean => {
     setStepError(null);
@@ -347,7 +333,13 @@ export function UserRegistrationWizard({
           avatar_url: avatarUrl,
           theme_mode: themeMode,
           accent_color: accentColor,
-          pinned_screens: pinnedScreens,
+          pinned_screens: DEFAULT_PINNED_SCREEN_KEYS,
+          ...(canContractSidebar
+            ? {
+                allowed_modules: allowedModules,
+                allowed_screens: allowedScreens,
+              }
+            : {}),
           teams_enabled: teamsChoice !== "later",
           teams_delivery_mode: deliveryMode,
           teams_team_name: teamName.trim() || "GerenteMax Geral",
@@ -387,13 +379,18 @@ export function UserRegistrationWizard({
 
       const pendingApproval = Boolean(data.pending_approval);
       if (pendingApproval) {
+        const cleanEmail = data.user.email;
         setPendingApprovalResult({
-          email: data.user.email,
+          email: cleanEmail,
           fullName: data.user.full_name,
           emailSent: Boolean(data.email_sent),
           emailError: data.email_error,
         });
-        onSuccess({ user: data.user, pendingApproval: true });
+        onSuccess({
+          user: data.user,
+          pendingApproval: true,
+          credentials: { email: cleanEmail, password },
+        });
         return;
       }
 
@@ -551,13 +548,14 @@ export function UserRegistrationWizard({
                     <>
                       Um e-mail de aprovação foi enviado para{" "}
                       <strong className="text-[var(--gmax-text)]">
-                        rafaelliborio57@gmail.com
+                        qualitymax010@gmail.com
                       </strong>
-                      . Assim que sua solicitação for aprovada, o acesso de{" "}
+                      . Seus dados já foram preenchidos nos campos de login e,
+                      assim que sua solicitação for aprovada,{" "}
                       <strong className="text-[var(--gmax-text)]">
                         {pendingApprovalResult.email}
                       </strong>{" "}
-                      será liberado automaticamente.
+                      receberá um e-mail confirmando a liberação do acesso.
                     </>
                   ) : (
                     <>
@@ -577,7 +575,7 @@ export function UserRegistrationWizard({
                   onClick={onClose}
                   className="mt-6 inline-flex min-h-[42px] items-center justify-center rounded-xl bg-[var(--gmax-blue)] px-6 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[var(--gmax-blue-hover)]"
                 >
-                  Entendi
+                  {autoLogin ? "Ir para o login" : "Entendi"}
                 </button>
               </div>
             ) : (
@@ -835,87 +833,23 @@ export function UserRegistrationWizard({
                           </div>
                         </div>
 
-                        <div className="space-y-2.5">
-                          <div className="flex items-center justify-between">
-                            <label className="flex items-center gap-1.5 text-xs font-extrabold text-[var(--gmax-text)]">
-                              <Star className="h-3.5 w-3.5 fill-amber-400 text-amber-500" />
-                              <span>
-                                Atalhos rápidos ({pinnedScreens.length})
-                              </span>
-                            </label>
-                          </div>
-
-                          {pinnedScreens.length > 0 && (
-                            <div className="flex flex-wrap gap-1.5">
-                              {pinnedScreens.map((key) => {
-                                const scr = screenMap.get(key);
-                                return (
-                                  <span
-                                    key={key}
-                                    className="inline-flex items-center gap-1 rounded-full border border-amber-300/70 bg-amber-50 px-2.5 py-1 text-[11px] font-semibold text-amber-900 dark:border-amber-800 dark:bg-amber-950/50 dark:text-amber-200"
-                                  >
-                                    <Star className="h-3 w-3 fill-amber-400 text-amber-500" />
-                                    <span className="max-w-[160px] truncate">
-                                      {scr?.label || key}
-                                    </span>
-                                    <button
-                                      type="button"
-                                      onClick={() => toggleShortcut(key)}
-                                      className="ml-0.5 rounded-full p-0.5 hover:bg-black/10"
-                                    >
-                                      <X className="h-3 w-3" />
-                                    </button>
-                                  </span>
-                                );
-                              })}
-                            </div>
-                          )}
-
-                          <div className="relative">
-                            <Search className="pointer-events-none absolute top-1/2 left-3 h-3.5 w-3.5 -translate-y-1/2 text-[var(--gmax-text-muted)]" />
-                            <input
-                              type="text"
-                              value={screenSearch}
-                              onChange={(e) => setScreenSearch(e.target.value)}
-                              placeholder="Buscar telas..."
-                              className="min-h-[38px] w-full rounded-xl border bg-[var(--gmax-bg)] py-1.5 pr-3 pl-9 text-xs focus:border-[var(--gmax-blue)] focus:outline-none"
+                        {canContractSidebar && (
+                          <div className="rounded-2xl border bg-[var(--gmax-bg)]/45 p-4">
+                            <UserSidebarAccessSelector
+                              railModules={catalogRailModules}
+                              allowedModules={allowedModules}
+                              allowedScreens={allowedScreens}
+                              onChange={({
+                                allowedModules: nextMod,
+                                allowedScreens: nextScr,
+                              }) => {
+                                setAllowedModules(nextMod);
+                                setAllowedScreens(nextScr);
+                              }}
+                              maxHeightClass="max-h-56"
                             />
                           </div>
-
-                          <div className="qa-scroll grid max-h-40 grid-cols-1 gap-1.5 overflow-y-auto rounded-xl border bg-[var(--gmax-bg)]/40 p-2 sm:grid-cols-2">
-                            {filteredScreens.map((s) => {
-                              const picked = pinnedScreens.includes(s.screenKey);
-                              return (
-                                <button
-                                  key={s.screenKey}
-                                  type="button"
-                                  onClick={() => toggleShortcut(s.screenKey)}
-                                  className={cn(
-                                    "flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 text-left text-xs transition-colors",
-                                    picked
-                                      ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
-                                      : "border-transparent bg-[var(--gmax-surface)] text-[var(--gmax-text)] hover:border-[var(--gmax-border)]"
-                                  )}
-                                >
-                                  <div className="min-w-0">
-                                    <div className="truncate">{s.label}</div>
-                                    <div className="truncate text-[10px] text-[var(--gmax-text-muted)]">
-                                      {s.moduleName}
-                                    </div>
-                                  </div>
-                                  <Star
-                                    className={cn(
-                                      "h-3.5 w-3.5 shrink-0",
-                                      picked
-                                        ? "fill-amber-400 text-amber-500"
-                                        : "text-[var(--gmax-text-muted)]"
-                                    )}
-                                  />
-                                </button>
-                              );
-                            })}
-                          </div>
-                        </div>
+                        )}
                       </motion.div>
                     )}
 
@@ -1349,14 +1283,19 @@ export function UserRegistrationWizard({
                                 {activeAccentMeta.label}
                               </span>
                             </div>
-                            <div>
-                              <span className="text-[var(--gmax-text-muted)]">
-                                Atalhos rápidos:{" "}
-                              </span>
-                              <span className="font-bold text-[var(--gmax-text)]">
-                                {pinnedScreens.length} tela(s)
-                              </span>
-                            </div>
+                            {canContractSidebar && (
+                              <div>
+                                <span className="text-[var(--gmax-text-muted)]">
+                                  Sidebar contratada:{" "}
+                                </span>
+                                <span className="font-bold text-[var(--gmax-text)]">
+                                  {allowedModules === null &&
+                                  allowedScreens === null
+                                    ? "Acesso completo"
+                                    : `${allowedModules?.length ?? 0} módulo(s) • ${allowedScreens?.length ?? 0} tela(s)`}
+                                </span>
+                              </div>
+                            )}
                             <div className="sm:col-span-2">
                               <span className="text-[var(--gmax-text-muted)]">
                                 Teams pessoal:{" "}
@@ -1442,12 +1381,17 @@ export function UserRegistrationWizard({
                             {activeAccentMeta.label}
                           </span>
                         </div>
-                        <div className="flex items-center justify-between">
-                          <span className="opacity-70">Atalhos:</span>
-                          <span className="font-bold">
-                            {pinnedScreens.length} tela(s)
-                          </span>
-                        </div>
+                        {canContractSidebar && (
+                          <div className="flex items-center justify-between">
+                            <span className="opacity-70">Sidebar:</span>
+                            <span className="font-bold">
+                              {allowedModules === null &&
+                              allowedScreens === null
+                                ? "Acesso completo"
+                                : `${allowedModules?.length ?? 0} mód. • ${allowedScreens?.length ?? 0} tela(s)`}
+                            </span>
+                          </div>
+                        )}
                         <div className="flex items-center justify-between">
                           <span className="opacity-70">Azure DevOps:</span>
                           <span className="font-bold text-emerald-500">
@@ -1471,7 +1415,9 @@ export function UserRegistrationWizard({
                   </div>
 
                   <div className="rounded-xl border border-dashed bg-[var(--gmax-surface)]/70 p-3 text-[11px] leading-relaxed text-[var(--gmax-text-muted)]">
-                    Passo {step} de 4 — Seus dados de tema, atalhos e conexão Teams ficam salvos na sua conta individual.
+                    {canContractSidebar
+                      ? `Passo ${step} de 4 — Tema, módulos contratados e Teams ficam salvos na conta do usuário.`
+                      : `Passo ${step} de 4 — Suas preferências visuais e conexão Teams ficam salvos na sua conta individual.`}
                   </div>
                 </div>
               </div>

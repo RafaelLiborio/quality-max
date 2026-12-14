@@ -1052,37 +1052,21 @@ export const RichDescriptionEditor = React.memo(
               )}
             </div>
 
-            {/* Botão responsivo Expandir / Recolher descrição */}
-            <div className="ml-auto flex shrink-0 items-center pl-1">
-              <button
-                type="button"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => toggleExpanded()}
-                title={
-                  isExpanded
-                    ? "Recolher editor (Esc)"
-                    : "Expandir campo de descrição em tela ampla"
-                }
-                className={cn(
-                  "inline-flex h-7 items-center gap-1.5 rounded-lg border px-2 text-[11px] font-bold transition-colors",
-                  isExpanded
-                    ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue)] text-white hover:bg-[var(--gmax-blue-hover)]"
-                    : "border-[var(--gmax-border)] bg-[var(--gmax-bg)] text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
-                )}
-              >
-                {isExpanded ? (
-                  <>
-                    <Minimize2 className="h-3.5 w-3.5 shrink-0" />
-                    <span className="hidden sm:inline">Recolher</span>
-                  </>
-                ) : (
-                  <>
-                    <Maximize2 className="h-3.5 w-3.5 shrink-0" />
-                    <span className="hidden sm:inline">Expandir</span>
-                  </>
-                )}
-              </button>
-            </div>
+            {/* Botão Expandir descrição (em modo expandido já existe o Recolher (Esc) no topo) */}
+            {!isExpanded && (
+              <div className="ml-auto flex shrink-0 items-center pl-1">
+                <button
+                  type="button"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => toggleExpanded()}
+                  title="Expandir campo de descrição em tela ampla"
+                  className="inline-flex h-7 items-center gap-1.5 rounded-lg border border-[var(--gmax-border)] bg-[var(--gmax-bg)] px-2 text-[11px] font-bold text-[var(--gmax-text-muted)] transition-colors hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+                >
+                  <Maximize2 className="h-3.5 w-3.5 shrink-0" />
+                  <span className="hidden sm:inline">Expandir</span>
+                </button>
+              </div>
+            )}
           </div>
 
           {/* Barra contextual quando uma imagem inline é selecionada */}

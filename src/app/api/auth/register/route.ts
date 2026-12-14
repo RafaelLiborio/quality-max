@@ -5,6 +5,7 @@ import {
   getSessionUserFromRequest,
   hashPassword,
   normalizeAccentColor,
+  normalizeNullableStringArray,
   normalizeThemeMode,
   serverDb,
   toPublicUser,
@@ -188,6 +189,13 @@ export async function POST(req: Request) {
       ? crypto.randomBytes(32).toString("hex")
       : null;
 
+    const allowedModules = isAdminDirectCreate
+      ? normalizeNullableStringArray(body.allowed_modules)
+      : null;
+    const allowedScreens = isAdminDirectCreate
+      ? normalizeNullableStringArray(body.allowed_screens)
+      : null;
+
     const now = new Date().toISOString();
     const { data: createdUser, error: insUserErr } = await serverDb
       .from("qa_users")
@@ -206,6 +214,8 @@ export async function POST(req: Request) {
         theme_mode: themeMode,
         accent_color: accentColor,
         pinned_screens: pinnedScreens,
+        allowed_modules: allowedModules,
+        allowed_screens: allowedScreens,
         teams_password_hash: hashPassword(teamsSecurityPassword),
         use_legacy_teams_env: false,
         last_login_at: null,

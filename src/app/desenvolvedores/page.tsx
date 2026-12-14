@@ -1,25 +1,32 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { motion } from "framer-motion";
 import {
   CheckCircle2,
   Edit3,
   GitCommitHorizontal,
+  Link2,
   Plus,
   Save,
   Trash2,
   UserPlus,
   Users,
 } from "lucide-react";
+import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
+import { getInitials } from "@/components/users/AvatarUploader";
 import { useQa } from "@/context/QaContext";
 import {
   createDeveloper,
   deleteDeveloper,
   updateDeveloper,
 } from "@/lib/qa-api";
-import type { QaDeveloper } from "@/lib/types";
+import {
+  QA_USER_ROLE_OPTIONS,
+  type QaDeveloper,
+  type QaUserListItem,
+} from "@/lib/types";
 import { cn } from "@/lib/utils";
 
 const AVATAR_COLORS = [
@@ -36,19 +43,68 @@ const AVATAR_COLORS = [
 export default function DevelopersPage() {
   const { developers, screenReviews, refreshAll, notify } = useQa();
 
+  const [systemUsers, setSystemUsers] = useState<QaUserListItem[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [name, setName] = useState("");
-  const [role, setRole] = useState("Desenvolvedor Full Stack");
+  const [role, setRole] = useState<string>("Front-end");
   const [email, setEmail] = useState("");
+  const [userId, setUserId] = useState<string>("");
   const [avatarColor, setAvatarColor] = useState("#0052A5");
   const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
 
+  useEffect(() => {
+    fetch("/api/users", { cache: "no-store", credentials: "same-origin" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; users?: QaUserListItem[] } | null) => {
+        if (data?.ok && Array.isArray(data.users)) {
+          setSystemUsers(data.users);
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  const usersById = useMemo(() => {
+    const map = new Map<string, QaUserListItem>();
+    for (const u of systemUsers) map.set(u.id, u);
+    return map;
+  }, [systemUsers]);
+
+  const roleOptions: SelectOption[] = useMemo(() => {
+    const base: SelectOption[] = QA_USER_ROLE_OPTIONS.map((r) => ({
+      value: r,
+      label: r,
+    }));
+    if (
+      role.trim() &&
+      !(QA_USER_ROLE_OPTIONS as readonly string[]).includes(role)
+    ) {
+      base.push({ value: role, label: role });
+    }
+    return base;
+  }, [role]);
+
+  const userLinkOptions: SelectOption[] = useMemo(
+    () => [
+      { value: "", label: "Sem vínculo com usuário" },
+      ...systemUsers
+        .filter((u) => u.active && u.approval_status === "approved")
+        .map((u) => ({
+          value: u.id,
+          label: u.full_name,
+          description: `${u.job_title} • ${u.email}`,
+          avatarText: getInitials(u.full_name),
+        })),
+    ],
+    [systemUsers]
+  );
+
   const resetForm = () => {
     setEditingId(null);
     setName("");
-    setRole("Desenvolvedor Full Stack");
+    setRole("Front-end");
     setEmail("");
+    setUserId("");
     setAvatarColor("#0052A5");
     setActive(true);
   };
@@ -56,11 +112,31 @@ export default function DevelopersPage() {
   const startEdit = (dev: QaDeveloper) => {
     setEditingId(dev.id);
     setName(dev.name);
-    setRole(dev.role);
+    setRole(dev.role || "Front-end");
     setEmail(dev.email);
+    setUserId(dev.user_id ?? "");
     setAvatarColor(dev.avatar_color);
     setActive(dev.active);
     window.scrollTo({ top: 0, behavior: "smooth" });
+  };
+
+  const handleSelectLinkedUser = (nextUserId: string) => {
+    setUserId(nextUserId);
+    if (!nextUserId) return;
+    const picked = usersById.get(nextUserId);
+    if (!picked) return;
+    if (!email.trim() && picked.email) {
+      setEmail(picked.email);
+    }
+    if (!name.trim() && picked.full_name) {
+      setName(picked.full_name);
+    }
+    if (
+      picked.job_title &&
+      (QA_USER_ROLE_OPTIONS as readonly string[]).includes(picked.job_title)
+    ) {
+      setRole(picked.job_title);
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -75,8 +151,9 @@ export default function DevelopersPage() {
       if (editingId) {
         await updateDeveloper(editingId, {
           name: name.trim(),
-          role: role.trim(),
+          role: role.trim() || "Front-end",
           email: email.trim(),
+          user_id: userId || null,
           avatar_color: avatarColor,
           active,
         });
@@ -84,8 +161,9 @@ export default function DevelopersPage() {
       } else {
         await createDeveloper({
           name: name.trim(),
-          role: role.trim(),
+          role: role.trim() || "Front-end",
           email: email.trim(),
+          user_id: userId || null,
           avatar_color: avatarColor,
           active,
         });
@@ -176,8 +254,8 @@ export default function DevelopersPage() {
           )}
         </div>
 
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div>
+        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-12">
+          <div className="lg:col-span-3">
             <label className="mb-1.5 block text-[13px] font-semibold text-[var(--gmax-text)]">
               Nome *
             </label>
@@ -191,20 +269,19 @@ export default function DevelopersPage() {
             />
           </div>
 
-          <div>
+          <div className="lg:col-span-2">
             <label className="mb-1.5 block text-[13px] font-semibold text-[var(--gmax-text)]">
               Cargo / Especialidade
             </label>
-            <input
-              type="text"
+            <CustomSelect
               value={role}
-              onChange={(e) => setRole(e.target.value)}
-              placeholder="Desenvolvedor Full Stack"
-              className="min-h-[42px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+              onChange={setRole}
+              options={roleOptions}
+              placeholder="Selecione..."
             />
           </div>
 
-          <div>
+          <div className="lg:col-span-3">
             <label className="mb-1.5 block text-[13px] font-semibold text-[var(--gmax-text)]">
               E-mail (opcional)
             </label>
@@ -217,11 +294,25 @@ export default function DevelopersPage() {
             />
           </div>
 
-          <div>
+          <div className="lg:col-span-4">
+            <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-semibold text-[var(--gmax-text)]">
+              <Link2 className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+              <span>Usuário vinculado (opcional)</span>
+            </label>
+            <CustomSelect
+              searchable
+              value={userId}
+              onChange={handleSelectLinkedUser}
+              options={userLinkOptions}
+              placeholder="Sem vínculo com usuário"
+            />
+          </div>
+
+          <div className="sm:col-span-2 lg:col-span-12">
             <label className="mb-1.5 block text-[13px] font-semibold text-[var(--gmax-text)]">
               Cor de Identificação
             </label>
-            <div className="flex flex-wrap items-center gap-2 pt-2">
+            <div className="flex flex-wrap items-center gap-2 pt-1">
               {AVATAR_COLORS.map((c) => (
                 <motion.button
                   whileTap={{ scale: 0.9 }}
@@ -300,24 +391,24 @@ export default function DevelopersPage() {
               layout
               whileHover={{ y: -2 }}
               key={dev.id}
-              className="rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-colors hover:border-[var(--gmax-blue)]/45 hover:shadow-md"
+              className="min-w-0 overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-colors hover:border-[var(--gmax-blue)]/45 hover:shadow-md"
             >
               <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3.5">
+                <div className="flex min-w-0 flex-1 items-center gap-3.5">
                   <div
                     className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl text-sm font-extrabold text-white shadow-xs"
                     style={{ backgroundColor: dev.avatar_color }}
                   >
                     {dev.name.slice(0, 2).toUpperCase()}
                   </div>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <h3 className="text-base font-bold text-[var(--gmax-text)]">
+                  <div className="min-w-0 flex-1">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <h3 className="truncate text-base font-bold text-[var(--gmax-text)]">
                         {dev.name}
                       </h3>
                       <span
                         className={cn(
-                          "rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
+                          "shrink-0 rounded-full px-2.5 py-0.5 text-[11px] font-semibold",
                           dev.active
                             ? "bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300"
                             : "bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400"
@@ -326,18 +417,27 @@ export default function DevelopersPage() {
                         {dev.active ? "Ativo" : "Inativo"}
                       </span>
                     </div>
-                    <p className="text-xs text-[var(--gmax-text-muted)]">
+                    <p className="truncate text-xs text-[var(--gmax-text-muted)]">
                       {dev.role}
                     </p>
                     {dev.email && (
-                      <p className="text-xs text-[var(--gmax-text-muted)]">
+                      <p className="truncate text-xs text-[var(--gmax-text-muted)]">
                         {dev.email}
                       </p>
+                    )}
+                    {dev.user_id && usersById.get(dev.user_id) && (
+                      <span className="mt-1 inline-flex max-w-full items-center gap-1 rounded-full border border-[var(--gmax-blue)]/30 bg-[var(--gmax-blue-soft)] px-2 py-0.5 text-[10.5px] font-bold text-[var(--gmax-blue)]">
+                        <Link2 className="h-3 w-3 shrink-0" />
+                        <span className="truncate">
+                          Vinculado: {usersById.get(dev.user_id)!.full_name} (
+                          {usersById.get(dev.user_id)!.email})
+                        </span>
+                      </span>
                     )}
                   </div>
                 </div>
 
-                <div className="flex items-center gap-1">
+                <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
                     onClick={() => startEdit(dev)}

@@ -1,7 +1,7 @@
 import nodemailer from "nodemailer";
 import { loadTeamsSettingsRow, resolveEffectiveSmtpConfig } from "./teams";
 
-const DEFAULT_APPROVAL_RECIPIENT = "rafaelliborio57@gmail.com";
+const DEFAULT_APPROVAL_RECIPIENT = "qualitymax010@gmail.com";
 const DEFAULT_APP_BASE_URL = "https://quality-max.vercel.app";
 
 function escapeHtml(value: string): string {
@@ -19,22 +19,49 @@ export function getApprovalRecipientEmail(): string {
   );
 }
 
+function isLocalOrPrivateHost(rawHost: string): boolean {
+  const withoutPort = rawHost
+    .replace(/^\[([^\]]+)\](:\d+)?$/, "$1")
+    .split(":")[0]
+    .trim()
+    .toLowerCase();
+  if (!withoutPort) return true;
+  if (
+    withoutPort === "localhost" ||
+    withoutPort === "127.0.0.1" ||
+    withoutPort === "0.0.0.0" ||
+    withoutPort === "::1" ||
+    withoutPort.endsWith(".local")
+  ) {
+    return true;
+  }
+  if (/^10\./.test(withoutPort) || /^192\.168\./.test(withoutPort)) {
+    return true;
+  }
+  if (/^172\.(1[6-9]|2\d|3[01])\./.test(withoutPort)) {
+    return true;
+  }
+  if (/^26\./.test(withoutPort)) {
+    return true;
+  }
+  return false;
+}
+
 export function resolveAppBaseUrl(req?: Request, fallbackUrl?: string): string {
   if (req) {
     const host = (
       req.headers.get("x-forwarded-host") ||
       req.headers.get("host") ||
       ""
-    ).trim();
-    const proto = (
-      req.headers.get("x-forwarded-proto") ||
-      (host.startsWith("localhost") || host.startsWith("127.0.0.1")
-        ? "http"
-        : "https")
     )
       .split(",")[0]
       ?.trim();
-    if (host) {
+    const proto = (
+      req.headers.get("x-forwarded-proto") || "https"
+    )
+      .split(",")[0]
+      ?.trim();
+    if (host && !isLocalOrPrivateHost(host)) {
       return `${proto}://${host}`.replace(/\/+$/, "");
     }
   }
@@ -124,20 +151,24 @@ export async function sendAccountApprovalEmail(params: {
               Um usuário solicitou criação de conta no <strong>QualityMax</strong>. O acesso ao sistema ficará bloqueado até você aprovar abaixo.
             </p>
 
-            <div style="display:flex;align-items:center;gap:14px;padding:14px;border:1px solid #e2e7f0;border-radius:14px;background:#f8fafc;margin-bottom:18px;">
-              ${avatarBlock}
-              <div style="margin-left:12px;">
-                <div style="font-size:16px;font-weight:800;color:#181a20;">${escapeHtml(
-                  params.fullName
-                )}</div>
-                <div style="font-size:13px;font-weight:700;color:#4c38ab;margin-top:2px;">${escapeHtml(
-                  params.jobTitle
-                )}</div>
-                <div style="font-size:12.5px;color:#64748b;margin-top:2px;">${escapeHtml(
-                  params.email
-                )}</div>
-              </div>
-            </div>
+            <table role="presentation" cellpadding="0" cellspacing="0" style="width:100%;border-collapse:collapse;border:1px solid #e2e7f0;border-radius:14px;background:#f8fafc;margin-bottom:18px;">
+              <tr>
+                <td style="padding:14px 0 14px 14px;width:56px;vertical-align:middle;">
+                  ${avatarBlock}
+                </td>
+                <td style="padding:14px;vertical-align:middle;">
+                  <div style="font-size:16px;font-weight:800;color:#181a20;">${escapeHtml(
+                    params.fullName
+                  )}</div>
+                  <div style="font-size:13px;font-weight:700;color:#4c38ab;margin-top:2px;">${escapeHtml(
+                    params.jobTitle
+                  )}</div>
+                  <div style="font-size:12.5px;color:#64748b;margin-top:2px;word-break:break-word;">${escapeHtml(
+                    params.email
+                  )}</div>
+                </td>
+              </tr>
+            </table>
 
             <table style="width:100%;border-collapse:collapse;font-size:12.5px;margin-bottom:22px;">
               <tr>
@@ -195,34 +226,65 @@ export async function sendAccountApprovedEmail(params: {
   req?: Request;
   fullName: string;
   email: string;
-}): Promise<void> {
+}): Promise<{ sent: boolean; error?: string }> {
   try {
     const { transporter, from, appBaseUrl } = await createSystemMailTransport();
     const baseUrl = resolveAppBaseUrl(params.req, appBaseUrl);
     const loginUrl = `${baseUrl}/login`;
+    const approverEmail = getApprovalRecipientEmail();
+
+    const html = `
+      <div style="margin:0;padding:24px;background:#f4f5f8;font-family:'Segoe UI',Arial,sans-serif;color:#181a20;">
+        <div style="max-width:540px;margin:0 auto;background:#ffffff;border:1px solid #e2e7f0;border-radius:18px;overflow:hidden;">
+          <div style="background:linear-gradient(135deg,#059669,#0e7490);padding:22px 26px;color:#ffffff;">
+            <div style="font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;opacity:0.9;">
+              QualityMax • Cadastro Aprovado
+            </div>
+            <h1 style="margin:6px 0 0 0;font-size:20px;font-weight:800;">
+              Seu cadastro foi aprovado com sucesso!
+            </h1>
+          </div>
+
+          <div style="padding:24px 26px;">
+            <p style="margin:0 0 14px 0;font-size:14px;line-height:1.55;color:#334155;">
+              Olá, <strong>${escapeHtml(params.fullName)}</strong>!
+            </p>
+            <p style="margin:0 0 20px 0;font-size:13.5px;line-height:1.55;color:#475569;">
+              Sua solicitação de acesso ao <strong>QualityMax</strong> foi aprovada com sucesso pelo administrador (<strong>${escapeHtml(
+                approverEmail
+              )}</strong>). Você já pode entrar no sistema utilizando o e-mail e a senha cadastrados.
+            </p>
+
+            <div style="text-align:center;margin:22px 0 10px 0;">
+              <a href="${loginUrl}" style="display:inline-block;background:#4c38ab;color:#ffffff;text-decoration:none;font-weight:800;font-size:14px;padding:12px 26px;border-radius:12px;">
+                Acessar QualityMax
+              </a>
+            </div>
+          </div>
+
+          <div style="padding:14px 26px;background:#f8fafc;border-top:1px solid #e2e7f0;font-size:11px;color:#64748b;text-align:center;">
+            QualityMax — ERP GerenteMax
+          </div>
+        </div>
+      </div>
+    `;
 
     await transporter.sendMail({
       from,
       to: params.email,
-      subject: "[QualityMax] Seu acesso foi aprovado!",
-      text: `Olá, ${params.fullName}! Sua conta no QualityMax foi aprovada. Acesse: ${loginUrl}`,
-      html: `
-        <div style="margin:0;padding:24px;background:#f4f5f8;font-family:'Segoe UI',Arial,sans-serif;color:#181a20;">
-          <div style="max-width:520px;margin:0 auto;background:#ffffff;border:1px solid #e2e7f0;border-radius:16px;overflow:hidden;padding:24px;">
-            <h2 style="margin:0 0 8px 0;font-size:18px;color:#059669;">Acesso aprovado no QualityMax</h2>
-            <p style="margin:0 0 18px 0;font-size:13.5px;line-height:1.5;color:#475569;">
-              Olá, <strong>${escapeHtml(
-                params.fullName
-              )}</strong>! Sua solicitação de cadastro foi aprovada. Você já pode entrar com seu e-mail e senha.
-            </p>
-            <a href="${loginUrl}" style="display:inline-block;background:#4c38ab;color:#ffffff;text-decoration:none;font-weight:700;font-size:13.5px;padding:11px 22px;border-radius:10px;">
-              Acessar QualityMax
-            </a>
-          </div>
-        </div>
-      `,
+      replyTo: approverEmail,
+      subject: "[QualityMax] Seu cadastro foi aprovado com sucesso!",
+      text: `Olá, ${params.fullName}! Seu cadastro no QualityMax foi aprovado com sucesso pelo administrador (${approverEmail}). Acesse com seu e-mail e senha em: ${loginUrl}`,
+      html,
     });
-  } catch {
-    // Best-effort notification to requester
+
+    return { sent: true };
+  } catch (err) {
+    const msg =
+      err instanceof Error
+        ? err.message
+        : "Falha ao enviar e-mail de confirmação de aprovação.";
+    console.error("[approval-email] sendAccountApprovedEmail failed:", msg);
+    return { sent: false, error: msg };
   }
 }

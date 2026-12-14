@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { sendAccountApprovedEmail } from "@/lib/approval-email";
 import {
   getSessionUserFromRequest,
+  normalizeNullableStringArray,
   serverDb,
   toPublicUser,
   type QaUserRow,
@@ -38,6 +39,8 @@ export async function PATCH(
       is_admin?: boolean;
       job_title?: string;
       approval_status?: "approved" | "rejected";
+      allowed_modules?: string[] | null;
+      allowed_screens?: string[] | null;
     };
 
     if (id === sessionUser.id && body.active === false) {
@@ -76,6 +79,12 @@ export async function PATCH(
       patch.approved_by = sessionUser.email;
       patch.approval_token = null;
     }
+    if (body.allowed_modules !== undefined) {
+      patch.allowed_modules = normalizeNullableStringArray(body.allowed_modules);
+    }
+    if (body.allowed_screens !== undefined) {
+      patch.allowed_screens = normalizeNullableStringArray(body.allowed_screens);
+    }
 
     const { data, error } = await serverDb
       .from("qa_users")
@@ -87,16 +96,22 @@ export async function PATCH(
     if (error) throw error;
 
     const updatedUser = data as QaUserRow;
+    let approvedEmailSent = false;
     if (body.approval_status === "approved") {
-      await sendAccountApprovedEmail({
+      const mailRes = await sendAccountApprovedEmail({
         req,
         fullName: updatedUser.full_name,
         email: updatedUser.email,
       });
+      approvedEmailSent = mailRes.sent;
     }
 
     return NextResponse.json(
-      { ok: true, user: toPublicUser(updatedUser) },
+      {
+        ok: true,
+        user: toPublicUser(updatedUser),
+        approved_email_sent: approvedEmailSent,
+      },
       { headers: { "Cache-Control": "no-store" } }
     );
   } catch (err) {

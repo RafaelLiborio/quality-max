@@ -16,8 +16,27 @@ export interface QaDeveloper {
   email: string;
   avatar_color: string;
   active: boolean;
+  user_id?: string | null;
   created_at: string;
   updated_at: string;
+}
+
+export interface QaNotification {
+  id: string;
+  user_id: string;
+  card_id: string | null;
+  card_code: number | null;
+  card_title: string;
+  work_item_type: string;
+  screen_name: string;
+  module_name: string;
+  reason: "dev_assigned" | "qa_assigned" | "dev_and_qa" | "card_assigned";
+  title: string;
+  message: string;
+  actor_name: string;
+  actor_user_id: string | null;
+  read_at: string | null;
+  created_at: string;
 }
 
 export type QaDeviceCategory = "dispositivo" | "navegador" | "sistema";
@@ -342,6 +361,8 @@ export interface QaUserPublic {
   theme_mode: QaUserThemeMode;
   accent_color: QaUserAccentColor;
   pinned_screens: string[];
+  allowed_modules: string[] | null;
+  allowed_screens: string[] | null;
   has_custom_teams_password: boolean;
   last_login_at: string | null;
   created_at: string;
@@ -364,6 +385,8 @@ export interface QaUserRegisterPayload {
   theme_mode: QaUserThemeMode;
   accent_color: QaUserAccentColor;
   pinned_screens: string[];
+  allowed_modules?: string[] | null;
+  allowed_screens?: string[] | null;
   teams_enabled: boolean;
   teams_delivery_mode: QaTeamsDeliveryMode;
   teams_team_name?: string;

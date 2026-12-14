@@ -574,16 +574,16 @@ export function QaEnvironmentPanel({
                                       )
                                     }
                                     className={cn(
-                                      "inline-flex items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-medium transition-colors",
+                                      "inline-flex items-start gap-2 rounded-lg border px-2.5 py-1.5 text-left text-[11px] font-medium transition-colors",
                                       isChecked
-                                        ? "border-emerald-500/40 bg-emerald-500/15 font-semibold text-emerald-700 dark:text-emerald-300"
-                                        : "bg-[var(--gmax-bg)]/60 text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)]/50"
+                                        ? "border-rose-500/45 bg-rose-500/15 font-semibold text-rose-700 dark:border-rose-400/40 dark:bg-rose-500/20 dark:text-rose-300"
+                                        : "bg-[var(--gmax-bg)]/60 text-[var(--gmax-text-muted)] hover:border-rose-400/50"
                                     )}
                                   >
-                                    <span className="font-mono text-[10.5px]">
+                                    <span className="shrink-0 whitespace-nowrap font-mono text-[10.5px] leading-snug">
                                       [{isChecked ? "x" : " "}]
                                     </span>
-                                    <span>{optLabel}</span>
+                                    <span className="leading-snug">{optLabel}</span>
                                   </button>
                                 );
                               })}

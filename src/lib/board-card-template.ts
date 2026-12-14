@@ -161,11 +161,11 @@ export function formatQaAutoBlock(data: QaAutoTemplateInput): string {
         lines.push(item.title);
         const checkedSet = new Set(item.checked_options ?? []);
         item.options.forEach((opt, idx) => {
-          lines.push(`${opt} [${checkedSet.has(idx) ? "x" : " "}]`);
+          lines.push(`[${checkedSet.has(idx) ? "x" : " "}] ${opt}`);
         });
       } else {
         const checked = (item.checked_options ?? []).includes(0);
-        lines.push(`${item.title} [${checked ? "x" : " "}]`);
+        lines.push(`[${checked ? "x" : " "}] ${item.title}`);
       }
       if (item.note?.trim()) {
         lines.push(`Obs: ${item.note.trim()}`);
@@ -245,15 +245,15 @@ export function formatQaAutoBlockHtml(data: QaAutoTemplateInput): string {
         const checkedSet = new Set(item.checked_options ?? []);
         item.options.forEach((opt, idx) => {
           rows.push(
-            `<div>${escapeHtmlText(opt)} [${
-              checkedSet.has(idx) ? "x" : " "
-            }]</div>`
+            `<div>[${checkedSet.has(idx) ? "x" : " "}] ${escapeHtmlText(
+              opt
+            )}</div>`
           );
         });
       } else {
         const checked = (item.checked_options ?? []).includes(0);
         rows.push(
-          `<div>${escapeHtmlText(item.title)} [${checked ? "x" : " "}]</div>`
+          `<div>[${checked ? "x" : " "}] ${escapeHtmlText(item.title)}</div>`
         );
       }
       if (item.note?.trim()) {

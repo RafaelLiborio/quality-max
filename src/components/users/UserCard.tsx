@@ -5,6 +5,7 @@ import {
   Check,
   CheckCircle2,
   Clock,
+  Layers,
   Mail,
   Monitor,
   Moon,
@@ -12,7 +13,6 @@ import {
   Power,
   Shield,
   Sparkles,
-  Star,
   Sun,
   Trash2,
   Webhook,
@@ -29,6 +29,7 @@ interface UserCardProps {
   canAdminManage: boolean;
   busy?: boolean;
   onApproveUser?: (user: QaUserListItem, status: "approved" | "rejected") => void;
+  onEditSidebarAccess?: (user: QaUserListItem) => void;
   onToggleActive?: (user: QaUserListItem) => void;
   onDeleteUser?: (user: QaUserListItem) => void;
 }
@@ -39,6 +40,7 @@ export function UserCard({
   canAdminManage,
   busy = false,
   onApproveUser,
+  onEditSidebarAccess,
   onToggleActive,
   onDeleteUser,
 }: UserCardProps) {
@@ -182,11 +184,13 @@ export function UserCard({
 
           <div className="flex items-center justify-between gap-2">
             <span className="inline-flex items-center gap-1.5 text-[var(--gmax-text-muted)]">
-              <Star className="h-3.5 w-3.5 text-amber-500" />
-              <span>Atalhos:</span>
+              <Layers className="h-3.5 w-3.5 text-[var(--gmax-blue)]" />
+              <span>Sidebar:</span>
             </span>
             <span className="font-semibold text-[var(--gmax-text)]">
-              {user.pinned_screens.length} tela(s)
+              {user.allowed_modules === null && user.allowed_screens === null
+                ? "Acesso completo"
+                : `${user.allowed_modules?.length ?? 0} mód. • ${user.allowed_screens?.length ?? 0} tela(s)`}
             </span>
           </div>
 
@@ -242,6 +246,18 @@ export function UserCard({
                   <span>Recusar</span>
                 </button>
               </>
+            )}
+            {onEditSidebarAccess && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={() => onEditSidebarAccess(user)}
+                title="Contratar módulos e telas da sidebar"
+                className="inline-flex items-center gap-1 rounded-lg border bg-[var(--gmax-bg)] px-2 py-1 text-[11px] font-semibold text-[var(--gmax-text)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)] disabled:opacity-50"
+              >
+                <Layers className="h-3 w-3" />
+                <span>Módulos</span>
+              </button>
             )}
             {user.approval_status === "approved" && onToggleActive && (
               <button

@@ -39,6 +39,8 @@ export interface QaUserRow {
   theme_mode: QaUserThemeMode;
   accent_color: QaUserAccentColor;
   pinned_screens: string[];
+  allowed_modules?: string[] | null;
+  allowed_screens?: string[] | null;
   teams_password_hash: string | null;
   use_legacy_teams_env: boolean;
   last_login_at: string | null;
@@ -313,6 +315,18 @@ export function normalizeApprovalStatus(
   return "approved";
 }
 
+export function normalizeNullableStringArray(raw: unknown): string[] | null {
+  if (raw === null || raw === undefined) return null;
+  if (!Array.isArray(raw)) return null;
+  return Array.from(
+    new Set(
+      raw
+        .filter((k): k is string => typeof k === "string" && k.trim().length > 0)
+        .map((k) => k.trim())
+    )
+  );
+}
+
 export function toPublicUser(row: QaUserRow): QaUserPublic {
   return {
     id: row.id,
@@ -328,6 +342,12 @@ export function toPublicUser(row: QaUserRow): QaUserPublic {
     pinned_screens: Array.isArray(row.pinned_screens)
       ? row.pinned_screens
       : [],
+    allowed_modules: Array.isArray(row.allowed_modules)
+      ? row.allowed_modules
+      : null,
+    allowed_screens: Array.isArray(row.allowed_screens)
+      ? row.allowed_screens
+      : null,
     has_custom_teams_password: Boolean(row.teams_password_hash),
     last_login_at: row.last_login_at ?? null,
     created_at: row.created_at,

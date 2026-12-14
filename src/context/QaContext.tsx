@@ -12,6 +12,7 @@ import React, {
 import {
   DEFAULT_PINNED_SCREEN_KEYS,
   buildMergedNavigation,
+  filterNavigationForUser,
   type ErpRailModule,
   type FlatErpScreen,
   type ParentTargetOption,
@@ -129,7 +130,10 @@ interface QaContextValue {
   attachments: QaAttachment[];
   customNodes: QaCustomNode[];
   railModules: ErpRailModule[];
+  allSystemRailModules: ErpRailModule[];
   allScreens: FlatErpScreen[];
+  visibleScreens: FlatErpScreen[];
+  isScreenAllowed: (screenKey: string) => boolean;
   parentTargets: ParentTargetOption[];
   findScreenByKey: (screenKey: string) => FlatErpScreen | undefined;
   pinnedKeys: string[];
@@ -671,6 +675,28 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
     [customNodes]
   );
 
+  const filteredNav = useMemo(
+    () =>
+      filterNavigationForUser(
+        mergedNav.railModules,
+        mergedNav.allScreens,
+        currentUser?.allowed_modules ?? null,
+        currentUser?.allowed_screens ?? null
+      ),
+    [
+      mergedNav.railModules,
+      mergedNav.allScreens,
+      currentUser?.allowed_modules,
+      currentUser?.allowed_screens,
+    ]
+  );
+
+  const isScreenAllowed = useCallback(
+    (screenKey: string) =>
+      !filteredNav.isRestricted || filteredNav.visibleScreenKeys.has(screenKey),
+    [filteredNav.isRestricted, filteredNav.visibleScreenKeys]
+  );
+
   const screensByKey = useMemo(() => {
     const map = new Map<string, FlatErpScreen>();
     for (const s of mergedNav.allScreens) {
@@ -718,8 +744,11 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       runs,
       attachments,
       customNodes,
-      railModules: mergedNav.railModules,
+      railModules: filteredNav.railModules,
+      allSystemRailModules: mergedNav.railModules,
       allScreens: mergedNav.allScreens,
+      visibleScreens: filteredNav.visibleScreens,
+      isScreenAllowed,
       parentTargets: mergedNav.parentTargets,
       findScreenByKey,
       pinnedKeys,
@@ -762,6 +791,8 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
       attachments,
       customNodes,
       mergedNav,
+      filteredNav,
+      isScreenAllowed,
       findScreenByKey,
       pinnedKeys,
       togglePin,

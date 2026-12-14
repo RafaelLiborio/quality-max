@@ -30,6 +30,7 @@ import {
   X,
 } from "lucide-react";
 import { ErpSidebar } from "./ErpSidebar";
+import { NotificationsBell } from "./NotificationsBell";
 import { QaSplashLoader } from "./QaSplashLoader";
 import { QualityMaxWordmark } from "@/components/brand/QualityMaxLogo";
 import { getInitials } from "@/components/users/AvatarUploader";
@@ -210,7 +211,7 @@ function ToastViewport() {
 
 function CommandPalette() {
   const router = useRouter();
-  const { allScreens } = useQa();
+  const { visibleScreens } = useQa();
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
   const backdropMouseDownRef = useRef(false);
@@ -245,11 +246,11 @@ function CommandPalette() {
     if (!cmdOpen) return { screens: [], pages: [] };
     if (!cmdQuery.trim()) {
       return {
-        screens: allScreens.slice(0, 12),
+        screens: visibleScreens.slice(0, 12),
         pages: CMD_SYSTEM_PAGES,
       };
     }
-    const screens = allScreens
+    const screens = visibleScreens
       .filter((s) =>
         matchesSearchQuery(
           cmdQuery,
@@ -264,7 +265,7 @@ function CommandPalette() {
       matchesSearchQuery(cmdQuery, p.label, p.subtitle, p.href, p.keywords)
     );
     return { screens, pages };
-  }, [cmdOpen, cmdQuery, allScreens]);
+  }, [cmdOpen, cmdQuery, visibleScreens]);
 
   const totalCmdResults = cmdResults.screens.length + cmdResults.pages.length;
 
@@ -751,6 +752,8 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 <Moon className="h-4 w-4" />
               )}
             </button>
+
+            <NotificationsBell />
 
             <button
               type="button"

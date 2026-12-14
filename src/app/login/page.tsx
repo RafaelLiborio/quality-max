@@ -33,6 +33,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [pendingNotice, setPendingNotice] = useState<string | null>(null);
   const [registerOpen, setRegisterOpen] = useState(false);
 
   useEffect(() => {
@@ -58,8 +59,21 @@ export default function LoginPage() {
     }
   };
 
-  const handleRegistered = async (result: { pendingApproval: boolean }) => {
-    if (result.pendingApproval) return;
+  const handleRegistered = async (result: {
+    pendingApproval: boolean;
+    credentials?: { email: string; password: string };
+  }) => {
+    if (result.pendingApproval) {
+      if (result.credentials) {
+        setEmail(result.credentials.email);
+        setPassword(result.credentials.password);
+        setError(null);
+        setPendingNotice(
+          "Solicitação enviada! Seus dados já foram preenchidos abaixo. Assim que receber o e-mail de aprovação, clique em Entrar."
+        );
+      }
+      return;
+    }
     await refreshCurrentUser();
     await refreshAll();
     router.replace("/");
@@ -180,6 +194,7 @@ export default function LoginPage() {
                     onChange={(e) => {
                       setEmail(e.target.value);
                       if (error) setError(null);
+                      if (pendingNotice) setPendingNotice(null);
                     }}
                     placeholder="seuemail@empresa.com"
                     className="min-h-[44px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2.5 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
@@ -204,6 +219,7 @@ export default function LoginPage() {
                       onChange={(e) => {
                         setPassword(e.target.value);
                         if (error) setError(null);
+                        if (pendingNotice) setPendingNotice(null);
                       }}
                       placeholder="Digite sua senha"
                       className="min-h-[44px] w-full rounded-xl border bg-[var(--gmax-bg)] py-2.5 pr-11 pl-3.5 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
@@ -245,6 +261,13 @@ export default function LoginPage() {
                     <span>Manter sessão</span>
                   </button>
                 </div>
+
+                {pendingNotice && !error && (
+                  <div className="flex items-start gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/45 dark:text-emerald-200">
+                    <Mail className="mt-0.5 h-4 w-4 shrink-0" />
+                    <span>{pendingNotice}</span>
+                  </div>
+                )}
 
                 {error && (
                   <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200">

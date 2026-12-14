@@ -40,15 +40,17 @@ export async function createDeveloper(payload: {
   email: string;
   avatar_color: string;
   active?: boolean;
+  user_id?: string | null;
 }): Promise<QaDeveloper> {
   const { data, error } = await supabase
     .from("qa_developers")
     .insert({
       name: payload.name.trim(),
-      role: payload.role.trim() || "Desenvolvedor Full Stack",
+      role: payload.role.trim() || "Front-end",
       email: payload.email.trim(),
       avatar_color: payload.avatar_color || "#0052A5",
       active: payload.active ?? true,
+      user_id: payload.user_id || null,
     })
     .select("*")
     .single();
@@ -64,6 +66,7 @@ export async function updateDeveloper(
     email: string;
     avatar_color: string;
     active: boolean;
+    user_id: string | null;
   }>
 ): Promise<QaDeveloper> {
   const { data, error } = await supabase

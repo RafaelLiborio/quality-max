@@ -5,6 +5,8 @@ import { useRouter } from "next/navigation";
 import {
   CloudCog,
   Edit3,
+  LayoutGrid,
+  List,
   Loader2,
   LogOut,
   Moon,
@@ -16,13 +18,18 @@ import {
   UserPlus,
   Users,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { getInitials } from "@/components/users/AvatarUploader";
 import { UserCard } from "@/components/users/UserCard";
+import { UserListView } from "@/components/users/UserListView";
 import { UserProfileEditorModal } from "@/components/users/UserProfileEditorModal";
 import { UserRegistrationWizard } from "@/components/users/UserRegistrationWizard";
+import { UserSidebarAccessModal } from "@/components/users/UserSidebarAccessModal";
 import { QA_ACCENT_THEMES, useQa } from "@/context/QaContext";
 import type { QaUserListItem, QaUserPublic } from "@/lib/types";
-import { matchesSearchQuery } from "@/lib/utils";
+import { cn, matchesSearchQuery } from "@/lib/utils";
+
+const USERS_VIEW_MODE_STORAGE_KEY = "qualitymax_users_view_mode_v1";
 
 export default function UsersPage() {
   const router = useRouter();
@@ -43,6 +50,30 @@ export default function UsersPage() {
   const [busyUserId, setBusyUserId] = useState<string | null>(null);
   const [registerOpen, setRegisterOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<QaUserListItem | null>(null);
+  const [deletingUser, setDeletingUser] = useState(false);
+  const [accessTarget, setAccessTarget] = useState<QaUserListItem | null>(null);
+  const [viewMode, setViewMode] = useState<"cards" | "list">("cards");
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem(USERS_VIEW_MODE_STORAGE_KEY);
+      if (saved === "list" || saved === "cards") {
+        setViewMode(saved);
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }, []);
+
+  const handleChangeViewMode = (mode: "cards" | "list") => {
+    setViewMode(mode);
+    try {
+      localStorage.setItem(USERS_VIEW_MODE_STORAGE_KEY, mode);
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   const loadUsers = useCallback(async () => {
     setLoading(true);
@@ -97,6 +128,7 @@ export default function UsersPage() {
       });
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
+        approved_email_sent?: boolean;
         error?: string;
       };
       if (!res.ok || !data?.ok) {
@@ -104,7 +136,9 @@ export default function UsersPage() {
       }
       notify(
         approval_status === "approved"
-          ? `Acesso de ${target.full_name} aprovado!`
+          ? data.approved_email_sent
+            ? `Acesso de ${target.full_name} aprovado e e-mail de confirmação enviado!`
+            : `Acesso de ${target.full_name} aprovado!`
           : `Solicitação de ${target.full_name} recusada.`
       );
       await loadUsers();
@@ -150,21 +184,18 @@ export default function UsersPage() {
     }
   };
 
-  const handleDeleteUser = async (target: QaUserListItem) => {
-    if (
-      typeof window !== "undefined" &&
-      !window.confirm(
-        `Deseja realmente excluir o usuário "${target.full_name}" (${target.email})?`
-      )
-    ) {
-      return;
-    }
-    setBusyUserId(target.id);
+  const handleConfirmDeleteUser = async () => {
+    if (!deleteTarget || deletingUser) return;
+    setDeletingUser(true);
+    setBusyUserId(deleteTarget.id);
     try {
-      const res = await fetch(`/api/users/${encodeURIComponent(target.id)}`, {
-        method: "DELETE",
-        credentials: "same-origin",
-      });
+      const res = await fetch(
+        `/api/users/${encodeURIComponent(deleteTarget.id)}`,
+        {
+          method: "DELETE",
+          credentials: "same-origin",
+        }
+      );
       const data = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
         error?: string;
@@ -172,7 +203,8 @@ export default function UsersPage() {
       if (!res.ok || !data?.ok) {
         throw new Error(data?.error || "Erro ao excluir usuário.");
       }
-      notify(`Usuário ${target.full_name} removido.`);
+      notify(`Usuário ${deleteTarget.full_name} removido.`);
+      setDeleteTarget(null);
       await loadUsers();
     } catch (err) {
       notify(
@@ -180,6 +212,7 @@ export default function UsersPage() {
         "error"
       );
     } finally {
+      setDeletingUser(false);
       setBusyUserId(null);
     }
   };
@@ -325,15 +358,52 @@ export default function UsersPage() {
             </h2>
           </div>
 
-          <div className="relative w-full sm:w-72">
-            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--gmax-text-muted)]" />
-            <input
-              type="text"
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Buscar usuário..."
-              className="min-h-[38px] w-full rounded-xl border bg-[var(--gmax-surface)] py-1.5 pr-3 pl-9 text-xs focus:border-[var(--gmax-blue)] focus:outline-none"
-            />
+          <div className="flex w-full flex-wrap items-center gap-2.5 sm:w-auto">
+            <div className="relative min-w-0 flex-1 sm:w-72 sm:flex-none">
+              <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--gmax-text-muted)]" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Buscar usuário..."
+                className="min-h-[38px] w-full rounded-xl border bg-[var(--gmax-surface)] py-1.5 pr-3 pl-9 text-xs focus:border-[var(--gmax-blue)] focus:outline-none"
+              />
+            </div>
+
+            <div
+              role="group"
+              aria-label="Modo de exibição"
+              className="inline-flex shrink-0 items-center rounded-xl border bg-[var(--gmax-surface)] p-1 shadow-xs"
+            >
+              <button
+                type="button"
+                aria-pressed={viewMode === "cards"}
+                onClick={() => handleChangeViewMode("cards")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors",
+                  viewMode === "cards"
+                    ? "bg-[var(--gmax-blue)] text-white shadow-xs"
+                    : "text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+                )}
+              >
+                <LayoutGrid className="h-3.5 w-3.5" />
+                <span>Cards</span>
+              </button>
+              <button
+                type="button"
+                aria-pressed={viewMode === "list"}
+                onClick={() => handleChangeViewMode("list")}
+                className={cn(
+                  "inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-bold transition-colors",
+                  viewMode === "list"
+                    ? "bg-[var(--gmax-blue)] text-white shadow-xs"
+                    : "text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+                )}
+              >
+                <List className="h-3.5 w-3.5" />
+                <span>Lista</span>
+              </button>
+            </div>
           </div>
         </div>
 
@@ -346,6 +416,17 @@ export default function UsersPage() {
           <div className="rounded-2xl border border-dashed bg-[var(--gmax-surface)] py-12 text-center text-sm text-[var(--gmax-text-muted)]">
             Nenhum usuário encontrado para &ldquo;{searchQuery}&rdquo;.
           </div>
+        ) : viewMode === "list" ? (
+          <UserListView
+            users={filteredUsers}
+            currentUserId={currentUser?.id}
+            canAdminManage={Boolean(currentUser?.is_admin)}
+            busyUserId={busyUserId}
+            onApproveUser={(target, st) => void handleApproveUser(target, st)}
+            onEditSidebarAccess={(target) => setAccessTarget(target)}
+            onToggleActive={(target) => void handleToggleActive(target)}
+            onDeleteUser={(target) => setDeleteTarget(target)}
+          />
         ) : (
           <div className="grid grid-cols-1 gap-4 @xl:grid-cols-2 @4xl:grid-cols-3">
             {filteredUsers.map((u) => (
@@ -356,8 +437,9 @@ export default function UsersPage() {
                 canAdminManage={Boolean(currentUser?.is_admin)}
                 busy={busyUserId === u.id}
                 onApproveUser={(target, st) => void handleApproveUser(target, st)}
+                onEditSidebarAccess={(target) => setAccessTarget(target)}
                 onToggleActive={(target) => void handleToggleActive(target)}
-                onDeleteUser={(target) => void handleDeleteUser(target)}
+                onDeleteUser={(target) => setDeleteTarget(target)}
               />
             ))}
           </div>
@@ -384,6 +466,59 @@ export default function UsersPage() {
           }}
         />
       )}
+
+      <UserSidebarAccessModal
+        open={Boolean(accessTarget)}
+        user={accessTarget}
+        onClose={() => setAccessTarget(null)}
+        onSaved={() => {
+          void loadUsers();
+        }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        variant="danger"
+        title="Excluir usuário"
+        confirmLabel="Excluir usuário"
+        cancelLabel="Cancelar"
+        loading={deletingUser}
+        onCancel={() => {
+          if (!deletingUser) setDeleteTarget(null);
+        }}
+        onConfirm={handleConfirmDeleteUser}
+        description={
+          deleteTarget ? (
+            <div className="space-y-3">
+              <p>
+                Tem certeza que deseja excluir permanentemente este usuário? Esta ação não pode ser desfeita.
+              </p>
+              <div className="flex items-center gap-3 rounded-2xl border bg-[var(--gmax-bg)]/70 p-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-xl bg-[var(--gmax-blue)] text-xs font-extrabold text-white">
+                  {deleteTarget.avatar_url ? (
+                    // eslint-disable-next-line @next/next/no-img-element
+                    <img
+                      src={deleteTarget.avatar_url}
+                      alt={deleteTarget.full_name}
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    getInitials(deleteTarget.full_name)
+                  )}
+                </div>
+                <div className="min-w-0">
+                  <div className="truncate text-xs font-extrabold text-[var(--gmax-text)]">
+                    {deleteTarget.full_name}
+                  </div>
+                  <div className="truncate text-[11px] text-[var(--gmax-text-muted)]">
+                    {deleteTarget.job_title} • {deleteTarget.email}
+                  </div>
+                </div>
+              </div>
+            </div>
+          ) : null
+        }
+      />
     </div>
   );
 }

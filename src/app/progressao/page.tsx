@@ -23,7 +23,7 @@ import { cn, formatShortDateBr } from "@/lib/utils";
 export default function ProgressaoTelasPage() {
   const {
     railModules,
-    allScreens,
+    visibleScreens,
     screenReviews,
     developers,
     runs,
@@ -43,7 +43,7 @@ export default function ProgressaoTelasPage() {
     let unassignedCount = 0;
     let readyCount = 0;
 
-    for (const scr of allScreens) {
+    for (const scr of visibleScreens) {
       const st = getScreenProgressionStatus(scr.screenKey);
       if (st) {
         countsById.set(st.id, (countsById.get(st.id) ?? 0) + 1);
@@ -53,7 +53,7 @@ export default function ProgressaoTelasPage() {
       }
     }
 
-    const totalScreens = allScreens.length;
+    const totalScreens = visibleScreens.length;
     const readyPct = totalScreens
       ? Math.round((readyCount / totalScreens) * 100)
       : 0;
@@ -65,7 +65,7 @@ export default function ProgressaoTelasPage() {
       readyCount,
       readyPct,
     };
-  }, [allScreens, getScreenProgressionStatus]);
+  }, [visibleScreens, getScreenProgressionStatus]);
 
   const moduleProgress = useMemo(() => {
     return railModules

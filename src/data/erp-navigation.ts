@@ -1470,3 +1470,99 @@ export function buildMergedNavigation(customNodes: QaCustomNode[]): {
     parentTargets,
   };
 }
+
+export function filterNavigationForUser(
+  railModules: ErpRailModule[],
+  allScreens: FlatErpScreen[],
+  allowedModules: string[] | null,
+  allowedScreens: string[] | null
+): {
+  railModules: ErpRailModule[];
+  visibleScreens: FlatErpScreen[];
+  visibleScreenKeys: Set<string>;
+  isRestricted: boolean;
+} {
+  if (allowedModules === null && allowedScreens === null) {
+    return {
+      railModules,
+      visibleScreens: allScreens,
+      visibleScreenKeys: new Set(allScreens.map((s) => s.screenKey)),
+      isRestricted: false,
+    };
+  }
+
+  const modSet = allowedModules !== null ? new Set(allowedModules) : null;
+  const scrSet = allowedScreens !== null ? new Set(allowedScreens) : null;
+
+  const filterNodes = (nodes: ErpNavNode[]): ErpNavNode[] => {
+    const result: ErpNavNode[] = [];
+    for (const node of nodes) {
+      if (node.kind === "screen") {
+        if (scrSet === null || scrSet.has(node.screenKey)) {
+          result.push({ ...node });
+        }
+      } else {
+        const filteredChildren = filterNodes(node.children);
+        if (filteredChildren.length > 0) {
+          const count = filteredChildren.reduce(
+            (sum, child) => sum + collectScreenKeysInNode(child).length,
+            0
+          );
+          result.push({
+            ...node,
+            count,
+            children: filteredChildren,
+          });
+        }
+      }
+    }
+    return result;
+  };
+
+  const filteredModules: ErpRailModule[] = [];
+  for (const mod of railModules) {
+    if (mod.id === "atalhos") {
+      filteredModules.push(mod);
+      continue;
+    }
+
+    const filteredChildren = filterNodes(mod.children);
+
+    if (mod.id === "inicio") {
+      filteredModules.push({
+        ...mod,
+        children:
+          modSet === null || modSet.has("inicio") ? filteredChildren : [],
+      });
+      continue;
+    }
+
+    const moduleExplicitlyAllowed = modSet === null || modSet.has(mod.id);
+    if (!moduleExplicitlyAllowed) continue;
+
+    if (mod.isEmptyModule || filteredChildren.length > 0) {
+      filteredModules.push({
+        ...mod,
+        children: filteredChildren,
+      });
+    }
+  }
+
+  const visibleScreenKeys = new Set<string>();
+  for (const mod of filteredModules) {
+    for (const k of collectScreenKeysInModule(mod)) {
+      visibleScreenKeys.add(k);
+    }
+  }
+
+  const visibleScreens = allScreens.filter((s) =>
+    visibleScreenKeys.has(s.screenKey)
+  );
+
+  return {
+    railModules: filteredModules,
+    visibleScreens,
+    visibleScreenKeys,
+    isRestricted: true,
+  };
+}

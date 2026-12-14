@@ -150,6 +150,7 @@ function ScreenWorkspaceInner() {
 
   const {
     currentUser,
+    authLoading,
     developers,
     azureMembers,
     reviewsByKey,
@@ -161,6 +162,7 @@ function ScreenWorkspaceInner() {
     retentionSettings,
     patchScreenReview,
     findScreenByKey,
+    isScreenAllowed,
     pinnedKeys,
     togglePin,
     notify,
@@ -1063,6 +1065,31 @@ function ScreenWorkspaceInner() {
     for (const d of developers) map.set(d.id, d.name);
     return map;
   }, [developers]);
+
+  if (!authLoading && currentUser && !isScreenAllowed(screenKey)) {
+    return (
+      <div className="mx-auto flex min-h-[60vh] max-w-xl items-center justify-center p-6">
+        <div className="w-full rounded-3xl border bg-[var(--gmax-surface)] p-8 text-center shadow-sm">
+          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-rose-500/12 text-rose-600 dark:text-rose-400">
+            <ShieldCheck className="h-7 w-7" />
+          </div>
+          <h1 className="mt-4 text-xl font-extrabold text-[var(--gmax-text)]">
+            Sem permissão
+          </h1>
+          <p className="mt-2 text-sm text-[var(--gmax-text-muted)]">
+            Esta tela não está contratada no módulo da sua conta. Solicite a liberação ao administrador em{" "}
+            <strong className="text-[var(--gmax-text)]">Users</strong>.
+          </p>
+          <Link
+            href="/"
+            className="mt-6 inline-flex min-h-[42px] items-center justify-center rounded-xl bg-[var(--gmax-blue)] px-5 py-2 text-xs font-extrabold text-white shadow-sm hover:bg-[var(--gmax-blue-hover)]"
+          >
+            Voltar ao início
+          </Link>
+        </div>
+      </div>
+    );
+  }
 
   return (
     <div className="mx-auto max-w-7xl space-y-6">

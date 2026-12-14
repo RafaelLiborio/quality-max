@@ -107,6 +107,21 @@ export default function ChecklistsPage() {
     () => [
       { value: "Funcional", label: "Funcional", dotColor: "bg-blue-500" },
       { value: "UI / UX", label: "UI / UX", dotColor: "bg-violet-500" },
+      {
+        value: "Comportamental",
+        label: "Comportamental",
+        dotColor: "bg-sky-500",
+      },
+      {
+        value: "Permissões / Segurança",
+        label: "Permissões / Segurança",
+        dotColor: "bg-rose-500",
+      },
+      {
+        value: "Dados / Estresse",
+        label: "Dados / Estresse",
+        dotColor: "bg-teal-500",
+      },
       { value: "Regressão", label: "Regressão", dotColor: "bg-amber-500" },
       {
         value: "Fiscal / Regras",
