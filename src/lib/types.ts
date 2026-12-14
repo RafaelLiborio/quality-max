@@ -369,6 +369,14 @@ export interface QaUserPublic {
   updated_at: string;
 }
 
+export function isQaRoleUser(
+  user?: Pick<QaUserPublic, "job_title"> | null
+): boolean {
+  const title = (user?.job_title || "").trim();
+  if (!title) return false;
+  return /\bqa\b/i.test(title);
+}
+
 export interface QaUserListItem extends QaUserPublic {
   teams_configured: boolean;
   teams_enabled: boolean;

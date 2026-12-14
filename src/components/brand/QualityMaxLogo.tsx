@@ -31,7 +31,7 @@ export function QualityMaxMark({
 
 interface WordmarkProps {
   className?: string;
-  size?: "sm" | "md" | "lg";
+  size?: "sm" | "md" | "lg" | "xl";
   forceTheme?: "light" | "dark";
 }
 
@@ -50,24 +50,28 @@ export function QualityMaxWordmark({
     sm: "h-12 w-12 sm:h-13 sm:w-13",
     md: "h-16 w-16 sm:h-20 sm:w-20",
     lg: "h-20 w-20 sm:h-24 sm:w-24",
+    xl: "h-20 w-20 sm:h-28 sm:w-28 md:h-36 md:w-36",
   }[size];
 
   const titleClass = {
     sm: "text-lg sm:text-xl font-extrabold tracking-tight leading-none",
     md: "text-2xl sm:text-3xl font-extrabold tracking-tight leading-none",
     lg: "text-3xl sm:text-4xl font-extrabold tracking-tight leading-none",
+    xl: "text-3xl sm:text-5xl md:text-6xl font-extrabold tracking-tight leading-none",
   }[size];
 
   const subtitleClass = {
     sm: "text-[9.5px] font-bold tracking-[0.22em] uppercase text-[var(--gmax-text-muted)]",
     md: "text-[10.5px] sm:text-[11px] font-bold tracking-[0.22em] uppercase text-[var(--gmax-text-muted)]",
     lg: "text-[11px] sm:text-xs font-bold tracking-[0.24em] uppercase text-[var(--gmax-text-muted)]",
+    xl: "text-[10px] sm:text-xs md:text-sm font-bold tracking-[0.26em] uppercase text-[var(--gmax-text-muted)]",
   }[size];
 
   const gapClass = {
     sm: "gap-2.5",
     md: "gap-3.5",
     lg: "gap-4 sm:gap-5",
+    xl: "gap-4 sm:gap-6 md:gap-7",
   }[size];
 
   return (

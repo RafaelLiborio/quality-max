@@ -42,6 +42,7 @@ import {
   useToasts,
   type QaAccentColor,
 } from "@/context/QaContext";
+import { isQaRoleUser } from "@/lib/types";
 import { cn, matchesSearchQuery } from "@/lib/utils";
 
 const CMD_SYSTEM_PAGES = [
@@ -211,10 +212,25 @@ function ToastViewport() {
 
 function CommandPalette() {
   const router = useRouter();
-  const { visibleScreens } = useQa();
+  const { currentUser, visibleScreens } = useQa();
+  const canAccessQaDashboard = isQaRoleUser(currentUser);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
   const backdropMouseDownRef = useRef(false);
+
+  const availableSystemPages = useMemo(
+    () =>
+      CMD_SYSTEM_PAGES.map((p) => {
+        if (p.href !== "/" || canAccessQaDashboard) return p;
+        return {
+          ...p,
+          label: "Início",
+          subtitle: "Início › QualityMax",
+          keywords: "inicio home quality max",
+        };
+      }),
+    [canAccessQaDashboard]
+  );
 
   const closePalette = () => {
     setCmdOpen(false);
@@ -247,7 +263,7 @@ function CommandPalette() {
     if (!cmdQuery.trim()) {
       return {
         screens: visibleScreens.slice(0, 12),
-        pages: CMD_SYSTEM_PAGES,
+        pages: availableSystemPages,
       };
     }
     const screens = visibleScreens
@@ -261,11 +277,11 @@ function CommandPalette() {
         )
       )
       .slice(0, 18);
-    const pages = CMD_SYSTEM_PAGES.filter((p) =>
+    const pages = availableSystemPages.filter((p) =>
       matchesSearchQuery(cmdQuery, p.label, p.subtitle, p.href, p.keywords)
     );
     return { screens, pages };
-  }, [cmdOpen, cmdQuery, visibleScreens]);
+  }, [cmdOpen, cmdQuery, visibleScreens, availableSystemPages]);
 
   const totalCmdResults = cmdResults.screens.length + cmdResults.pages.length;
 

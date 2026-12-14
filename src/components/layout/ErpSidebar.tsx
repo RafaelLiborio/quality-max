@@ -24,6 +24,7 @@ import { QualityMaxMark } from "@/components/brand/QualityMaxLogo";
 import { ErpIcon } from "@/components/ui/ErpIcon";
 import { HighlightText } from "@/components/ui/HighlightText";
 import { useQa } from "@/context/QaContext";
+import { isQaRoleUser } from "@/lib/types";
 import { isScreenReviewExpired } from "@/lib/retention";
 import { cn, matchesSearchQuery } from "@/lib/utils";
 
@@ -106,6 +107,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
     pathname === "/tela" ? searchParams.get("key") ?? "" : "";
 
   const {
+    currentUser,
     railModules,
     visibleScreens,
     isScreenAllowed,
@@ -116,6 +118,23 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
     pinnedKeys,
     togglePin,
   } = useQa();
+
+  const canAccessQaDashboard = isQaRoleUser(currentUser);
+
+  const sidebarSystemPages = useMemo(
+    () =>
+      SIDEBAR_SYSTEM_PAGES.map((p) => {
+        if (p.href !== "/" || canAccessQaDashboard) return p;
+        return {
+          ...p,
+          label: "Início",
+          subtitle: "Início • QualityMax",
+          keywords: "inicio home quality max",
+          icon: "home" as const,
+        };
+      }),
+    [canAccessQaDashboard]
+  );
 
   const [panelOpen, setPanelOpen] = useState(true);
   const [selectedRailId, setSelectedRailId] = useState<string>("todo");
@@ -253,7 +272,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
       ? matchedScreens.filter((s) => !localKeySet.has(s.screenKey))
       : matchedScreens;
 
-    const systemPages = SIDEBAR_SYSTEM_PAGES.filter((p) =>
+    const systemPages = sidebarSystemPages.filter((p) =>
       matchesSearchQuery(q, p.label, p.subtitle, p.href, p.keywords)
     );
 
@@ -272,6 +291,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
     pinnedKeys,
     visibleScreens,
     currentNodes,
+    sidebarSystemPages,
   ]);
 
   const topRailItems = useMemo(
@@ -716,8 +736,11 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                             : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
                         )}
                       >
-                        <ErpIcon name="layout-dashboard" className="h-4.5 w-4.5" />
-                        <span>Dashboard QA</span>
+                        <ErpIcon
+                          name={canAccessQaDashboard ? "layout-dashboard" : "home"}
+                          className="h-4.5 w-4.5"
+                        />
+                        <span>{canAccessQaDashboard ? "Dashboard QA" : "Início"}</span>
                       </Link>
                       <Link
                         href="/historico"
@@ -875,8 +898,11 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                                 : "text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
                             )}
                           >
-                            <ErpIcon name="layout-dashboard" className="h-4.5 w-4.5" />
-                            <span>Dashboard QA</span>
+                            <ErpIcon
+                              name={canAccessQaDashboard ? "layout-dashboard" : "home"}
+                              className="h-4.5 w-4.5"
+                            />
+                            <span>{canAccessQaDashboard ? "Dashboard QA" : "Início"}</span>
                           </Link>
                           <Link
                             href="/historico"

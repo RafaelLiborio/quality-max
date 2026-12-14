@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import { QualityMaxWordmark } from "@/components/brand/QualityMaxLogo";
 import {
   DashboardCardsDrilldownModal,
   type DrilldownModalState,
@@ -27,9 +28,20 @@ import {
   getBrDateKey,
   shiftMonthKey,
 } from "@/lib/qa-dashboard";
-import type { QaBoardCard, QaBoardColumn } from "@/lib/types";
+import { isQaRoleUser, type QaBoardCard, type QaBoardColumn } from "@/lib/types";
 
-export default function DashboardQaHomePage() {
+function StandardHomeView() {
+  return (
+    <div className="flex min-h-full w-full items-center justify-center px-4 py-12">
+      <QualityMaxWordmark
+        size="xl"
+        className="max-w-full justify-center"
+      />
+    </div>
+  );
+}
+
+function DashboardQaContent() {
   const { currentUser, notify } = useQa();
   const initialCache = getDashboardMemoryCache();
 
@@ -206,4 +218,12 @@ export default function DashboardQaHomePage() {
       />
     </div>
   );
+}
+
+export default function DashboardQaHomePage() {
+  const { currentUser } = useQa();
+  if (!isQaRoleUser(currentUser)) {
+    return <StandardHomeView />;
+  }
+  return <DashboardQaContent />;
 }
