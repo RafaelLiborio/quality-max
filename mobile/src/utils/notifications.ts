@@ -14,6 +14,7 @@ Notifications.setNotificationHandler({
 
 export interface PushRegistrationResult {
   token: string | null;
+  kind?: "fcm" | "expo";
   status: "granted" | "denied" | "simulator" | "unavailable";
   reason?: string;
 }
@@ -32,7 +33,8 @@ export async function registerForPushNotificationsAsync(): Promise<PushRegistrat
     return {
       token: null,
       status: "simulator",
-      reason: "Emuladores/simuladores não recebem Push nativo; use um celular físico.",
+      reason:
+        "Emuladores/simuladores não recebem Push nativo; use um celular físico.",
     };
   }
 
@@ -47,10 +49,26 @@ export async function registerForPushNotificationsAsync(): Promise<PushRegistrat
       return {
         token: null,
         status: "denied",
-        reason: "Permissão de notificações não concedida nas configurações do aparelho.",
+        reason:
+          "Permissão de notificações não concedida nas configurações do aparelho.",
       };
     }
 
+    // 1. Tenta token nativo do aparelho (FCM no Android quando google-services.json esta presente)
+    try {
+      const deviceToken = await Notifications.getDevicePushTokenAsync();
+      if (typeof deviceToken?.data === "string" && deviceToken.data.trim()) {
+        return {
+          token: deviceToken.data.trim(),
+          kind: "fcm",
+          status: "granted",
+        };
+      }
+    } catch {
+      // Continua para fallback Expo Push Token
+    }
+
+    // 2. Fallback para Expo Go / EAS projectId
     const projectId =
       Constants?.expoConfig?.extra?.eas?.projectId ??
       Constants?.easConfig?.projectId;
@@ -59,18 +77,28 @@ export async function registerForPushNotificationsAsync(): Promise<PushRegistrat
       projectId ? { projectId } : undefined
     );
 
-    return {
-      token: pushToken.data || null,
-      status: "granted",
-    };
-  } catch (err) {
+    if (pushToken?.data) {
+      return {
+        token: pushToken.data,
+        kind: "expo",
+        status: "granted",
+      };
+    }
+
     return {
       token: null,
       status: "unavailable",
       reason:
-        err instanceof Error
-          ? err.message
-          : "Configure um projectId EAS ou build nativo para gerar Push Token.",
+        "Push Firebase ainda não vinculado neste APK (adicione google-services.json).",
+    };
+  } catch (err) {
+    const msg = err instanceof Error ? err.message : "";
+    return {
+      token: null,
+      status: "unavailable",
+      reason: /FirebaseApp/i.test(msg)
+        ? "Aguardando google-services.json do Firebase neste APK para ativar Push instantâneo."
+        : msg || "Não foi possível registrar Push neste aparelho.",
     };
   }
 }

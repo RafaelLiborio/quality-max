@@ -47,3 +47,7 @@ mobile/android
 mobile/ios
 mobile/.env
 mobile/*.apk
+
+# Firebase service account secrets (NEVER commit)
+*firebase-adminsdk*.json
+*service-account*.json

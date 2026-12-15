@@ -1,5 +1,6 @@
-import React from "react";
+import React, { useState } from "react";
 import {
+  ActivityIndicator,
   Alert,
   Image,
   ScrollView,
@@ -10,7 +11,8 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Bell, Link2, LogOut, Moon, Sun } from "lucide-react-native";
+import { Bell, Link2, LogOut, Moon, Send, Sun } from "lucide-react-native";
+import { sendTestPushApi } from "@/api/client";
 import { BrandHeaderLogo } from "@/components/BrandHeaderLogo";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
@@ -18,6 +20,7 @@ import { getInitials } from "@/utils/text";
 
 export default function ProfileScreen() {
   const {
+    token,
     user,
     themeMode,
     palette,
@@ -27,6 +30,44 @@ export default function ProfileScreen() {
     signOut,
   } = useAuth();
   const { linkedDeveloperIds } = useData();
+  const [testingPush, setTestingPush] = useState(false);
+
+  const handleTestPush = async () => {
+    if (!token) return;
+    setTestingPush(true);
+    try {
+      await refreshPushRegistration();
+      const res = await sendTestPushApi(token);
+      if (res.sent > 0) {
+        Alert.alert(
+          "Push enviado!",
+          `Disparo realizado para ${res.sent} dispositivo(s) registrado(s).`
+        );
+      } else if (!res.fcm_configured) {
+        Alert.alert(
+          "Firebase ainda pendente no servidor",
+          "O servidor recebeu o pedido, mas a chave do Firebase (FCM) ainda precisa ser vinculada na Vercel."
+        );
+      } else if (res.tokens_count === 0) {
+        Alert.alert(
+          "Token do aparelho indisponível",
+          `${pushStatusLabel}. Confira se o APK possui google-services.json e permissão de notificações.`
+        );
+      } else {
+        Alert.alert(
+          "Aviso",
+          "Token registrado, mas o serviço Push não confirmou entrega neste aparelho."
+        );
+      }
+    } catch (err) {
+      Alert.alert(
+        "Erro no teste",
+        err instanceof Error ? err.message : "Erro ao testar notificação Push."
+      );
+    } finally {
+      setTestingPush(false);
+    }
+  };
 
   const handleSignOut = () => {
     Alert.alert("Sair da conta", "Deseja desconectar este aparelho?", [
@@ -132,6 +173,31 @@ export default function ProfileScreen() {
               </Text>
             </TouchableOpacity>
           </View>
+
+          <TouchableOpacity
+            activeOpacity={0.85}
+            disabled={testingPush}
+            onPress={() => void handleTestPush()}
+            style={[
+              styles.testPushBtn,
+              {
+                backgroundColor: palette.brandSoft,
+                borderColor: palette.brand + "44",
+                opacity: testingPush ? 0.65 : 1,
+              },
+            ]}
+          >
+            {testingPush ? (
+              <ActivityIndicator size="small" color={palette.brand} />
+            ) : (
+              <>
+                <Send size={15} color={palette.brand} />
+                <Text style={[styles.testPushText, { color: palette.brand }]}>
+                  Enviar Push de Teste
+                </Text>
+              </>
+            )}
+          </TouchableOpacity>
 
           <View style={[styles.divider, { backgroundColor: palette.border }]} />
 
@@ -257,6 +323,19 @@ const styles = StyleSheet.create({
   },
   actionLink: {
     fontSize: 13,
+    fontWeight: "700",
+  },
+  testPushBtn: {
+    minHeight: 40,
+    borderRadius: 11,
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  testPushText: {
+    fontSize: 13.5,
     fontWeight: "700",
   },
   divider: {

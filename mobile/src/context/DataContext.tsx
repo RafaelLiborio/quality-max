@@ -6,6 +6,7 @@ import React, {
   useMemo,
   useState,
 } from "react";
+import * as Notifications from "expo-notifications";
 import {
   fetchMobileBootstrap,
   fetchNotifications,
@@ -103,6 +104,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     void refreshAll();
+  }, [token, refreshAll]);
+
+  useEffect(() => {
+    if (!token) return;
+    const sub = Notifications.addNotificationReceivedListener(() => {
+      void refreshAll();
+    });
+    return () => sub.remove();
   }, [token, refreshAll]);
 
   const sendCardToQa = useCallback(

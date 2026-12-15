@@ -162,3 +162,16 @@ export async function updateThemePreferenceApi(
     body: JSON.stringify({ theme_mode: themeMode }),
   });
 }
+
+export async function sendTestPushApi(token: string): Promise<{
+  ok: boolean;
+  tokens_count: number;
+  sent: number;
+  fcm_configured: boolean;
+}> {
+  return requestJson("/api/mobile/push-test", {
+    method: "POST",
+    token,
+    body: JSON.stringify({}),
+  });
+}

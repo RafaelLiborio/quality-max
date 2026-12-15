@@ -1116,13 +1116,32 @@ function BoardCardDrawerContent({
 
   const handleAddHistoryNote = async () => {
     if (!card || !historyNote.trim()) return;
+    const cleanText = historyNote.trim();
     setAddingNote(true);
     try {
-      await addBoardCardHistoryNote({
-        card_id: card.id,
-        summary: historyNote,
-        developer_id: developerId || null,
-      });
+      const res = await fetch(
+        `/api/mobile/cards/${encodeURIComponent(card.id)}/action`,
+        {
+          method: "POST",
+          credentials: "same-origin",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ action: "comment", text: cleanText }),
+        }
+      );
+
+      if (res.status === 401) {
+        await addBoardCardHistoryNote({
+          card_id: card.id,
+          summary: cleanText,
+          developer_id: developerId || null,
+        });
+      } else if (!res.ok) {
+        const errPayload = (await res.json().catch(() => ({}))) as {
+          error?: string;
+        };
+        throw new Error(errPayload.error || "Erro ao registrar histórico.");
+      }
+
       setHistoryNote("");
       await onSaved();
       notify("Registro adicionado ao histórico!");
