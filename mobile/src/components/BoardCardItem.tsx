@@ -8,6 +8,7 @@ import {
   MessageSquare,
   Paperclip,
 } from "lucide-react-native";
+import { GlassSurface } from "@/components/GlassSurface";
 import { useAuth } from "@/context/AuthContext";
 import type { QaBoardCard, QaBoardColumn, QaDeveloper } from "@/types";
 import {
@@ -63,247 +64,238 @@ export function BoardCardItem({
     }, [card.description, card.attachments]);
 
   return (
-    <TouchableOpacity
-      activeOpacity={0.82}
-      onPress={onPress}
-      style={[
-        styles.card,
-        {
-          backgroundColor: palette.surface,
-          borderColor:
-            isRejected || isBug ? palette.danger + "55" : palette.border,
-        },
-      ]}
-    >
-      {/* Linha superior: Tipo + Azure + Coluna + Tela */}
-      <View style={styles.topRow}>
-        <View
-          style={[
-            styles.pill,
-            {
-              backgroundColor: isBug ? palette.dangerSoft : palette.brandSoft,
-            },
-          ]}
-        >
-          {isBug ? (
-            <Bug size={12} color={palette.dangerText} />
-          ) : (
-            <FileText size={12} color={palette.brand} />
-          )}
-          <Text
-            style={[
-              styles.pillText,
-              { color: isBug ? palette.dangerText : palette.brand },
-            ]}
-          >
-            {isBug ? "Bug" : "Card"} #{card.code}
-          </Text>
-        </View>
-
-        {card.azure_work_item_id != null && (
-          <View style={[styles.pill, { backgroundColor: palette.skySoft }]}>
-            <Text style={[styles.pillText, { color: palette.skyText }]}>
-              DevOps #{card.azure_work_item_id}
-            </Text>
-          </View>
-        )}
-
-        {showColumnPill && column ? (
+    <TouchableOpacity activeOpacity={0.85} onPress={onPress}>
+      <GlassSurface
+        radius={20}
+        borderColor={
+          isRejected || isBug ? palette.danger + "55" : palette.glassBorder
+        }
+        contentStyle={styles.cardBody}
+      >
+        <View style={styles.topRow}>
           <View
             style={[
               styles.pill,
               {
-                backgroundColor: isRejected
-                  ? palette.dangerSoft
-                  : palette.surfaceMuted,
+                backgroundColor: isBug ? palette.dangerSoft : palette.brandSoft,
               },
             ]}
           >
-            <View
-              style={[
-                styles.dot,
-                { backgroundColor: column.color || palette.brand },
-              ]}
-            />
+            {isBug ? (
+              <Bug size={12} color={palette.dangerText} />
+            ) : (
+              <FileText size={12} color={palette.brand} />
+            )}
             <Text
-              numberOfLines={1}
               style={[
                 styles.pillText,
+                { color: isBug ? palette.dangerText : palette.brand },
+              ]}
+            >
+              {isBug ? "Bug" : "Card"} #{card.code}
+            </Text>
+          </View>
+
+          {card.azure_work_item_id != null && (
+            <View style={[styles.pill, { backgroundColor: palette.skySoft }]}>
+              <Text style={[styles.pillText, { color: palette.skyText }]}>
+                DevOps #{card.azure_work_item_id}
+              </Text>
+            </View>
+          )}
+
+          {showColumnPill && column ? (
+            <View
+              style={[
+                styles.pill,
                 {
-                  color: isRejected ? palette.dangerText : palette.textMuted,
-                  maxWidth: 130,
+                  backgroundColor: isRejected
+                    ? palette.dangerSoft
+                    : palette.surfaceMuted,
                 },
               ]}
             >
-              {column.title}
-            </Text>
-          </View>
-        ) : null}
-
-        {!!card.screen_name && (
-          <View
-            style={[styles.pill, { backgroundColor: palette.surfaceMuted }]}
-          >
-            <Text
-              numberOfLines={1}
-              style={[
-                styles.pillText,
-                { color: palette.textMuted, maxWidth: 140 },
-              ]}
-            >
-              {card.screen_name}
-            </Text>
-          </View>
-        )}
-      </View>
-
-      {/* Titulo */}
-      <Text numberOfLines={2} style={[styles.title, { color: palette.text }]}>
-        {card.title}
-      </Text>
-
-      {/* Resumo do conteudo */}
-      {!!previewText && (
-        <Text
-          numberOfLines={2}
-          style={[styles.previewText, { color: palette.textMuted }]}
-        >
-          {previewText}
-        </Text>
-      )}
-
-      {/* Thumbnail da primeira imagem / print */}
-      {previewImageUrl ? (
-        <View
-          style={[styles.thumbBox, { borderColor: palette.border }]}
-        >
-          <Image
-            source={{ uri: previewImageUrl }}
-            style={styles.thumbImage}
-            resizeMode="cover"
-          />
-        </View>
-      ) : null}
-
-      {/* Bugs filhos vinculados */}
-      {childBugs.length > 0 && (
-        <View
-          style={[
-            styles.bugBox,
-            {
-              backgroundColor: palette.dangerSoft,
-              borderColor: palette.danger + "44",
-            },
-          ]}
-        >
-          <AlertTriangle size={14} color={palette.dangerText} />
-          <Text
-            numberOfLines={1}
-            style={[styles.bugBoxText, { color: palette.dangerText }]}
-          >
-            {childBugs.length} bug(s):{" "}
-            {childBugs
-              .slice(0, 2)
-              .map(
-                (b) => `#${b.azure_work_item_id ?? b.code} ${b.title}`
-              )
-              .join(" • ")}
-          </Text>
-        </View>
-      )}
-
-      {/* Rodape: QA, Dev, Prazo, Contadores */}
-      <View style={styles.footerRow}>
-        <View style={styles.footerLeft}>
-          {!!card.qa_responsible_name && (
-            <Text
-              numberOfLines={1}
-              style={[styles.metaText, { color: palette.textMuted }]}
-            >
-              QA: {card.qa_responsible_name}
-            </Text>
-          )}
-          {!!developer?.name && (
-            <Text
-              numberOfLines={1}
-              style={[styles.metaText, { color: palette.textMuted }]}
-            >
-              • Dev: {developer.name}
-            </Text>
-          )}
-        </View>
-
-        <View style={styles.footerRight}>
-          {deadline && (
-            <View
-              style={[
-                styles.deadlineChip,
-                {
-                  backgroundColor:
-                    deadline.tone === "danger"
-                      ? palette.dangerSoft
-                      : deadline.tone === "warning"
-                      ? palette.warningSoft
-                      : palette.surfaceMuted,
-                },
-              ]}
-            >
-              <Clock
-                size={11}
-                color={
-                  deadline.tone === "danger"
-                    ? palette.dangerText
-                    : deadline.tone === "warning"
-                    ? palette.warningText
-                    : palette.textMuted
-                }
+              <View
+                style={[
+                  styles.dot,
+                  { backgroundColor: column.color || palette.brand },
+                ]}
               />
               <Text
+                numberOfLines={1}
                 style={[
-                  styles.deadlineText,
+                  styles.pillText,
                   {
-                    color:
-                      deadline.tone === "danger"
-                        ? palette.dangerText
-                        : deadline.tone === "warning"
-                        ? palette.warningText
-                        : palette.textMuted,
+                    color: isRejected ? palette.dangerText : palette.textMuted,
+                    maxWidth: 130,
                   },
                 ]}
               >
-                {deadline.label}
+                {column.title}
               </Text>
             </View>
-          )}
+          ) : null}
 
-          {totalAttachmentCount > 0 && (
-            <View style={styles.counterItem}>
-              <Paperclip size={13} color={palette.textMuted} />
-              <Text style={[styles.counterText, { color: palette.textMuted }]}>
-                {nonImageCount > 0 ? `${totalAttachmentCount} arq.` : totalAttachmentCount}
-              </Text>
-            </View>
-          )}
-
-          {commentCount > 0 && (
-            <View style={styles.counterItem}>
-              <MessageSquare size={12} color={palette.textMuted} />
-              <Text style={[styles.counterText, { color: palette.textMuted }]}>
-                {commentCount}
+          {!!card.screen_name && (
+            <View
+              style={[styles.pill, { backgroundColor: palette.surfaceMuted }]}
+            >
+              <Text
+                numberOfLines={1}
+                style={[
+                  styles.pillText,
+                  { color: palette.textMuted, maxWidth: 140 },
+                ]}
+              >
+                {card.screen_name}
               </Text>
             </View>
           )}
         </View>
-      </View>
+
+        <Text numberOfLines={2} style={[styles.title, { color: palette.text }]}>
+          {card.title}
+        </Text>
+
+        {!!previewText && (
+          <Text
+            numberOfLines={2}
+            style={[styles.previewText, { color: palette.textMuted }]}
+          >
+            {previewText}
+          </Text>
+        )}
+
+        {previewImageUrl ? (
+          <View
+            style={[styles.thumbBox, { borderColor: palette.glassBorder }]}
+          >
+            <Image
+              source={{ uri: previewImageUrl }}
+              style={styles.thumbImage}
+              resizeMode="cover"
+            />
+          </View>
+        ) : null}
+
+        {childBugs.length > 0 && (
+          <View
+            style={[
+              styles.bugBox,
+              {
+                backgroundColor: palette.dangerSoft,
+                borderColor: palette.danger + "44",
+              },
+            ]}
+          >
+            <AlertTriangle size={14} color={palette.dangerText} />
+            <Text
+              numberOfLines={1}
+              style={[styles.bugBoxText, { color: palette.dangerText }]}
+            >
+              {childBugs.length} bug(s):{" "}
+              {childBugs
+                .slice(0, 2)
+                .map(
+                  (b) => `#${b.azure_work_item_id ?? b.code} ${b.title}`
+                )
+                .join(" • ")}
+            </Text>
+          </View>
+        )}
+
+        <View style={styles.footerRow}>
+          <View style={styles.footerLeft}>
+            {!!card.qa_responsible_name && (
+              <Text
+                numberOfLines={1}
+                style={[styles.metaText, { color: palette.textMuted }]}
+              >
+                QA: {card.qa_responsible_name}
+              </Text>
+            )}
+            {!!developer?.name && (
+              <Text
+                numberOfLines={1}
+                style={[styles.metaText, { color: palette.textMuted }]}
+              >
+                • Dev: {developer.name}
+              </Text>
+            )}
+          </View>
+
+          <View style={styles.footerRight}>
+            {deadline && (
+              <View
+                style={[
+                  styles.deadlineChip,
+                  {
+                    backgroundColor:
+                      deadline.tone === "danger"
+                        ? palette.dangerSoft
+                        : deadline.tone === "warning"
+                        ? palette.warningSoft
+                        : palette.surfaceMuted,
+                  },
+                ]}
+              >
+                <Clock
+                  size={11}
+                  color={
+                    deadline.tone === "danger"
+                      ? palette.dangerText
+                      : deadline.tone === "warning"
+                      ? palette.warningText
+                      : palette.textMuted
+                  }
+                />
+                <Text
+                  style={[
+                    styles.deadlineText,
+                    {
+                      color:
+                        deadline.tone === "danger"
+                          ? palette.dangerText
+                          : deadline.tone === "warning"
+                          ? palette.warningText
+                          : palette.textMuted,
+                    },
+                  ]}
+                >
+                  {deadline.label}
+                </Text>
+              </View>
+            )}
+
+            {totalAttachmentCount > 0 && (
+              <View style={styles.counterItem}>
+                <Paperclip size={13} color={palette.textMuted} />
+                <Text style={[styles.counterText, { color: palette.textMuted }]}>
+                  {nonImageCount > 0
+                    ? `${totalAttachmentCount} arq.`
+                    : totalAttachmentCount}
+                </Text>
+              </View>
+            )}
+
+            {commentCount > 0 && (
+              <View style={styles.counterItem}>
+                <MessageSquare size={12} color={palette.textMuted} />
+                <Text style={[styles.counterText, { color: palette.textMuted }]}>
+                  {commentCount}
+                </Text>
+              </View>
+            )}
+          </View>
+        </View>
+      </GlassSurface>
     </TouchableOpacity>
   );
 }
 
 const styles = StyleSheet.create({
-  card: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 14,
+  cardBody: {
+    padding: 15,
     gap: 8,
   },
   topRow: {
@@ -318,7 +310,7 @@ const styles = StyleSheet.create({
     gap: 4,
     paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 8,
+    borderRadius: 9,
   },
   dot: {
     width: 6,
@@ -331,7 +323,7 @@ const styles = StyleSheet.create({
   },
   title: {
     fontSize: 15,
-    fontWeight: "700",
+    fontWeight: "800",
     lineHeight: 20,
   },
   previewText: {
@@ -339,8 +331,8 @@ const styles = StyleSheet.create({
     lineHeight: 17,
   },
   thumbBox: {
-    height: 112,
-    borderRadius: 10,
+    height: 114,
+    borderRadius: 12,
     borderWidth: 1,
     overflow: "hidden",
     marginTop: 2,
@@ -355,7 +347,7 @@ const styles = StyleSheet.create({
     gap: 6,
     paddingHorizontal: 10,
     paddingVertical: 7,
-    borderRadius: 10,
+    borderRadius: 11,
     borderWidth: 1,
   },
   bugBoxText: {

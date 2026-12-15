@@ -11,9 +11,12 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { LinearGradient } from "expo-linear-gradient";
 import { Bell, Link2, LogOut, Moon, Send, Sun } from "lucide-react-native";
 import { sendTestPushApi } from "@/api/client";
 import { BrandHeaderLogo } from "@/components/BrandHeaderLogo";
+import { GlassSurface } from "@/components/GlassSurface";
+import { LiquidBackground } from "@/components/LiquidBackground";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
 import { getInitials } from "@/utils/text";
@@ -77,167 +80,180 @@ export default function ProfileScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}>
-      <ScrollView contentContainerStyle={styles.scroll}>
-        <BrandHeaderLogo compact />
+    <LiquidBackground>
+      <SafeAreaView style={styles.safe}>
+        <ScrollView contentContainerStyle={styles.scroll}>
+          <BrandHeaderLogo compact />
 
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
-        >
-          <View style={styles.userRow}>
-            {user?.avatar_url ? (
-              <Image source={{ uri: user.avatar_url }} style={styles.avatarImg} />
-            ) : (
-              <View
-                style={[
-                  styles.avatarFallback,
-                  { backgroundColor: palette.brand },
-                ]}
+          <GlassSurface radius={22} strong contentStyle={styles.cardBody}>
+            <View style={styles.userRow}>
+              <LinearGradient
+                colors={palette.brandGradient}
+                style={styles.avatarRing}
               >
-                <Text style={styles.avatarText}>
-                  {getInitials(user?.full_name)}
+                {user?.avatar_url ? (
+                  <Image
+                    source={{ uri: user.avatar_url }}
+                    style={styles.avatarImg}
+                  />
+                ) : (
+                  <View
+                    style={[
+                      styles.avatarFallback,
+                      { backgroundColor: palette.brand },
+                    ]}
+                  >
+                    <Text style={styles.avatarText}>
+                      {getInitials(user?.full_name)}
+                    </Text>
+                  </View>
+                )}
+              </LinearGradient>
+              <View style={styles.userInfo}>
+                <Text style={[styles.name, { color: palette.text }]}>
+                  {user?.full_name || "Usuário"}
                 </Text>
-              </View>
-            )}
-            <View style={styles.userInfo}>
-              <Text style={[styles.name, { color: palette.text }]}>
-                {user?.full_name || "Usuário"}
-              </Text>
-              <Text style={[styles.email, { color: palette.textMuted }]}>
-                {user?.email}
-              </Text>
-              <View
-                style={[styles.rolePill, { backgroundColor: palette.brandSoft }]}
-              >
-                <Text style={[styles.roleText, { color: palette.brand }]}>
-                  {user?.job_title || "Dev"}
+                <Text style={[styles.email, { color: palette.textMuted }]}>
+                  {user?.email}
                 </Text>
+                <View
+                  style={[
+                    styles.rolePill,
+                    { backgroundColor: palette.brandSoft },
+                  ]}
+                >
+                  <Text style={[styles.roleText, { color: palette.brand }]}>
+                    {user?.job_title || "Dev"}
+                  </Text>
+                </View>
               </View>
             </View>
-          </View>
-        </View>
+          </GlassSurface>
 
-        <View
-          style={[
-            styles.card,
-            { backgroundColor: palette.surface, borderColor: palette.border },
-          ]}
-        >
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>
-            Preferências do App
-          </Text>
+          <GlassSurface radius={22} contentStyle={styles.cardBody}>
+            <Text style={[styles.sectionTitle, { color: palette.text }]}>
+              Preferências do App
+            </Text>
 
-          <View style={styles.settingRow}>
-            <View style={styles.settingLabelWrap}>
-              {themeMode === "dark" ? (
-                <Moon size={18} color={palette.brand} />
-              ) : (
-                <Sun size={18} color={palette.brand} />
-              )}
-              <Text style={[styles.settingLabel, { color: palette.text }]}>
-                Tema Escuro
-              </Text>
+            <View style={styles.settingRow}>
+              <View style={styles.settingLabelWrap}>
+                {themeMode === "dark" ? (
+                  <Moon size={18} color={palette.brand} />
+                ) : (
+                  <Sun size={18} color={palette.brand} />
+                )}
+                <Text style={[styles.settingLabel, { color: palette.text }]}>
+                  Tema Escuro
+                </Text>
+              </View>
+              <Switch
+                value={themeMode === "dark"}
+                onValueChange={(val) =>
+                  void setThemeMode(val ? "dark" : "light")
+                }
+                trackColor={{
+                  false: palette.surfaceMuted,
+                  true: palette.brand,
+                }}
+                thumbColor="#ffffff"
+              />
             </View>
-            <Switch
-              value={themeMode === "dark"}
-              onValueChange={(val) =>
-                void setThemeMode(val ? "dark" : "light")
-              }
-              trackColor={{ false: palette.border, true: palette.brand }}
-              thumbColor="#ffffff"
+
+            <View
+              style={[
+                styles.divider,
+                { backgroundColor: palette.glassBorder },
+              ]}
             />
-          </View>
 
-          <View style={[styles.divider, { backgroundColor: palette.border }]} />
-
-          <View style={styles.settingRow}>
-            <View style={styles.settingLabelWrap}>
-              <Bell size={18} color={palette.brand} />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.settingLabel, { color: palette.text }]}>
-                  Push Notifications
-                </Text>
-                <Text
-                  style={[styles.settingSub, { color: palette.textMuted }]}
-                >
-                  {pushStatusLabel}
-                </Text>
+            <View style={styles.settingRow}>
+              <View style={styles.settingLabelWrap}>
+                <Bell size={18} color={palette.brand} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.settingLabel, { color: palette.text }]}>
+                    Push Notifications
+                  </Text>
+                  <Text
+                    style={[styles.settingSub, { color: palette.textMuted }]}
+                  >
+                    {pushStatusLabel}
+                  </Text>
+                </View>
               </View>
+              <TouchableOpacity onPress={refreshPushRegistration}>
+                <Text style={[styles.actionLink, { color: palette.brand }]}>
+                  Atualizar
+                </Text>
+              </TouchableOpacity>
             </View>
-            <TouchableOpacity onPress={refreshPushRegistration}>
-              <Text style={[styles.actionLink, { color: palette.brand }]}>
-                Atualizar
-              </Text>
+
+            <TouchableOpacity
+              activeOpacity={0.85}
+              disabled={testingPush}
+              onPress={() => void handleTestPush()}
+              style={[
+                styles.testPushBtn,
+                {
+                  backgroundColor: palette.brandSoft,
+                  borderColor: palette.brand + "44",
+                  opacity: testingPush ? 0.65 : 1,
+                },
+              ]}
+            >
+              {testingPush ? (
+                <ActivityIndicator size="small" color={palette.brand} />
+              ) : (
+                <>
+                  <Send size={15} color={palette.brand} />
+                  <Text style={[styles.testPushText, { color: palette.brand }]}>
+                    Enviar Push de Teste
+                  </Text>
+                </>
+              )}
             </TouchableOpacity>
-          </View>
 
-          <TouchableOpacity
-            activeOpacity={0.85}
-            disabled={testingPush}
-            onPress={() => void handleTestPush()}
-            style={[
-              styles.testPushBtn,
-              {
-                backgroundColor: palette.brandSoft,
-                borderColor: palette.brand + "44",
-                opacity: testingPush ? 0.65 : 1,
-              },
-            ]}
-          >
-            {testingPush ? (
-              <ActivityIndicator size="small" color={palette.brand} />
-            ) : (
-              <>
-                <Send size={15} color={palette.brand} />
-                <Text style={[styles.testPushText, { color: palette.brand }]}>
-                  Enviar Push de Teste
-                </Text>
-              </>
-            )}
-          </TouchableOpacity>
+            <View
+              style={[
+                styles.divider,
+                { backgroundColor: palette.glassBorder },
+              ]}
+            />
 
-          <View style={[styles.divider, { backgroundColor: palette.border }]} />
-
-          <View style={styles.settingRow}>
-            <View style={styles.settingLabelWrap}>
-              <Link2 size={18} color={palette.brand} />
-              <View style={{ flex: 1 }}>
-                <Text style={[styles.settingLabel, { color: palette.text }]}>
-                  Vínculo Dev ↔ Usuário
-                </Text>
-                <Text
-                  style={[styles.settingSub, { color: palette.textMuted }]}
-                >
-                  {linkedDeveloperIds.length > 0
-                    ? `${linkedDeveloperIds.length} cadastro(s) vinculado(s)`
-                    : "Nenhum cadastro vinculado (mostrando todo o board)"}
-                </Text>
+            <View style={styles.settingRow}>
+              <View style={styles.settingLabelWrap}>
+                <Link2 size={18} color={palette.brand} />
+                <View style={{ flex: 1 }}>
+                  <Text style={[styles.settingLabel, { color: palette.text }]}>
+                    Vínculo Dev ↔ Usuário
+                  </Text>
+                  <Text
+                    style={[styles.settingSub, { color: palette.textMuted }]}
+                  >
+                    {linkedDeveloperIds.length > 0
+                      ? `${linkedDeveloperIds.length} cadastro(s) vinculado(s)`
+                      : "Nenhum cadastro vinculado (mostrando todo o board)"}
+                  </Text>
+                </View>
               </View>
             </View>
-          </View>
-        </View>
+          </GlassSurface>
 
-        <TouchableOpacity
-          activeOpacity={0.85}
-          onPress={handleSignOut}
-          style={[
-            styles.logoutBtn,
-            {
-              backgroundColor: palette.dangerSoft,
-              borderColor: palette.danger + "55",
-            },
-          ]}
-        >
-          <LogOut size={18} color={palette.dangerText} />
-          <Text style={[styles.logoutText, { color: palette.dangerText }]}>
-            Sair da conta
-          </Text>
-        </TouchableOpacity>
-      </ScrollView>
-    </SafeAreaView>
+          <TouchableOpacity activeOpacity={0.85} onPress={handleSignOut}>
+            <GlassSurface
+              radius={16}
+              tintColor={palette.dangerSoft}
+              borderColor={palette.danger + "55"}
+              contentStyle={styles.logoutBtn}
+            >
+              <LogOut size={18} color={palette.dangerText} />
+              <Text style={[styles.logoutText, { color: palette.dangerText }]}>
+                Sair da conta
+              </Text>
+            </GlassSurface>
+          </TouchableOpacity>
+        </ScrollView>
+      </SafeAreaView>
+    </LiquidBackground>
   );
 }
 
@@ -246,10 +262,9 @@ const styles = StyleSheet.create({
   scroll: {
     padding: 16,
     gap: 16,
+    paddingBottom: 112,
   },
-  card: {
-    borderRadius: 16,
-    borderWidth: 1,
+  cardBody: {
     padding: 16,
     gap: 14,
   },
@@ -258,15 +273,23 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 14,
   },
+  avatarRing: {
+    width: 62,
+    height: 62,
+    borderRadius: 31,
+    padding: 2.5,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   avatarImg: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 57,
+    height: 57,
+    borderRadius: 29,
   },
   avatarFallback: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
+    width: 57,
+    height: 57,
+    borderRadius: 29,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -326,8 +349,8 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   testPushBtn: {
-    minHeight: 40,
-    borderRadius: 11,
+    minHeight: 42,
+    borderRadius: 12,
     borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
@@ -340,11 +363,10 @@ const styles = StyleSheet.create({
   },
   divider: {
     height: 1,
+    opacity: 0.65,
   },
   logoutBtn: {
-    minHeight: 48,
-    borderRadius: 14,
-    borderWidth: 1,
+    minHeight: 50,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",

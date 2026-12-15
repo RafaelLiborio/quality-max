@@ -1,6 +1,7 @@
 import React from "react";
 import { Tabs } from "expo-router";
 import { Bell, Bug, Home, LayoutGrid, User } from "lucide-react-native";
+import { LiquidLimelightTabBar } from "@/components/LiquidLimelightTabBar";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
 
@@ -10,22 +11,8 @@ export default function TabsLayout() {
 
   return (
     <Tabs
-      screenOptions={{
-        headerShown: false,
-        tabBarActiveTintColor: palette.brand,
-        tabBarInactiveTintColor: palette.textMuted,
-        tabBarStyle: {
-          backgroundColor: palette.surface,
-          borderTopColor: palette.border,
-          height: 62,
-          paddingBottom: 8,
-          paddingTop: 6,
-        },
-        tabBarLabelStyle: {
-          fontSize: 11,
-          fontWeight: "700",
-        },
-      }}
+      screenOptions={{ headerShown: false }}
+      tabBar={(props) => <LiquidLimelightTabBar {...props} />}
     >
       <Tabs.Screen
         name="index"

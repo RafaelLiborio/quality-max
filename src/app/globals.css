@@ -85,12 +85,25 @@ html.dark[data-accent="slate"] {
   --gmax-rail-active-fg: #cbd5e1;
 }
 
+@theme inline {
+  --color-card: var(--card);
+  --color-foreground: var(--foreground);
+  --color-primary: var(--primary);
+  --color-secondary: var(--secondary);
+  --color-accent: var(--accent);
+}
+
 @layer base {
   * {
     border-color: var(--gmax-border);
   }
 
   body {
+    --card: var(--gmax-surface);
+    --foreground: var(--gmax-text);
+    --primary: var(--gmax-blue);
+    --secondary: var(--gmax-surface-muted);
+    --accent: var(--gmax-border);
     background-color: var(--gmax-bg);
     color: var(--gmax-text);
     font-family: var(--font-inter), "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;

@@ -13,6 +13,8 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Search, XCircle } from "lucide-react-native";
 import { BoardCardItem } from "@/components/BoardCardItem";
+import { GlassSurface } from "@/components/GlassSurface";
+import { LiquidBackground } from "@/components/LiquidBackground";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
 import { normText } from "@/utils/text";
@@ -31,7 +33,8 @@ export default function BoardScreen() {
     refreshAll,
   } = useData();
 
-  const [selectedColumnId, setSelectedColumnId] = useState<string>(ALL_COLUMNS_ID);
+  const [selectedColumnId, setSelectedColumnId] =
+    useState<string>(ALL_COLUMNS_ID);
   const [onlyMine, setOnlyMine] = useState<boolean>(false);
   const [search, setSearch] = useState("");
 
@@ -63,7 +66,10 @@ export default function BoardScreen() {
   const filteredCards = useMemo(() => {
     const q = normText(search);
     return scopeCards.filter((c) => {
-      if (selectedColumnId !== ALL_COLUMNS_ID && c.column_id !== selectedColumnId) {
+      if (
+        selectedColumnId !== ALL_COLUMNS_ID &&
+        c.column_id !== selectedColumnId
+      ) {
         return false;
       }
       if (!q) return true;
@@ -78,179 +84,169 @@ export default function BoardScreen() {
   }, [scopeCards, selectedColumnId, search]);
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}>
-      <View style={styles.header}>
-        <View>
-          <Text style={[styles.title, { color: palette.text }]}>Board Dev</Text>
-          <Text style={[styles.subCount, { color: palette.textMuted }]}>
-            {filteredCards.length} card(s) exibido(s)
-          </Text>
-        </View>
-        {linkedDeveloperIds.length > 0 && (
-          <TouchableOpacity
-            onPress={() => setOnlyMine((v) => !v)}
-            style={[
-              styles.filterPill,
-              {
-                backgroundColor: onlyMine ? palette.brand : palette.surface,
-                borderColor: onlyMine ? palette.brand : palette.border,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.filterPillText,
-                { color: onlyMine ? "#ffffff" : palette.textMuted },
-              ]}
-            >
-              {onlyMine ? "Meus Cards" : "Todos"}
+    <LiquidBackground>
+      <SafeAreaView style={styles.safe}>
+        <View style={styles.header}>
+          <View>
+            <Text style={[styles.title, { color: palette.text }]}>
+              Board Dev
             </Text>
-          </TouchableOpacity>
-        )}
-      </View>
+            <Text style={[styles.subCount, { color: palette.textMuted }]}>
+              {filteredCards.length} card(s) exibido(s)
+            </Text>
+          </View>
+          {linkedDeveloperIds.length > 0 && (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => setOnlyMine((v) => !v)}
+            >
+              <GlassSurface
+                radius={999}
+                tintColor={onlyMine ? palette.brand : palette.glassFill}
+                borderColor={onlyMine ? palette.brand : palette.glassBorder}
+                contentStyle={styles.filterPillBody}
+              >
+                <Text
+                  style={[
+                    styles.filterPillText,
+                    { color: onlyMine ? "#ffffff" : palette.text },
+                  ]}
+                >
+                  {onlyMine ? "Meus Cards" : "Todos"}
+                </Text>
+              </GlassSurface>
+            </TouchableOpacity>
+          )}
+        </View>
 
-      {/* Busca */}
-      <View
-        style={[
-          styles.searchBox,
-          {
-            backgroundColor: palette.surface,
-            borderColor: palette.border,
-          },
-        ]}
-      >
-        <Search size={18} color={palette.textMuted} />
-        <TextInput
-          value={search}
-          onChangeText={setSearch}
-          placeholder="Buscar por título, tela, conteúdo ou #DevOps..."
-          placeholderTextColor={palette.textMuted}
-          style={[styles.searchInput, { color: palette.text }]}
-        />
-        {search.length > 0 && (
-          <TouchableOpacity onPress={() => setSearch("")}>
-            <XCircle size={18} color={palette.textMuted} />
-          </TouchableOpacity>
-        )}
-      </View>
+        <View style={styles.searchWrap}>
+          <GlassSurface radius={16} contentStyle={styles.searchBox}>
+            <Search size={18} color={palette.textMuted} />
+            <TextInput
+              value={search}
+              onChangeText={setSearch}
+              placeholder="Buscar por título, tela, conteúdo ou #DevOps..."
+              placeholderTextColor={palette.textMuted}
+              style={[styles.searchInput, { color: palette.text }]}
+            />
+            {search.length > 0 && (
+              <TouchableOpacity onPress={() => setSearch("")}>
+                <XCircle size={18} color={palette.textMuted} />
+              </TouchableOpacity>
+            )}
+          </GlassSurface>
+        </View>
 
-      {/* Abas de colunas */}
-      <View style={styles.tabsWrapper}>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.tabsRow}
-        >
-          <TouchableOpacity
-            onPress={() => setSelectedColumnId(ALL_COLUMNS_ID)}
-            style={[
-              styles.colTab,
-              {
-                backgroundColor:
+        <View style={styles.tabsWrapper}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.tabsRow}
+          >
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => setSelectedColumnId(ALL_COLUMNS_ID)}
+            >
+              <GlassSurface
+                radius={14}
+                tintColor={
                   selectedColumnId === ALL_COLUMNS_ID
                     ? palette.brandSoft
-                    : palette.surface,
-                borderColor:
+                    : palette.glassFill
+                }
+                borderColor={
                   selectedColumnId === ALL_COLUMNS_ID
                     ? palette.brand
-                    : palette.border,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.colTitle,
-                {
-                  color:
-                    selectedColumnId === ALL_COLUMNS_ID
-                      ? palette.brand
-                      : palette.text,
-                },
-              ]}
-            >
-              Todas ({scopeCards.length})
-            </Text>
-          </TouchableOpacity>
-
-          {columns.map((col) => {
-            const active = col.id === selectedColumnId;
-            const count = countByCol.get(col.id) ?? 0;
-            return (
-              <TouchableOpacity
-                key={col.id}
-                onPress={() => setSelectedColumnId(col.id)}
-                style={[
-                  styles.colTab,
-                  {
-                    backgroundColor: active
-                      ? palette.brandSoft
-                      : palette.surface,
-                    borderColor: active ? palette.brand : palette.border,
-                  },
-                ]}
+                    : palette.glassBorder
+                }
+                contentStyle={styles.colTabBody}
               >
-                <View
-                  style={[
-                    styles.colDot,
-                    { backgroundColor: col.color || palette.brand },
-                  ]}
-                />
                 <Text
                   style={[
                     styles.colTitle,
-                    { color: active ? palette.brand : palette.text },
+                    {
+                      color:
+                        selectedColumnId === ALL_COLUMNS_ID
+                          ? palette.brand
+                          : palette.text,
+                    },
                   ]}
                 >
-                  {col.title} ({count})
+                  Todas ({scopeCards.length})
                 </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </ScrollView>
-      </View>
+              </GlassSurface>
+            </TouchableOpacity>
 
-      {/* Lista de cards */}
-      <FlatList
-        data={filteredCards}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={refreshAll}
-            tintColor={palette.brand}
-          />
-        }
-        renderItem={({ item }) => (
-          <BoardCardItem
-            card={item}
-            column={colMap.get(item.column_id)}
-            developer={
-              item.developer_id ? devMap.get(item.developer_id) : undefined
-            }
-            showColumnPill={selectedColumnId === ALL_COLUMNS_ID}
-            onPress={() =>
-              router.push(`/card/${encodeURIComponent(item.id)}`)
-            }
-          />
-        )}
-        ListEmptyComponent={
-          <View
-            style={[
-              styles.emptyBox,
-              {
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-              },
-            ]}
-          >
-            <Text style={[styles.emptyText, { color: palette.textMuted }]}>
-              Nenhum card encontrado com os filtros atuais.
-            </Text>
-          </View>
-        }
-      />
-    </SafeAreaView>
+            {columns.map((col) => {
+              const active = col.id === selectedColumnId;
+              const count = countByCol.get(col.id) ?? 0;
+              return (
+                <TouchableOpacity
+                  key={col.id}
+                  activeOpacity={0.85}
+                  onPress={() => setSelectedColumnId(col.id)}
+                >
+                  <GlassSurface
+                    radius={14}
+                    tintColor={active ? palette.brandSoft : palette.glassFill}
+                    borderColor={active ? palette.brand : palette.glassBorder}
+                    contentStyle={styles.colTabBody}
+                  >
+                    <View
+                      style={[
+                        styles.colDot,
+                        { backgroundColor: col.color || palette.brand },
+                      ]}
+                    />
+                    <Text
+                      style={[
+                        styles.colTitle,
+                        { color: active ? palette.brand : palette.text },
+                      ]}
+                    >
+                      {col.title} ({count})
+                    </Text>
+                  </GlassSurface>
+                </TouchableOpacity>
+              );
+            })}
+          </ScrollView>
+        </View>
+
+        <FlatList
+          data={filteredCards}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.listContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={refreshAll}
+              tintColor={palette.brand}
+            />
+          }
+          renderItem={({ item }) => (
+            <BoardCardItem
+              card={item}
+              column={colMap.get(item.column_id)}
+              developer={
+                item.developer_id ? devMap.get(item.developer_id) : undefined
+              }
+              showColumnPill={selectedColumnId === ALL_COLUMNS_ID}
+              onPress={() =>
+                router.push(`/card/${encodeURIComponent(item.id)}`)
+              }
+            />
+          )}
+          ListEmptyComponent={
+            <GlassSurface radius={18} contentStyle={styles.emptyBox}>
+              <Text style={[styles.emptyText, { color: palette.textMuted }]}>
+                Nenhum card encontrado com os filtros atuais.
+              </Text>
+            </GlassSurface>
+          }
+        />
+      </SafeAreaView>
+    </LiquidBackground>
   );
 }
 
@@ -265,7 +261,7 @@ const styles = StyleSheet.create({
     paddingBottom: 10,
   },
   title: {
-    fontSize: 22,
+    fontSize: 23,
     fontWeight: "800",
   },
   subCount: {
@@ -273,22 +269,20 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontWeight: "500",
   },
-  filterPill: {
-    paddingHorizontal: 12,
+  filterPillBody: {
+    paddingHorizontal: 13,
     paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
   },
   filterPillText: {
     fontSize: 12.5,
     fontWeight: "700",
   },
+  searchWrap: {
+    paddingHorizontal: 16,
+  },
   searchBox: {
-    marginHorizontal: 16,
-    borderRadius: 12,
-    borderWidth: 1,
-    paddingHorizontal: 12,
-    minHeight: 42,
+    paddingHorizontal: 13,
+    minHeight: 44,
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
@@ -304,14 +298,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     gap: 8,
   },
-  colTab: {
+  colTabBody: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    paddingHorizontal: 12,
+    paddingHorizontal: 13,
     paddingVertical: 8,
-    borderRadius: 12,
-    borderWidth: 1,
   },
   colDot: {
     width: 8,
@@ -324,12 +316,10 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 16,
-    paddingBottom: 24,
-    gap: 10,
+    paddingBottom: 112,
+    gap: 11,
   },
   emptyBox: {
-    borderRadius: 16,
-    borderWidth: 1,
     padding: 24,
     alignItems: "center",
     marginTop: 12,

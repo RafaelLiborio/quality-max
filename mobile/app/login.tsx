@@ -1,6 +1,5 @@
 import React, { useState } from "react";
 import {
-  ActivityIndicator,
   KeyboardAvoidingView,
   Platform,
   ScrollView,
@@ -14,6 +13,9 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { AlertCircle, Eye, EyeOff, LogIn } from "lucide-react-native";
 import { BrandHeaderLogo } from "@/components/BrandHeaderLogo";
+import { GlassSurface } from "@/components/GlassSurface";
+import { LiquidBackground } from "@/components/LiquidBackground";
+import { LiquidButton } from "@/components/LiquidButton";
 import { useAuth } from "@/context/AuthContext";
 
 export default function LoginScreen() {
@@ -48,148 +50,132 @@ export default function LoginScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        <ScrollView
-          contentContainerStyle={styles.scroll}
-          keyboardShouldPersistTaps="handled"
+    <LiquidBackground>
+      <SafeAreaView style={styles.safe}>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
-          <BrandHeaderLogo />
-
-          <View
-            style={[
-              styles.card,
-              {
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-              },
-            ]}
+          <ScrollView
+            contentContainerStyle={styles.scroll}
+            keyboardShouldPersistTaps="handled"
           >
-            <Text style={[styles.heading, { color: palette.text }]}>
-              Entrar no Quality Max Dev
-            </Text>
-            <Text style={[styles.subtitle, { color: palette.textMuted }]}>
-              Acompanhe seus cards, bugs do QA e envie correções direto pelo
-              celular.
-            </Text>
+            <BrandHeaderLogo />
 
-            {errorMsg ? (
-              <View
-                style={[
-                  styles.errorBox,
-                  {
-                    backgroundColor: palette.dangerSoft,
-                    borderColor: palette.danger + "55",
-                  },
-                ]}
-              >
-                <AlertCircle size={16} color={palette.dangerText} />
-                <Text style={[styles.errorText, { color: palette.dangerText }]}>
-                  {errorMsg}
-                </Text>
-              </View>
-            ) : null}
-
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: palette.text }]}>
-                E-mail corporativo
+            <GlassSurface radius={26} strong contentStyle={styles.cardBody}>
+              <Text style={[styles.heading, { color: palette.text }]}>
+                Entrar no Quality Max Dev
               </Text>
-              <TextInput
-                value={email}
-                onChangeText={setEmail}
-                placeholder="nome@empresa.com"
-                placeholderTextColor={palette.textMuted}
-                autoCapitalize="none"
-                autoCorrect={false}
-                keyboardType="email-address"
-                style={[
-                  styles.input,
-                  {
-                    backgroundColor: palette.bg,
-                    borderColor: palette.border,
-                    color: palette.text,
-                  },
-                ]}
-              />
-            </View>
+              <Text style={[styles.subtitle, { color: palette.textMuted }]}>
+                Acompanhe seus cards, bugs do QA e envie correções direto pelo
+                celular.
+              </Text>
 
-            <View style={styles.fieldGroup}>
-              <Text style={[styles.label, { color: palette.text }]}>Senha</Text>
-              <View
-                style={[
-                  styles.passwordWrap,
-                  {
-                    backgroundColor: palette.bg,
-                    borderColor: palette.border,
-                  },
-                ]}
-              >
+              {errorMsg ? (
+                <View
+                  style={[
+                    styles.errorBox,
+                    {
+                      backgroundColor: palette.dangerSoft,
+                      borderColor: palette.danger + "55",
+                    },
+                  ]}
+                >
+                  <AlertCircle size={16} color={palette.dangerText} />
+                  <Text
+                    style={[styles.errorText, { color: palette.dangerText }]}
+                  >
+                    {errorMsg}
+                  </Text>
+                </View>
+              ) : null}
+
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: palette.text }]}>
+                  E-mail corporativo
+                </Text>
                 <TextInput
-                  value={password}
-                  onChangeText={setPassword}
-                  placeholder="Digite sua senha"
+                  value={email}
+                  onChangeText={setEmail}
+                  placeholder="nome@empresa.com"
                   placeholderTextColor={palette.textMuted}
-                  secureTextEntry={!showPassword}
                   autoCapitalize="none"
                   autoCorrect={false}
-                  style={[styles.passwordInput, { color: palette.text }]}
+                  keyboardType="email-address"
+                  style={[
+                    styles.input,
+                    {
+                      backgroundColor: palette.surfaceMuted,
+                      borderColor: palette.glassBorder,
+                      color: palette.text,
+                    },
+                  ]}
                 />
-                <TouchableOpacity
-                  onPress={() => setShowPassword((v) => !v)}
-                  style={styles.eyeButton}
-                >
-                  {showPassword ? (
-                    <EyeOff size={20} color={palette.textMuted} />
-                  ) : (
-                    <Eye size={20} color={palette.textMuted} />
-                  )}
-                </TouchableOpacity>
               </View>
-            </View>
 
-            <View style={styles.switchRow}>
-              <Text style={[styles.switchLabel, { color: palette.text }]}>
-                Manter sessão neste aparelho
-              </Text>
-              <Switch
-                value={rememberMe}
-                onValueChange={setRememberMe}
-                trackColor={{
-                  false: palette.border,
-                  true: palette.brand,
-                }}
-                thumbColor="#ffffff"
+              <View style={styles.fieldGroup}>
+                <Text style={[styles.label, { color: palette.text }]}>
+                  Senha
+                </Text>
+                <View
+                  style={[
+                    styles.passwordWrap,
+                    {
+                      backgroundColor: palette.surfaceMuted,
+                      borderColor: palette.glassBorder,
+                    },
+                  ]}
+                >
+                  <TextInput
+                    value={password}
+                    onChangeText={setPassword}
+                    placeholder="Digite sua senha"
+                    placeholderTextColor={palette.textMuted}
+                    secureTextEntry={!showPassword}
+                    autoCapitalize="none"
+                    autoCorrect={false}
+                    style={[styles.passwordInput, { color: palette.text }]}
+                  />
+                  <TouchableOpacity
+                    onPress={() => setShowPassword((v) => !v)}
+                    style={styles.eyeButton}
+                  >
+                    {showPassword ? (
+                      <EyeOff size={20} color={palette.textMuted} />
+                    ) : (
+                      <Eye size={20} color={palette.textMuted} />
+                    )}
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              <View style={styles.switchRow}>
+                <Text style={[styles.switchLabel, { color: palette.text }]}>
+                  Manter sessão neste aparelho
+                </Text>
+                <Switch
+                  value={rememberMe}
+                  onValueChange={setRememberMe}
+                  trackColor={{
+                    false: palette.surfaceMuted,
+                    true: palette.brand,
+                  }}
+                  thumbColor="#ffffff"
+                />
+              </View>
+
+              <LiquidButton
+                label="Entrar"
+                onPress={handleSubmit}
+                loading={submitting}
+                icon={<LogIn size={18} color="#ffffff" />}
+                style={{ marginTop: 4 }}
               />
-            </View>
-
-            <TouchableOpacity
-              activeOpacity={0.85}
-              onPress={handleSubmit}
-              disabled={submitting}
-              style={[
-                styles.submitBtn,
-                {
-                  backgroundColor: palette.brand,
-                  opacity: submitting ? 0.7 : 1,
-                },
-              ]}
-            >
-              {submitting ? (
-                <ActivityIndicator color="#ffffff" />
-              ) : (
-                <>
-                  <LogIn size={18} color="#ffffff" />
-                  <Text style={styles.submitText}>Entrar</Text>
-                </>
-              )}
-            </TouchableOpacity>
-          </View>
-        </ScrollView>
-      </KeyboardAvoidingView>
-    </SafeAreaView>
+            </GlassSurface>
+          </ScrollView>
+        </KeyboardAvoidingView>
+      </SafeAreaView>
+    </LiquidBackground>
   );
 }
 
@@ -202,14 +188,12 @@ const styles = StyleSheet.create({
     padding: 20,
     gap: 24,
   },
-  card: {
-    borderRadius: 20,
-    borderWidth: 1,
-    padding: 20,
+  cardBody: {
+    padding: 22,
     gap: 14,
   },
   heading: {
-    fontSize: 20,
+    fontSize: 21,
     fontWeight: "800",
   },
   subtitle: {
@@ -221,7 +205,7 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 8,
     padding: 12,
-    borderRadius: 12,
+    borderRadius: 14,
     borderWidth: 1,
   },
   errorText: {
@@ -237,15 +221,15 @@ const styles = StyleSheet.create({
     fontWeight: "700",
   },
   input: {
-    minHeight: 46,
-    borderRadius: 12,
+    minHeight: 48,
+    borderRadius: 14,
     borderWidth: 1,
     paddingHorizontal: 14,
     fontSize: 15,
   },
   passwordWrap: {
-    minHeight: 46,
-    borderRadius: 12,
+    minHeight: 48,
+    borderRadius: 14,
     borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
@@ -268,19 +252,5 @@ const styles = StyleSheet.create({
   switchLabel: {
     fontSize: 13.5,
     fontWeight: "600",
-  },
-  submitBtn: {
-    minHeight: 48,
-    borderRadius: 12,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-    marginTop: 4,
-  },
-  submitText: {
-    color: "#ffffff",
-    fontSize: 15,
-    fontWeight: "700",
   },
 });

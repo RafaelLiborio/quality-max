@@ -12,6 +12,8 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import { Bell, CheckCircle2 } from "lucide-react-native";
 import { BoardCardItem } from "@/components/BoardCardItem";
 import { BrandHeaderLogo } from "@/components/BrandHeaderLogo";
+import { GlassSurface } from "@/components/GlassSurface";
+import { LiquidBackground } from "@/components/LiquidBackground";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
 import {
@@ -76,11 +78,17 @@ export default function HomeScreen() {
         if (isApprovedColumnTitle(col?.title) || col?.is_done) return false;
         const isRej = isRejectedColumnTitle(col?.title);
         const hasBugs = (c.child_bugs?.length ?? 0) > 0;
-        return c.work_item_type === "bug" || isRej || hasBugs || Boolean(c.due_date);
+        return (
+          c.work_item_type === "bug" || isRej || hasBugs || Boolean(c.due_date)
+        );
       })
       .sort((a, b) => {
-        const aRej = isRejectedColumnTitle(colMap.get(a.column_id)?.title) ? 0 : 1;
-        const bRej = isRejectedColumnTitle(colMap.get(b.column_id)?.title) ? 0 : 1;
+        const aRej = isRejectedColumnTitle(colMap.get(a.column_id)?.title)
+          ? 0
+          : 1;
+        const bRej = isRejectedColumnTitle(colMap.get(b.column_id)?.title)
+          ? 0
+          : 1;
         if (aRej !== bRej) return aRej - bRej;
         return (
           new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
@@ -92,175 +100,168 @@ export default function HomeScreen() {
   const firstName = (user?.full_name || "Dev").trim().split(/\s+/)[0];
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}>
-      <ScrollView
-        contentContainerStyle={styles.scroll}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={refreshAll}
-            tintColor={palette.brand}
-          />
-        }
-      >
-        <View style={styles.header}>
-          <BrandHeaderLogo compact />
-          <TouchableOpacity
-            onPress={() => router.push("/(tabs)/notifications")}
-            style={[
-              styles.bellButton,
-              {
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-              },
-            ]}
-          >
-            <Bell size={20} color={palette.text} />
-            {unreadCount > 0 && (
-              <View
-                style={[styles.bellBadge, { backgroundColor: palette.danger }]}
+    <LiquidBackground>
+      <SafeAreaView style={styles.safe}>
+        <ScrollView
+          contentContainerStyle={styles.scroll}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={refreshAll}
+              tintColor={palette.brand}
+            />
+          }
+        >
+          <View style={styles.header}>
+            <BrandHeaderLogo compact />
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => router.push("/(tabs)/notifications")}
+            >
+              <GlassSurface radius={15} contentStyle={styles.bellInner}>
+                <Bell size={20} color={palette.text} />
+              </GlassSurface>
+              {unreadCount > 0 && (
+                <View
+                  style={[styles.bellBadge, { backgroundColor: palette.danger }]}
+                >
+                  <Text style={styles.bellBadgeText}>
+                    {unreadCount > 9 ? "9+" : unreadCount}
+                  </Text>
+                </View>
+              )}
+            </TouchableOpacity>
+          </View>
+
+          <View style={styles.greetingWrap}>
+            <Text style={[styles.greeting, { color: palette.text }]}>
+              Olá, {firstName}
+            </Text>
+            <Text style={[styles.roleText, { color: palette.textMuted }]}>
+              {user?.job_title || "Desenvolvedor"}
+              {linkedDeveloperIds.length === 0
+                ? " • Exibindo todos os cards (vincule seu usuário em Desenvolvedores para filtrar os seus)"
+                : " • Suas demandas vinculadas"}
+            </Text>
+          </View>
+
+          {error ? (
+            <GlassSurface
+              radius={14}
+              tintColor={palette.dangerSoft}
+              borderColor={palette.danger + "55"}
+              contentStyle={styles.errorBanner}
+            >
+              <Text style={[styles.errorText, { color: palette.dangerText }]}>
+                {error}
+              </Text>
+            </GlassSurface>
+          ) : null}
+
+          <View style={styles.kpiRow}>
+            <TouchableOpacity
+              style={styles.kpiFlex}
+              activeOpacity={0.85}
+              onPress={() => router.push("/(tabs)/bugs")}
+            >
+              <GlassSurface
+                radius={18}
+                tintColor={palette.dangerSoft}
+                borderColor={palette.danger + "55"}
+                contentStyle={styles.kpiBody}
               >
-                <Text style={styles.bellBadgeText}>
-                  {unreadCount > 9 ? "9+" : unreadCount}
+                <Text style={[styles.kpiValue, { color: palette.dangerText }]}>
+                  {metrics.bugs}
                 </Text>
-              </View>
-            )}
-          </TouchableOpacity>
-        </View>
+                <Text style={[styles.kpiLabel, { color: palette.dangerText }]}>
+                  Bugs / Reprov.
+                </Text>
+              </GlassSurface>
+            </TouchableOpacity>
 
-        <View style={styles.greetingWrap}>
-          <Text style={[styles.greeting, { color: palette.text }]}>
-            Olá, {firstName}
-          </Text>
-          <Text style={[styles.roleText, { color: palette.textMuted }]}>
-            {user?.job_title || "Desenvolvedor"}
-            {linkedDeveloperIds.length === 0
-              ? " • Exibindo todos os cards (vincule seu usuário em Desenvolvedores para filtrar os seus)"
-              : " • Suas demandas vinculadas"}
-          </Text>
-        </View>
+            <TouchableOpacity
+              style={styles.kpiFlex}
+              activeOpacity={0.85}
+              onPress={() => router.push("/(tabs)/board")}
+            >
+              <GlassSurface
+                radius={18}
+                tintColor={palette.warningSoft}
+                borderColor={palette.warning + "55"}
+                contentStyle={styles.kpiBody}
+              >
+                <Text style={[styles.kpiValue, { color: palette.warningText }]}>
+                  {metrics.inDev}
+                </Text>
+                <Text style={[styles.kpiLabel, { color: palette.warningText }]}>
+                  Em Dev
+                </Text>
+              </GlassSurface>
+            </TouchableOpacity>
 
-        {error ? (
-          <View
-            style={[
-              styles.errorBanner,
-              {
-                backgroundColor: palette.dangerSoft,
-                borderColor: palette.danger + "55",
-              },
-            ]}
-          >
-            <Text style={[styles.errorText, { color: palette.dangerText }]}>
-              {error}
-            </Text>
+            <TouchableOpacity
+              style={styles.kpiFlex}
+              activeOpacity={0.85}
+              onPress={() => router.push("/(tabs)/board")}
+            >
+              <GlassSurface
+                radius={18}
+                tintColor={palette.skySoft}
+                borderColor={palette.sky + "55"}
+                contentStyle={styles.kpiBody}
+              >
+                <Text style={[styles.kpiValue, { color: palette.skyText }]}>
+                  {metrics.inQa}
+                </Text>
+                <Text style={[styles.kpiLabel, { color: palette.skyText }]}>
+                  Em QA
+                </Text>
+              </GlassSurface>
+            </TouchableOpacity>
           </View>
-        ) : null}
 
-        <View style={styles.kpiRow}>
-          <TouchableOpacity
-            onPress={() => router.push("/(tabs)/bugs")}
-            style={[
-              styles.kpiCard,
-              {
-                backgroundColor: palette.dangerSoft,
-                borderColor: palette.danger + "44",
-              },
-            ]}
-          >
-            <Text style={[styles.kpiValue, { color: palette.dangerText }]}>
-              {metrics.bugs}
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, { color: palette.text }]}>
+              Atenção Urgente
             </Text>
-            <Text style={[styles.kpiLabel, { color: palette.dangerText }]}>
-              Bugs / Reprov.
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => router.push("/(tabs)/board")}
-            style={[
-              styles.kpiCard,
-              {
-                backgroundColor: palette.warningSoft,
-                borderColor: palette.warning + "44",
-              },
-            ]}
-          >
-            <Text style={[styles.kpiValue, { color: palette.warningText }]}>
-              {metrics.inDev}
-            </Text>
-            <Text style={[styles.kpiLabel, { color: palette.warningText }]}>
-              Em Dev
-            </Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            onPress={() => router.push("/(tabs)/board")}
-            style={[
-              styles.kpiCard,
-              {
-                backgroundColor: palette.skySoft,
-                borderColor: palette.sky + "44",
-              },
-            ]}
-          >
-            <Text style={[styles.kpiValue, { color: palette.skyText }]}>
-              {metrics.inQa}
-            </Text>
-            <Text style={[styles.kpiLabel, { color: palette.skyText }]}>
-              Em QA
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={styles.sectionHeader}>
-          <Text style={[styles.sectionTitle, { color: palette.text }]}>
-            Atenção Urgente
-          </Text>
-          <TouchableOpacity onPress={() => router.push("/(tabs)/board")}>
-            <Text style={[styles.sectionAction, { color: palette.brand }]}>
-              Ver Board
-            </Text>
-          </TouchableOpacity>
-        </View>
-
-        {urgentCards.length === 0 ? (
-          <View
-            style={[
-              styles.emptyCard,
-              {
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-              },
-            ]}
-          >
-            <CheckCircle2 size={28} color={palette.success} />
-            <Text style={[styles.emptyTitle, { color: palette.text }]}>
-              Tudo em dia por aqui
-            </Text>
-            <Text style={[styles.emptySubtitle, { color: palette.textMuted }]}>
-              Nenhum bug aberto ou reprovação pendente no momento.
-            </Text>
+            <TouchableOpacity onPress={() => router.push("/(tabs)/board")}>
+              <Text style={[styles.sectionAction, { color: palette.brand }]}>
+                Ver Board
+              </Text>
+            </TouchableOpacity>
           </View>
-        ) : (
-          <View style={styles.list}>
-            {urgentCards.map((card) => (
-              <BoardCardItem
-                key={card.id}
-                card={card}
-                column={colMap.get(card.column_id)}
-                developer={
-                  card.developer_id ? devMap.get(card.developer_id) : undefined
-                }
-                showColumnPill
-                onPress={() =>
-                  router.push(`/card/${encodeURIComponent(card.id)}`)
-                }
-              />
-            ))}
-          </View>
-        )}
-      </ScrollView>
-    </SafeAreaView>
+
+          {urgentCards.length === 0 ? (
+            <GlassSurface radius={20} contentStyle={styles.emptyCard}>
+              <CheckCircle2 size={28} color={palette.success} />
+              <Text style={[styles.emptyTitle, { color: palette.text }]}>
+                Tudo em dia por aqui
+              </Text>
+              <Text style={[styles.emptySubtitle, { color: palette.textMuted }]}>
+                Nenhum bug aberto ou reprovação pendente no momento.
+              </Text>
+            </GlassSurface>
+          ) : (
+            <View style={styles.list}>
+              {urgentCards.map((card) => (
+                <BoardCardItem
+                  key={card.id}
+                  card={card}
+                  column={colMap.get(card.column_id)}
+                  developer={
+                    card.developer_id ? devMap.get(card.developer_id) : undefined
+                  }
+                  showColumnPill
+                  onPress={() =>
+                    router.push(`/card/${encodeURIComponent(card.id)}`)
+                  }
+                />
+              ))}
+            </View>
+          )}
+        </ScrollView>
+      </SafeAreaView>
+    </LiquidBackground>
   );
 }
 
@@ -269,18 +270,16 @@ const styles = StyleSheet.create({
   scroll: {
     padding: 16,
     gap: 16,
-    paddingBottom: 28,
+    paddingBottom: 112,
   },
   header: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
   },
-  bellButton: {
-    width: 42,
-    height: 42,
-    borderRadius: 12,
-    borderWidth: 1,
+  bellInner: {
+    width: 44,
+    height: 44,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -288,12 +287,14 @@ const styles = StyleSheet.create({
     position: "absolute",
     top: -4,
     right: -4,
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
+    minWidth: 19,
+    height: 19,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: 4,
+    borderWidth: 1.5,
+    borderColor: "#ffffff",
   },
   bellBadgeText: {
     color: "#ffffff",
@@ -304,7 +305,7 @@ const styles = StyleSheet.create({
     gap: 4,
   },
   greeting: {
-    fontSize: 24,
+    fontSize: 25,
     fontWeight: "800",
   },
   roleText: {
@@ -314,8 +315,6 @@ const styles = StyleSheet.create({
   },
   errorBanner: {
     padding: 12,
-    borderRadius: 12,
-    borderWidth: 1,
   },
   errorText: {
     fontSize: 13,
@@ -325,17 +324,17 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     gap: 10,
   },
-  kpiCard: {
+  kpiFlex: {
     flex: 1,
-    borderRadius: 14,
-    borderWidth: 1,
-    paddingVertical: 12,
+  },
+  kpiBody: {
+    paddingVertical: 14,
     paddingHorizontal: 10,
     alignItems: "center",
     gap: 2,
   },
   kpiValue: {
-    fontSize: 22,
+    fontSize: 23,
     fontWeight: "800",
   },
   kpiLabel: {
@@ -350,20 +349,18 @@ const styles = StyleSheet.create({
     marginTop: 4,
   },
   sectionTitle: {
-    fontSize: 16,
+    fontSize: 16.5,
     fontWeight: "800",
   },
   sectionAction: {
-    fontSize: 13,
-    fontWeight: "700",
+    fontSize: 13.5,
+    fontWeight: "800",
   },
   list: {
-    gap: 10,
+    gap: 11,
   },
   emptyCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 24,
+    padding: 26,
     alignItems: "center",
     gap: 6,
   },

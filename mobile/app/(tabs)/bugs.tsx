@@ -11,6 +11,8 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { Smile } from "lucide-react-native";
 import { BoardCardItem } from "@/components/BoardCardItem";
+import { GlassSurface } from "@/components/GlassSurface";
+import { LiquidBackground } from "@/components/LiquidBackground";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
 import { isApprovedColumnTitle, isRejectedColumnTitle } from "@/utils/text";
@@ -55,84 +57,79 @@ export default function BugsScreen() {
   }, [cards, onlyMine, linkedDeveloperIds, colMap]);
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}>
-      <View style={styles.header}>
-        <View>
-          <Text style={[styles.title, { color: palette.text }]}>
-            Bugs & Reprovações
-          </Text>
-          <Text style={[styles.subtitle, { color: palette.textMuted }]}>
-            {bugCards.length} item(ns) aguardando correção
-          </Text>
-        </View>
-        {linkedDeveloperIds.length > 0 && (
-          <TouchableOpacity
-            onPress={() => setOnlyMine((v) => !v)}
-            style={[
-              styles.pill,
-              {
-                backgroundColor: onlyMine ? palette.danger : palette.surface,
-                borderColor: onlyMine ? palette.danger : palette.border,
-              },
-            ]}
-          >
-            <Text
-              style={[
-                styles.pillText,
-                { color: onlyMine ? "#ffffff" : palette.textMuted },
-              ]}
-            >
-              {onlyMine ? "Meus Bugs" : "Todos"}
+    <LiquidBackground>
+      <SafeAreaView style={styles.safe}>
+        <View style={styles.header}>
+          <View>
+            <Text style={[styles.title, { color: palette.text }]}>
+              Bugs & Reprovações
             </Text>
-          </TouchableOpacity>
-        )}
-      </View>
-
-      <FlatList
-        data={bugCards}
-        keyExtractor={(item) => item.id}
-        contentContainerStyle={styles.listContent}
-        refreshControl={
-          <RefreshControl
-            refreshing={refreshing}
-            onRefresh={refreshAll}
-            tintColor={palette.brand}
-          />
-        }
-        renderItem={({ item }) => (
-          <BoardCardItem
-            card={item}
-            column={colMap.get(item.column_id)}
-            developer={
-              item.developer_id ? devMap.get(item.developer_id) : undefined
-            }
-            showColumnPill
-            onPress={() =>
-              router.push(`/card/${encodeURIComponent(item.id)}`)
-            }
-          />
-        )}
-        ListEmptyComponent={
-          <View
-            style={[
-              styles.emptyBox,
-              {
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-              },
-            ]}
-          >
-            <Smile size={28} color={palette.success} />
-            <Text style={[styles.emptyTitle, { color: palette.text }]}>
-              Nenhum bug pendente
-            </Text>
-            <Text style={[styles.emptyText, { color: palette.textMuted }]}>
-              Todos os bugs vinculados já foram resolvidos ou aprovados.
+            <Text style={[styles.subtitle, { color: palette.textMuted }]}>
+              {bugCards.length} item(ns) aguardando correção
             </Text>
           </View>
-        }
-      />
-    </SafeAreaView>
+          {linkedDeveloperIds.length > 0 && (
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => setOnlyMine((v) => !v)}
+            >
+              <GlassSurface
+                radius={999}
+                tintColor={onlyMine ? palette.danger : palette.glassFill}
+                borderColor={onlyMine ? palette.danger : palette.glassBorder}
+                contentStyle={styles.pillBody}
+              >
+                <Text
+                  style={[
+                    styles.pillText,
+                    { color: onlyMine ? "#ffffff" : palette.text },
+                  ]}
+                >
+                  {onlyMine ? "Meus Bugs" : "Todos"}
+                </Text>
+              </GlassSurface>
+            </TouchableOpacity>
+          )}
+        </View>
+
+        <FlatList
+          data={bugCards}
+          keyExtractor={(item) => item.id}
+          contentContainerStyle={styles.listContent}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={refreshAll}
+              tintColor={palette.brand}
+            />
+          }
+          renderItem={({ item }) => (
+            <BoardCardItem
+              card={item}
+              column={colMap.get(item.column_id)}
+              developer={
+                item.developer_id ? devMap.get(item.developer_id) : undefined
+              }
+              showColumnPill
+              onPress={() =>
+                router.push(`/card/${encodeURIComponent(item.id)}`)
+              }
+            />
+          )}
+          ListEmptyComponent={
+            <GlassSurface radius={20} contentStyle={styles.emptyBox}>
+              <Smile size={28} color={palette.success} />
+              <Text style={[styles.emptyTitle, { color: palette.text }]}>
+                Nenhum bug pendente
+              </Text>
+              <Text style={[styles.emptyText, { color: palette.textMuted }]}>
+                Todos os bugs vinculados já foram resolvidos ou aprovados.
+              </Text>
+            </GlassSurface>
+          }
+        />
+      </SafeAreaView>
+    </LiquidBackground>
   );
 }
 
@@ -147,18 +144,16 @@ const styles = StyleSheet.create({
     paddingBottom: 12,
   },
   title: {
-    fontSize: 22,
+    fontSize: 23,
     fontWeight: "800",
   },
   subtitle: {
     fontSize: 13,
     marginTop: 2,
   },
-  pill: {
-    paddingHorizontal: 12,
+  pillBody: {
+    paddingHorizontal: 13,
     paddingVertical: 7,
-    borderRadius: 999,
-    borderWidth: 1,
   },
   pillText: {
     fontSize: 12.5,
@@ -166,12 +161,10 @@ const styles = StyleSheet.create({
   },
   listContent: {
     paddingHorizontal: 16,
-    paddingBottom: 24,
-    gap: 10,
+    paddingBottom: 112,
+    gap: 11,
   },
   emptyBox: {
-    borderRadius: 16,
-    borderWidth: 1,
     padding: 28,
     alignItems: "center",
     gap: 6,

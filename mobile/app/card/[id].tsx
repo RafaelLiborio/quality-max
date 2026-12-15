@@ -34,6 +34,9 @@ import {
   X,
   ZoomIn,
 } from "lucide-react-native";
+import { GlassSurface } from "@/components/GlassSurface";
+import { LiquidBackground } from "@/components/LiquidBackground";
+import { LiquidButton } from "@/components/LiquidButton";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
 import type { QaBoardCardAttachment } from "@/types";
@@ -127,7 +130,6 @@ export default function CardDetailScreen() {
       addImg(inlineUrl);
     }
 
-    // Dedup non-image attachments by file_name, preferring direct https Supabase URL over proxy
     const fileMap = new Map<string, QaBoardCardAttachment>();
     for (const att of atts) {
       if (isImageAttachment(att)) continue;
@@ -153,39 +155,38 @@ export default function CardDetailScreen() {
   );
 
   const movements = useMemo(
-    () => (card?.history ?? []).filter((h) => h.action !== "comentario").slice(0, 6),
+    () =>
+      (card?.history ?? [])
+        .filter((h) => h.action !== "comentario")
+        .slice(0, 6),
     [card?.history]
   );
 
   if (!card) {
     return (
-      <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}>
-        <View
-          style={[
-            styles.topBar,
-            {
-              backgroundColor: palette.surface,
-              borderBottomColor: palette.border,
-            },
-          ]}
-        >
-          <TouchableOpacity
-            onPress={() => router.back()}
-            style={[
-              styles.backBtn,
-              {
-                backgroundColor: palette.bg,
-                borderColor: palette.border,
-              },
-            ]}
-          >
-            <ArrowLeft size={20} color={palette.text} />
-          </TouchableOpacity>
-          <Text style={[styles.topTitle, { color: palette.text }]}>
-            Card não encontrado
-          </Text>
-        </View>
-      </SafeAreaView>
+      <LiquidBackground>
+        <SafeAreaView style={styles.safe}>
+          <View style={styles.topBarPad}>
+            <GlassSurface radius={18} strong contentStyle={styles.topBar}>
+              <TouchableOpacity
+                onPress={() => router.back()}
+                style={[
+                  styles.backBtn,
+                  {
+                    backgroundColor: palette.surfaceMuted,
+                    borderColor: palette.glassBorder,
+                  },
+                ]}
+              >
+                <ArrowLeft size={20} color={palette.text} />
+              </TouchableOpacity>
+              <Text style={[styles.topTitle, { color: palette.text }]}>
+                Card não encontrado
+              </Text>
+            </GlassSurface>
+          </View>
+        </SafeAreaView>
+      </LiquidBackground>
     );
   }
 
@@ -268,737 +269,664 @@ export default function CardDetailScreen() {
   };
 
   return (
-    <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}>
-      <KeyboardAvoidingView
-        style={styles.flex}
-        behavior={Platform.OS === "ios" ? "padding" : undefined}
-      >
-        {/* Top Header */}
-        <View
-          style={[
-            styles.topBar,
-            {
-              backgroundColor: palette.surface,
-              borderBottomColor: palette.border,
-            },
-          ]}
+    <LiquidBackground>
+      <SafeAreaView style={styles.safe}>
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
         >
-          <TouchableOpacity
-            onPress={() => router.back()}
-            style={[
-              styles.backBtn,
-              { backgroundColor: palette.bg, borderColor: palette.border },
-            ]}
-          >
-            <ArrowLeft size={20} color={palette.text} />
-          </TouchableOpacity>
-
-          <View style={styles.topCenter}>
-            <Text numberOfLines={1} style={[styles.codeText, { color: palette.text }]}>
-              #{card.code}
-              {card.azure_work_item_id != null
-                ? ` • DevOps #${card.azure_work_item_id}`
-                : ""}
-            </Text>
-          </View>
-
-          <View style={styles.topActions}>
-            <TouchableOpacity
-              onPress={() => setMoveModalOpen(true)}
-              style={[
-                styles.iconActionBtn,
-                { backgroundColor: palette.brandSoft },
-              ]}
-            >
-              <ArrowRightLeft size={17} color={palette.brand} />
-            </TouchableOpacity>
-
-            {card.azure_work_item_url ? (
+          {/* Floating Liquid Glass Header */}
+          <View style={styles.topBarPad}>
+            <GlassSurface radius={20} strong contentStyle={styles.topBar}>
               <TouchableOpacity
-                onPress={() => void Linking.openURL(card.azure_work_item_url!)}
+                onPress={() => router.back()}
                 style={[
-                  styles.iconActionBtn,
-                  { backgroundColor: palette.skySoft },
+                  styles.backBtn,
+                  {
+                    backgroundColor: palette.surfaceMuted,
+                    borderColor: palette.glassBorder,
+                  },
                 ]}
               >
-                <ExternalLink size={17} color={palette.skyText} />
+                <ArrowLeft size={20} color={palette.text} />
               </TouchableOpacity>
-            ) : null}
-          </View>
-        </View>
 
-        <ScrollView contentContainerStyle={styles.scroll}>
-          {/* Status + Titulo + Metadata */}
-          <View
-            style={[
-              styles.sectionCard,
-              { backgroundColor: palette.surface, borderColor: palette.border },
-            ]}
-          >
-            <View style={styles.badgeRow}>
-              {column && (
+              <View style={styles.topCenter}>
+                <Text
+                  numberOfLines={1}
+                  style={[styles.codeText, { color: palette.text }]}
+                >
+                  #{card.code}
+                  {card.azure_work_item_id != null
+                    ? ` • DevOps #${card.azure_work_item_id}`
+                    : ""}
+                </Text>
+              </View>
+
+              <View style={styles.topActions}>
                 <TouchableOpacity
                   onPress={() => setMoveModalOpen(true)}
                   style={[
-                    styles.statusPill,
-                    {
-                      backgroundColor: isRejected
-                        ? palette.dangerSoft
-                        : palette.brandSoft,
-                    },
+                    styles.iconActionBtn,
+                    { backgroundColor: palette.brandSoft },
                   ]}
                 >
-                  <Text
-                    style={[
-                      styles.statusText,
-                      {
-                        color: isRejected ? palette.dangerText : palette.brand,
-                      },
-                    ]}
-                  >
-                    {column.title}
-                  </Text>
+                  <ArrowRightLeft size={17} color={palette.brand} />
                 </TouchableOpacity>
-              )}
 
-              {!!card.severity && (
-                <View
-                  style={[
-                    styles.statusPill,
-                    { backgroundColor: palette.warningSoft },
-                  ]}
-                >
-                  <Text
-                    style={[styles.statusText, { color: palette.warningText }]}
-                  >
-                    {card.severity}
-                  </Text>
-                </View>
-              )}
-
-              {deadline && (
-                <View
-                  style={[
-                    styles.statusPill,
-                    {
-                      backgroundColor:
-                        deadline.tone === "danger"
-                          ? palette.dangerSoft
-                          : palette.warningSoft,
-                    },
-                  ]}
-                >
-                  <Text
+                {card.azure_work_item_url ? (
+                  <TouchableOpacity
+                    onPress={() =>
+                      void Linking.openURL(card.azure_work_item_url!)
+                    }
                     style={[
-                      styles.statusText,
-                      {
-                        color:
-                          deadline.tone === "danger"
-                            ? palette.dangerText
-                            : palette.warningText,
-                      },
+                      styles.iconActionBtn,
+                      { backgroundColor: palette.skySoft },
                     ]}
                   >
-                    {deadline.label}
-                  </Text>
-                </View>
-              )}
-            </View>
-
-            <Text style={[styles.cardTitle, { color: palette.text }]}>
-              {card.title}
-            </Text>
-
-            <View style={styles.metaGrid}>
-              {!!card.screen_name && (
-                <View
-                  style={[
-                    styles.metaChip,
-                    { backgroundColor: palette.surfaceMuted },
-                  ]}
-                >
-                  <Monitor size={13} color={palette.textMuted} />
-                  <Text style={[styles.metaChipText, { color: palette.text }]}>
-                    Tela: {card.screen_name}
-                  </Text>
-                </View>
-              )}
-              {!!card.qa_responsible_name && (
-                <View
-                  style={[
-                    styles.metaChip,
-                    { backgroundColor: palette.surfaceMuted },
-                  ]}
-                >
-                  <ShieldCheck size={13} color={palette.textMuted} />
-                  <Text style={[styles.metaChipText, { color: palette.text }]}>
-                    QA: {card.qa_responsible_name}
-                  </Text>
-                </View>
-              )}
-              {!!developer?.name && (
-                <View
-                  style={[
-                    styles.metaChip,
-                    { backgroundColor: palette.surfaceMuted },
-                  ]}
-                >
-                  <Code2 size={13} color={palette.textMuted} />
-                  <Text style={[styles.metaChipText, { color: palette.text }]}>
-                    Dev: {developer.name}
-                  </Text>
-                </View>
-              )}
-              {!!parsedMeta.browser && (
-                <View
-                  style={[
-                    styles.metaChip,
-                    { backgroundColor: palette.surfaceMuted },
-                  ]}
-                >
-                  <Globe size={13} color={palette.textMuted} />
-                  <Text style={[styles.metaChipText, { color: palette.text }]}>
-                    {parsedMeta.browser}
-                  </Text>
-                </View>
-              )}
-              {!!parsedMeta.testedSystem && (
-                <View
-                  style={[
-                    styles.metaChip,
-                    { backgroundColor: palette.surfaceMuted },
-                  ]}
-                >
-                  <Text style={[styles.metaChipText, { color: palette.text }]}>
-                    Ambiente: {parsedMeta.testedSystem}
-                  </Text>
-                </View>
-              )}
-              {!!parsedMeta.screenTypes && (
-                <View
-                  style={[
-                    styles.metaChip,
-                    { backgroundColor: palette.surfaceMuted },
-                  ]}
-                >
-                  <Text style={[styles.metaChipText, { color: palette.text }]}>
-                    Dispositivo: {parsedMeta.screenTypes}
-                  </Text>
-                </View>
-              )}
-            </View>
+                    <ExternalLink size={17} color={palette.skyText} />
+                  </TouchableOpacity>
+                ) : null}
+              </View>
+            </GlassSurface>
           </View>
 
-          {/* Checklist QA (Itens marcados com [x]) */}
-          {checkedItems.length > 0 && (
-            <View
-              style={[
-                styles.sectionCard,
-                {
-                  backgroundColor: palette.surface,
-                  borderColor: palette.danger + "44",
-                },
-              ]}
-            >
-              <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                Checklist QA ({checkedItems.length})
-              </Text>
-              {checkedItems.map((line, idx) => (
-                <View
-                  key={`${idx}-${line.slice(0, 12)}`}
-                  style={styles.checkRow}
-                >
-                  <Text
-                    style={[styles.checkBold, { color: palette.dangerText }]}
-                  >
-                    [x]
-                  </Text>
-                  <Text style={[styles.checkText, { color: palette.text }]}>
-                    {line.replace(/^(\[\s*x\s*\]|x\s)/i, "").trim()}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          )}
-
-          {/* Descricao */}
-          {!!parsedMeta.bodyText && (
-            <View
-              style={[
-                styles.sectionCard,
-                {
-                  backgroundColor: palette.surface,
-                  borderColor: palette.border,
-                },
-              ]}
-            >
-              <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                Descrição / Passos
-              </Text>
-              <Text style={[styles.descText, { color: palette.textMuted }]}>
-                {parsedMeta.bodyText}
-              </Text>
-            </View>
-          )}
-
-          {/* Imagens e Prints (Attachments + Inline <img>) */}
-          {allImages.length > 0 && (
-            <View
-              style={[
-                styles.sectionCard,
-                {
-                  backgroundColor: palette.surface,
-                  borderColor: palette.border,
-                },
-              ]}
-            >
-              <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                Prints e Imagens ({allImages.length})
-              </Text>
-              <ScrollView
-                horizontal
-                showsHorizontalScrollIndicator={false}
-                contentContainerStyle={styles.galleryRow}
-              >
-                {allImages.map((imgUrl, idx) => (
+          <ScrollView contentContainerStyle={styles.scroll}>
+            <GlassSurface radius={22} contentStyle={styles.sectionBody}>
+              <View style={styles.badgeRow}>
+                {column && (
                   <TouchableOpacity
-                    key={`${idx}-${imgUrl.slice(0, 40)}`}
-                    activeOpacity={0.85}
-                    onPress={() => setZoomIndex(idx)}
-                    style={[styles.thumbWrap, { borderColor: palette.border }]}
+                    onPress={() => setMoveModalOpen(true)}
+                    style={[
+                      styles.statusPill,
+                      {
+                        backgroundColor: isRejected
+                          ? palette.dangerSoft
+                          : palette.brandSoft,
+                      },
+                    ]}
                   >
-                    <Image
-                      source={{ uri: imgUrl }}
-                      style={styles.thumbImg}
-                      resizeMode="cover"
-                    />
-                    <View style={styles.zoomBadge}>
-                      <ZoomIn size={13} color="#ffffff" />
-                    </View>
+                    <Text
+                      style={[
+                        styles.statusText,
+                        {
+                          color: isRejected ? palette.dangerText : palette.brand,
+                        },
+                      ]}
+                    >
+                      {column.title}
+                    </Text>
+                  </TouchableOpacity>
+                )}
+
+                {!!card.severity && (
+                  <View
+                    style={[
+                      styles.statusPill,
+                      { backgroundColor: palette.warningSoft },
+                    ]}
+                  >
+                    <Text
+                      style={[styles.statusText, { color: palette.warningText }]}
+                    >
+                      {card.severity}
+                    </Text>
+                  </View>
+                )}
+
+                {deadline && (
+                  <View
+                    style={[
+                      styles.statusPill,
+                      {
+                        backgroundColor:
+                          deadline.tone === "danger"
+                            ? palette.dangerSoft
+                            : palette.warningSoft,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.statusText,
+                        {
+                          color:
+                            deadline.tone === "danger"
+                              ? palette.dangerText
+                              : palette.warningText,
+                        },
+                      ]}
+                    >
+                      {deadline.label}
+                    </Text>
+                  </View>
+                )}
+              </View>
+
+              <Text style={[styles.cardTitle, { color: palette.text }]}>
+                {card.title}
+              </Text>
+
+              <View style={styles.metaGrid}>
+                {!!card.screen_name && (
+                  <View
+                    style={[
+                      styles.metaChip,
+                      { backgroundColor: palette.surfaceMuted },
+                    ]}
+                  >
+                    <Monitor size={13} color={palette.textMuted} />
+                    <Text style={[styles.metaChipText, { color: palette.text }]}>
+                      Tela: {card.screen_name}
+                    </Text>
+                  </View>
+                )}
+                {!!card.qa_responsible_name && (
+                  <View
+                    style={[
+                      styles.metaChip,
+                      { backgroundColor: palette.surfaceMuted },
+                    ]}
+                  >
+                    <ShieldCheck size={13} color={palette.textMuted} />
+                    <Text style={[styles.metaChipText, { color: palette.text }]}>
+                      QA: {card.qa_responsible_name}
+                    </Text>
+                  </View>
+                )}
+                {!!developer?.name && (
+                  <View
+                    style={[
+                      styles.metaChip,
+                      { backgroundColor: palette.surfaceMuted },
+                    ]}
+                  >
+                    <Code2 size={13} color={palette.textMuted} />
+                    <Text style={[styles.metaChipText, { color: palette.text }]}>
+                      Dev: {developer.name}
+                    </Text>
+                  </View>
+                )}
+                {!!parsedMeta.browser && (
+                  <View
+                    style={[
+                      styles.metaChip,
+                      { backgroundColor: palette.surfaceMuted },
+                    ]}
+                  >
+                    <Globe size={13} color={palette.textMuted} />
+                    <Text style={[styles.metaChipText, { color: palette.text }]}>
+                      {parsedMeta.browser}
+                    </Text>
+                  </View>
+                )}
+                {!!parsedMeta.testedSystem && (
+                  <View
+                    style={[
+                      styles.metaChip,
+                      { backgroundColor: palette.surfaceMuted },
+                    ]}
+                  >
+                    <Text style={[styles.metaChipText, { color: palette.text }]}>
+                      Ambiente: {parsedMeta.testedSystem}
+                    </Text>
+                  </View>
+                )}
+                {!!parsedMeta.screenTypes && (
+                  <View
+                    style={[
+                      styles.metaChip,
+                      { backgroundColor: palette.surfaceMuted },
+                    ]}
+                  >
+                    <Text style={[styles.metaChipText, { color: palette.text }]}>
+                      Dispositivo: {parsedMeta.screenTypes}
+                    </Text>
+                  </View>
+                )}
+              </View>
+            </GlassSurface>
+
+            {checkedItems.length > 0 && (
+              <GlassSurface
+                radius={20}
+                borderColor={palette.danger + "55"}
+                contentStyle={styles.sectionBody}
+              >
+                <Text style={[styles.sectionTitle, { color: palette.text }]}>
+                  Checklist QA ({checkedItems.length})
+                </Text>
+                {checkedItems.map((line, idx) => (
+                  <View
+                    key={`${idx}-${line.slice(0, 12)}`}
+                    style={styles.checkRow}
+                  >
+                    <Text
+                      style={[styles.checkBold, { color: palette.dangerText }]}
+                    >
+                      [x]
+                    </Text>
+                    <Text style={[styles.checkText, { color: palette.text }]}>
+                      {line.replace(/^(\[\s*x\s*\]|x\s)/i, "").trim()}
+                    </Text>
+                  </View>
+                ))}
+              </GlassSurface>
+            )}
+
+            {!!parsedMeta.bodyText && (
+              <GlassSurface radius={20} contentStyle={styles.sectionBody}>
+                <Text style={[styles.sectionTitle, { color: palette.text }]}>
+                  Descrição / Passos
+                </Text>
+                <Text style={[styles.descText, { color: palette.textMuted }]}>
+                  {parsedMeta.bodyText}
+                </Text>
+              </GlassSurface>
+            )}
+
+            {allImages.length > 0 && (
+              <GlassSurface radius={20} contentStyle={styles.sectionBody}>
+                <Text style={[styles.sectionTitle, { color: palette.text }]}>
+                  Prints e Imagens ({allImages.length})
+                </Text>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.galleryRow}
+                >
+                  {allImages.map((imgUrl, idx) => (
+                    <TouchableOpacity
+                      key={`${idx}-${imgUrl.slice(0, 40)}`}
+                      activeOpacity={0.85}
+                      onPress={() => setZoomIndex(idx)}
+                      style={[
+                        styles.thumbWrap,
+                        { borderColor: palette.glassBorder },
+                      ]}
+                    >
+                      <Image
+                        source={{ uri: imgUrl }}
+                        style={styles.thumbImg}
+                        resizeMode="cover"
+                      />
+                      <View style={styles.zoomBadge}>
+                        <ZoomIn size={13} color="#ffffff" />
+                      </View>
+                    </TouchableOpacity>
+                  ))}
+                </ScrollView>
+              </GlassSurface>
+            )}
+
+            {fileAttachments.length > 0 && (
+              <GlassSurface radius={20} contentStyle={styles.sectionBody}>
+                <Text style={[styles.sectionTitle, { color: palette.text }]}>
+                  Anexos e Relatórios ({fileAttachments.length})
+                </Text>
+                <View style={styles.fileList}>
+                  {fileAttachments.map((att) => {
+                    const isPdf =
+                      (att.mime_type || "").toLowerCase().includes("pdf") ||
+                      /\.pdf$/i.test(att.file_name || "");
+                    const isVideo =
+                      att.file_type === "video" ||
+                      (att.mime_type || "").toLowerCase().startsWith("video/") ||
+                      /\.(mp4|mov|webm)$/i.test(att.file_name || "");
+                    const sizeStr = formatFileSize(att.file_size);
+
+                    return (
+                      <TouchableOpacity
+                        key={att.id}
+                        activeOpacity={0.8}
+                        onPress={() => void handleOpenExternal(att.public_url)}
+                        style={[
+                          styles.fileRow,
+                          {
+                            backgroundColor: palette.surfaceMuted,
+                            borderColor: palette.glassBorder,
+                          },
+                        ]}
+                      >
+                        <View
+                          style={[
+                            styles.fileIconBox,
+                            {
+                              backgroundColor: isPdf
+                                ? palette.dangerSoft
+                                : isVideo
+                                ? palette.brandSoft
+                                : palette.skySoft,
+                            },
+                          ]}
+                        >
+                          {isPdf ? (
+                            <FileText size={18} color={palette.dangerText} />
+                          ) : isVideo ? (
+                            <Film size={18} color={palette.brand} />
+                          ) : (
+                            <Paperclip size={18} color={palette.skyText} />
+                          )}
+                        </View>
+                        <View style={styles.fileMeta}>
+                          <Text
+                            numberOfLines={1}
+                            style={[styles.fileName, { color: palette.text }]}
+                          >
+                            {att.file_name || "Anexo"}
+                          </Text>
+                          <Text
+                            style={[
+                              styles.fileSub,
+                              { color: palette.textMuted },
+                            ]}
+                          >
+                            {isPdf
+                              ? "Documento PDF"
+                              : isVideo
+                              ? "Vídeo"
+                              : "Arquivo"}
+                            {sizeStr ? ` • ${sizeStr}` : ""} • Toque para abrir
+                          </Text>
+                        </View>
+                        <Download size={17} color={palette.brand} />
+                      </TouchableOpacity>
+                    );
+                  })}
+                </View>
+              </GlassSurface>
+            )}
+
+            {(card.child_bugs?.length ?? 0) > 0 && (
+              <GlassSurface
+                radius={20}
+                borderColor={palette.danger + "55"}
+                contentStyle={styles.sectionBody}
+              >
+                <Text style={[styles.sectionTitle, { color: palette.text }]}>
+                  Bugs Vinculados ({card.child_bugs!.length})
+                </Text>
+                {card.child_bugs!.map((b) => (
+                  <TouchableOpacity
+                    key={b.id}
+                    onPress={() =>
+                      router.push(`/card/${encodeURIComponent(b.id)}`)
+                    }
+                    style={[
+                      styles.childBugRow,
+                      {
+                        backgroundColor: palette.dangerSoft,
+                        borderColor: palette.danger + "44",
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        styles.childBugCode,
+                        { color: palette.dangerText },
+                      ]}
+                    >
+                      #{b.azure_work_item_id ?? b.code}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={[styles.childBugTitle, { color: palette.text }]}
+                    >
+                      {b.title}
+                    </Text>
+                    <ChevronRight size={16} color={palette.textMuted} />
                   </TouchableOpacity>
                 ))}
-              </ScrollView>
-            </View>
-          )}
+              </GlassSurface>
+            )}
 
-          {/* Anexos (PDFs, Videos e Outros Arquivos) */}
-          {fileAttachments.length > 0 && (
-            <View
-              style={[
-                styles.sectionCard,
-                {
-                  backgroundColor: palette.surface,
-                  borderColor: palette.border,
-                },
-              ]}
-            >
+            <GlassSurface radius={20} contentStyle={styles.sectionBody}>
               <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                Anexos e Relatórios ({fileAttachments.length})
+                Comentários ({comments.length})
               </Text>
-              <View style={styles.fileList}>
-                {fileAttachments.map((att) => {
-                  const isPdf =
-                    (att.mime_type || "").toLowerCase().includes("pdf") ||
-                    /\.pdf$/i.test(att.file_name || "");
-                  const isVideo =
-                    att.file_type === "video" ||
-                    (att.mime_type || "").toLowerCase().startsWith("video/") ||
-                    /\.(mp4|mov|webm)$/i.test(att.file_name || "");
-                  const sizeStr = formatFileSize(att.file_size);
 
-                  return (
-                    <TouchableOpacity
-                      key={att.id}
-                      activeOpacity={0.8}
-                      onPress={() => void handleOpenExternal(att.public_url)}
+              {comments.length === 0 ? (
+                <Text
+                  style={[styles.emptyComments, { color: palette.textMuted }]}
+                >
+                  Nenhum comentário registrado ainda.
+                </Text>
+              ) : (
+                <View style={styles.commentList}>
+                  {comments.map((h) => (
+                    <View
+                      key={h.id}
                       style={[
-                        styles.fileRow,
+                        styles.commentBubble,
                         {
                           backgroundColor: palette.surfaceMuted,
-                          borderColor: palette.border,
+                          borderColor: palette.glassBorder,
+                        },
+                      ]}
+                    >
+                      <View style={styles.commentHead}>
+                        <Text
+                          style={[styles.commentAuthor, { color: palette.text }]}
+                        >
+                          {h.changed_by || "Equipe"}
+                        </Text>
+                        <Text
+                          style={[
+                            styles.commentTime,
+                            { color: palette.textMuted },
+                          ]}
+                        >
+                          {formatRelativeTime(h.created_at)}
+                        </Text>
+                      </View>
+                      <Text
+                        style={[styles.commentBody, { color: palette.text }]}
+                      >
+                        {h.summary}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              )}
+
+              <View style={styles.replyRow}>
+                <TextInput
+                  value={commentText}
+                  onChangeText={setCommentText}
+                  placeholder="Responder ao QA..."
+                  placeholderTextColor={palette.textMuted}
+                  multiline
+                  style={[
+                    styles.replyInput,
+                    {
+                      backgroundColor: palette.surfaceMuted,
+                      borderColor: palette.glassBorder,
+                      color: palette.text,
+                    },
+                  ]}
+                />
+                <TouchableOpacity
+                  disabled={sendingComment || !commentText.trim()}
+                  onPress={handleSubmitComment}
+                  style={[
+                    styles.replySendBtn,
+                    {
+                      backgroundColor: palette.brand,
+                      opacity: sendingComment || !commentText.trim() ? 0.5 : 1,
+                    },
+                  ]}
+                >
+                  {sendingComment ? (
+                    <ActivityIndicator size="small" color="#ffffff" />
+                  ) : (
+                    <Send size={17} color="#ffffff" />
+                  )}
+                </TouchableOpacity>
+              </View>
+            </GlassSurface>
+
+            {movements.length > 0 && (
+              <GlassSurface radius={20} contentStyle={styles.sectionBody}>
+                <Text style={[styles.sectionTitle, { color: palette.text }]}>
+                  Histórico Recente
+                </Text>
+                {movements.map((h) => (
+                  <View key={h.id} style={styles.histRow}>
+                    <Text
+                      style={[styles.histSummary, { color: palette.textMuted }]}
+                    >
+                      • {h.summary || h.action}{" "}
+                      {h.changed_by ? `(${h.changed_by})` : ""}
+                    </Text>
+                    <Text
+                      style={[styles.histTime, { color: palette.textMuted }]}
+                    >
+                      {formatRelativeTime(h.created_at)}
+                    </Text>
+                  </View>
+                ))}
+              </GlassSurface>
+            )}
+          </ScrollView>
+
+          {/* Floating Liquid Glass Bottom Action Bar */}
+          <View style={styles.bottomBarPad}>
+            <GlassSurface radius={22} strong contentStyle={styles.bottomBar}>
+              <LiquidButton
+                label="Corrigido • Enviar para QA"
+                onPress={handleSendToQa}
+                loading={movingToQa}
+                icon={<CheckCheck size={20} color="#ffffff" />}
+              />
+            </GlassSurface>
+          </View>
+        </KeyboardAvoidingView>
+
+        <Modal
+          visible={moveModalOpen}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setMoveModalOpen(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <GlassSurface radius={26} strong contentStyle={styles.modalSheet}>
+              <View style={styles.modalHeader}>
+                <Text style={[styles.modalTitle, { color: palette.text }]}>
+                  Mover para coluna
+                </Text>
+                <TouchableOpacity onPress={() => setMoveModalOpen(false)}>
+                  <X size={22} color={palette.textMuted} />
+                </TouchableOpacity>
+              </View>
+              <ScrollView contentContainerStyle={styles.modalList}>
+                {columns.map((col) => {
+                  const isCurrent = col.id === card.column_id;
+                  return (
+                    <TouchableOpacity
+                      key={col.id}
+                      onPress={() => void handleMoveToColumn(col.id)}
+                      style={[
+                        styles.modalColRow,
+                        {
+                          backgroundColor: isCurrent
+                            ? palette.brandSoft
+                            : palette.surfaceMuted,
+                          borderColor: isCurrent
+                            ? palette.brand
+                            : palette.glassBorder,
                         },
                       ]}
                     >
                       <View
                         style={[
-                          styles.fileIconBox,
-                          {
-                            backgroundColor: isPdf
-                              ? palette.dangerSoft
-                              : isVideo
-                              ? palette.brandSoft
-                              : palette.skySoft,
-                          },
+                          styles.modalDot,
+                          { backgroundColor: col.color || palette.brand },
+                        ]}
+                      />
+                      <Text
+                        style={[
+                          styles.modalColTitle,
+                          { color: isCurrent ? palette.brand : palette.text },
                         ]}
                       >
-                        {isPdf ? (
-                          <FileText size={18} color={palette.dangerText} />
-                        ) : isVideo ? (
-                          <Film size={18} color={palette.brand} />
-                        ) : (
-                          <Paperclip size={18} color={palette.skyText} />
-                        )}
-                      </View>
-                      <View style={styles.fileMeta}>
+                        {col.title}
+                      </Text>
+                      {isCurrent && (
                         <Text
-                          numberOfLines={1}
-                          style={[styles.fileName, { color: palette.text }]}
+                          style={[styles.currentTag, { color: palette.brand }]}
                         >
-                          {att.file_name || "Anexo"}
+                          Atual
                         </Text>
-                        <Text
-                          style={[
-                            styles.fileSub,
-                            { color: palette.textMuted },
-                          ]}
-                        >
-                          {isPdf
-                            ? "Documento PDF"
-                            : isVideo
-                            ? "Vídeo"
-                            : "Arquivo"}
-                          {sizeStr ? ` • ${sizeStr}` : ""} • Toque para abrir
-                        </Text>
-                      </View>
-                      <Download size={17} color={palette.brand} />
+                      )}
                     </TouchableOpacity>
                   );
                 })}
-              </View>
-            </View>
-          )}
-
-          {/* Bugs vinculados */}
-          {(card.child_bugs?.length ?? 0) > 0 && (
-            <View
-              style={[
-                styles.sectionCard,
-                {
-                  backgroundColor: palette.surface,
-                  borderColor: palette.danger + "44",
-                },
-              ]}
-            >
-              <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                Bugs Vinculados ({card.child_bugs!.length})
-              </Text>
-              {card.child_bugs!.map((b) => (
-                <TouchableOpacity
-                  key={b.id}
-                  onPress={() =>
-                    router.push(`/card/${encodeURIComponent(b.id)}`)
-                  }
-                  style={[
-                    styles.childBugRow,
-                    {
-                      backgroundColor: palette.dangerSoft,
-                      borderColor: palette.danger + "44",
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      styles.childBugCode,
-                      { color: palette.dangerText },
-                    ]}
-                  >
-                    #{b.azure_work_item_id ?? b.code}
-                  </Text>
-                  <Text
-                    numberOfLines={1}
-                    style={[styles.childBugTitle, { color: palette.text }]}
-                  >
-                    {b.title}
-                  </Text>
-                  <ChevronRight size={16} color={palette.textMuted} />
-                </TouchableOpacity>
-              ))}
-            </View>
-          )}
-
-          {/* Comentarios */}
-          <View
-            style={[
-              styles.sectionCard,
-              { backgroundColor: palette.surface, borderColor: palette.border },
-            ]}
-          >
-            <Text style={[styles.sectionTitle, { color: palette.text }]}>
-              Comentários ({comments.length})
-            </Text>
-
-            {comments.length === 0 ? (
-              <Text
-                style={[styles.emptyComments, { color: palette.textMuted }]}
-              >
-                Nenhum comentário registrado ainda.
-              </Text>
-            ) : (
-              <View style={styles.commentList}>
-                {comments.map((h) => (
-                  <View
-                    key={h.id}
-                    style={[
-                      styles.commentBubble,
-                      {
-                        backgroundColor: palette.surfaceMuted,
-                        borderColor: palette.border,
-                      },
-                    ]}
-                  >
-                    <View style={styles.commentHead}>
-                      <Text
-                        style={[styles.commentAuthor, { color: palette.text }]}
-                      >
-                        {h.changed_by || "Equipe"}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.commentTime,
-                          { color: palette.textMuted },
-                        ]}
-                      >
-                        {formatRelativeTime(h.created_at)}
-                      </Text>
-                    </View>
-                    <Text style={[styles.commentBody, { color: palette.text }]}>
-                      {h.summary}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            )}
-
-            <View style={styles.replyRow}>
-              <TextInput
-                value={commentText}
-                onChangeText={setCommentText}
-                placeholder="Responder ao QA..."
-                placeholderTextColor={palette.textMuted}
-                multiline
-                style={[
-                  styles.replyInput,
-                  {
-                    backgroundColor: palette.bg,
-                    borderColor: palette.border,
-                    color: palette.text,
-                  },
-                ]}
-              />
-              <TouchableOpacity
-                disabled={sendingComment || !commentText.trim()}
-                onPress={handleSubmitComment}
-                style={[
-                  styles.replySendBtn,
-                  {
-                    backgroundColor: palette.brand,
-                    opacity: sendingComment || !commentText.trim() ? 0.5 : 1,
-                  },
-                ]}
-              >
-                {sendingComment ? (
-                  <ActivityIndicator size="small" color="#ffffff" />
-                ) : (
-                  <Send size={17} color="#ffffff" />
-                )}
-              </TouchableOpacity>
-            </View>
+              </ScrollView>
+            </GlassSurface>
           </View>
+        </Modal>
 
-          {/* Historico resumido */}
-          {movements.length > 0 && (
-            <View
-              style={[
-                styles.sectionCard,
-                {
-                  backgroundColor: palette.surface,
-                  borderColor: palette.border,
-                },
-              ]}
-            >
-              <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                Histórico Recente
-              </Text>
-              {movements.map((h) => (
-                <View key={h.id} style={styles.histRow}>
-                  <Text
-                    style={[styles.histSummary, { color: palette.textMuted }]}
-                  >
-                    • {h.summary || h.action}{" "}
-                    {h.changed_by ? `(${h.changed_by})` : ""}
-                  </Text>
-                  <Text style={[styles.histTime, { color: palette.textMuted }]}>
-                    {formatRelativeTime(h.created_at)}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          )}
-        </ScrollView>
-
-        {/* Barra inferior fixa */}
-        <View
-          style={[
-            styles.bottomBar,
-            {
-              backgroundColor: palette.surface,
-              borderTopColor: palette.border,
-            },
-          ]}
+        <Modal
+          visible={Boolean(activeZoomUrl)}
+          transparent
+          animationType="fade"
+          onRequestClose={() => setZoomIndex(null)}
         >
-          <TouchableOpacity
-            activeOpacity={0.85}
-            disabled={movingToQa}
-            onPress={handleSendToQa}
-            style={[
-              styles.ctaBtn,
-              {
-                backgroundColor: palette.brand,
-                opacity: movingToQa ? 0.7 : 1,
-              },
-            ]}
-          >
-            {movingToQa ? (
-              <ActivityIndicator color="#ffffff" />
-            ) : (
-              <>
-                <CheckCheck size={20} color="#ffffff" />
-                <Text style={styles.ctaText}>Corrigido • Enviar para QA</Text>
-              </>
-            )}
-          </TouchableOpacity>
-        </View>
-      </KeyboardAvoidingView>
-
-      {/* Modal Mover Coluna */}
-      <Modal
-        visible={moveModalOpen}
-        transparent
-        animationType="slide"
-        onRequestClose={() => setMoveModalOpen(false)}
-      >
-        <View style={styles.modalBackdrop}>
-          <View
-            style={[
-              styles.modalSheet,
-              {
-                backgroundColor: palette.surface,
-                borderColor: palette.border,
-              },
-            ]}
-          >
-            <View style={styles.modalHeader}>
-              <Text style={[styles.modalTitle, { color: palette.text }]}>
-                Mover para coluna
+          <View style={styles.zoomOverlay}>
+            <View style={styles.zoomTopRow}>
+              <Text style={styles.zoomCounter}>
+                {(zoomIndex ?? 0) + 1} / {allImages.length}
               </Text>
-              <TouchableOpacity onPress={() => setMoveModalOpen(false)}>
-                <X size={22} color={palette.textMuted} />
-              </TouchableOpacity>
-            </View>
-            <ScrollView contentContainerStyle={styles.modalList}>
-              {columns.map((col) => {
-                const isCurrent = col.id === card.column_id;
-                return (
+              <View style={styles.zoomRightActions}>
+                {activeZoomUrl && !activeZoomUrl.startsWith("data:") && (
                   <TouchableOpacity
-                    key={col.id}
-                    onPress={() => void handleMoveToColumn(col.id)}
-                    style={[
-                      styles.modalColRow,
-                      {
-                        backgroundColor: isCurrent
-                          ? palette.brandSoft
-                          : palette.surfaceMuted,
-                        borderColor: isCurrent ? palette.brand : palette.border,
-                      },
-                    ]}
+                    onPress={() => void handleOpenExternal(activeZoomUrl)}
+                    style={styles.zoomActionBtn}
                   >
-                    <View
-                      style={[
-                        styles.modalDot,
-                        { backgroundColor: col.color || palette.brand },
-                      ]}
-                    />
-                    <Text
-                      style={[
-                        styles.modalColTitle,
-                        { color: isCurrent ? palette.brand : palette.text },
-                      ]}
-                    >
-                      {col.title}
-                    </Text>
-                    {isCurrent && (
-                      <Text
-                        style={[styles.currentTag, { color: palette.brand }]}
-                      >
-                        Atual
-                      </Text>
-                    )}
+                    <ExternalLink size={20} color="#ffffff" />
                   </TouchableOpacity>
-                );
-              })}
-            </ScrollView>
-          </View>
-        </View>
-      </Modal>
-
-      {/* Modal Zoom da Imagem */}
-      <Modal
-        visible={Boolean(activeZoomUrl)}
-        transparent
-        animationType="fade"
-        onRequestClose={() => setZoomIndex(null)}
-      >
-        <View style={styles.zoomOverlay}>
-          <View style={styles.zoomTopRow}>
-            <Text style={styles.zoomCounter}>
-              {(zoomIndex ?? 0) + 1} / {allImages.length}
-            </Text>
-            <View style={styles.zoomRightActions}>
-              {activeZoomUrl && !activeZoomUrl.startsWith("data:") && (
+                )}
                 <TouchableOpacity
-                  onPress={() => void handleOpenExternal(activeZoomUrl)}
+                  onPress={() => setZoomIndex(null)}
                   style={styles.zoomActionBtn}
                 >
-                  <ExternalLink size={20} color="#ffffff" />
+                  <X size={24} color="#ffffff" />
                 </TouchableOpacity>
-              )}
-              <TouchableOpacity
-                onPress={() => setZoomIndex(null)}
-                style={styles.zoomActionBtn}
-              >
-                <X size={24} color="#ffffff" />
-              </TouchableOpacity>
+              </View>
             </View>
+            {activeZoomUrl && (
+              <Image
+                source={{ uri: activeZoomUrl }}
+                style={styles.zoomImage}
+                resizeMode="contain"
+              />
+            )}
           </View>
-          {activeZoomUrl && (
-            <Image
-              source={{ uri: activeZoomUrl }}
-              style={styles.zoomImage}
-              resizeMode="contain"
-            />
-          )}
-        </View>
-      </Modal>
-    </SafeAreaView>
+        </Modal>
+      </SafeAreaView>
+    </LiquidBackground>
   );
 }
 
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   flex: { flex: 1 },
+  topBarPad: {
+    paddingHorizontal: 14,
+    paddingTop: 8,
+  },
   topBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderBottomWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 9,
     gap: 8,
   },
   backBtn: {
     width: 38,
     height: 38,
-    borderRadius: 11,
+    borderRadius: 12,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -1025,19 +953,17 @@ const styles = StyleSheet.create({
   iconActionBtn: {
     width: 38,
     height: 38,
-    borderRadius: 11,
+    borderRadius: 12,
     alignItems: "center",
     justifyContent: "center",
   },
   scroll: {
-    padding: 16,
+    padding: 14,
     gap: 12,
     paddingBottom: 24,
   },
-  sectionCard: {
-    borderRadius: 16,
-    borderWidth: 1,
-    padding: 14,
+  sectionBody: {
+    padding: 15,
     gap: 10,
   },
   badgeRow: {
@@ -1070,7 +996,7 @@ const styles = StyleSheet.create({
     gap: 5,
     paddingHorizontal: 9,
     paddingVertical: 5,
-    borderRadius: 8,
+    borderRadius: 9,
   },
   metaChipText: {
     fontSize: 12,
@@ -1158,7 +1084,7 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 10,
     paddingVertical: 9,
-    borderRadius: 10,
+    borderRadius: 11,
     borderWidth: 1,
   },
   childBugCode: {
@@ -1234,35 +1160,22 @@ const styles = StyleSheet.create({
   histTime: {
     fontSize: 11,
   },
+  bottomBarPad: {
+    paddingHorizontal: 14,
+    paddingBottom: 10,
+  },
   bottomBar: {
-    paddingHorizontal: 16,
-    paddingVertical: 12,
-    borderTopWidth: 1,
-  },
-  ctaBtn: {
-    minHeight: 48,
-    borderRadius: 14,
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: 8,
-  },
-  ctaText: {
-    color: "#ffffff",
-    fontSize: 15,
-    fontWeight: "800",
+    padding: 8,
   },
   modalBackdrop: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.5)",
+    backgroundColor: "rgba(0,0,0,0.45)",
     justifyContent: "flex-end",
+    padding: 12,
   },
   modalSheet: {
-    borderTopLeftRadius: 22,
-    borderTopRightRadius: 22,
-    borderWidth: 1,
     padding: 18,
-    maxHeight: "70%",
+    maxHeight: 480,
     gap: 12,
   },
   modalHeader: {
@@ -1276,14 +1189,14 @@ const styles = StyleSheet.create({
   },
   modalList: {
     gap: 8,
-    paddingBottom: 18,
+    paddingBottom: 12,
   },
   modalColRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: 10,
     padding: 13,
-    borderRadius: 12,
+    borderRadius: 13,
     borderWidth: 1,
   },
   modalDot: {
