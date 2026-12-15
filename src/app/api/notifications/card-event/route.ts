@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { getSessionUserFromRequest, serverDb, type QaUserRow } from "@/lib/auth";
+import { sendExpoPushToUsers } from "@/lib/expo-push";
 import type { QaDeveloper } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -248,6 +249,19 @@ export async function POST(req: Request) {
       .from("qa_notifications")
       .insert(rows);
     if (insErr) throw insErr;
+
+    await Promise.allSettled(
+      rows.map((r) =>
+        sendExpoPushToUsers([r.user_id], {
+          title: r.title,
+          body: r.message,
+          data: {
+            card_id: cardId,
+            card_code: body.card_code ?? null,
+          },
+        })
+      )
+    );
 
     return NextResponse.json(
       { ok: true, created_count: rows.length },

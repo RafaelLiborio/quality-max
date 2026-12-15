@@ -42,11 +42,13 @@ export async function POST(req: Request) {
       email?: unknown;
       password?: unknown;
       remember_me?: unknown;
+      include_token?: unknown;
     };
     const email =
       typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
     const password = typeof body.password === "string" ? body.password : "";
     const rememberMe = Boolean(body.remember_me);
+    const includeToken = Boolean(body.include_token);
 
     if (!email || !password) {
       return NextResponse.json(
@@ -143,7 +145,9 @@ export async function POST(req: Request) {
     user.last_login_at = now;
 
     const res = NextResponse.json(
-      { ok: true, user: toPublicUser(user) },
+      includeToken
+        ? { ok: true, user: toPublicUser(user), token }
+        : { ok: true, user: toPublicUser(user) },
       { headers: { "Cache-Control": "no-store" } }
     );
     res.headers.append(

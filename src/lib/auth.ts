@@ -244,10 +244,18 @@ export function getAuthCookieFromRequest(req: Request): string | null {
   return null;
 }
 
+export function getBearerTokenFromRequest(req: Request): string | null {
+  const authHeader = req.headers.get("authorization");
+  if (!authHeader) return null;
+  const match = /^Bearer\s+(.+)$/i.exec(authHeader.trim());
+  return match?.[1]?.trim() || null;
+}
+
 export async function getSessionUserFromRequest(
   req: Request
 ): Promise<QaUserRow | null> {
-  const token = getAuthCookieFromRequest(req);
+  const token =
+    getBearerTokenFromRequest(req) ?? getAuthCookieFromRequest(req);
   const parsed = verifyAuthSessionToken(token);
   if (!parsed.valid) return null;
 
