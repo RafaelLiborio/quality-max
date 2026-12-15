@@ -42,8 +42,8 @@ jobs:
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           mkdir -p ~/.gradle/init.d
           cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
-          def useGoogleMirror = { repo ->
-            if (repo instanceof MavenArtifactRepository && repo.name == "MavenRepo") {
+          def rewriteMavenCentral = { repo ->
+            if (repo instanceof MavenArtifactRepository) {
               def urlStr = repo.url.toString()
               if (urlStr.contains("repo.maven.apache.org") || urlStr.contains("repo1.maven.org")) {
                 repo.setUrl("https://maven-central.storage-download.googleapis.com/maven2/")
@@ -51,22 +51,15 @@ jobs:
             }
           }
 
-          gradle.settingsEvaluated { settings ->
-            settings.pluginManagement.repositories.all(useGoogleMirror)
-            settings.dependencyResolutionManagement.repositories.all(useGoogleMirror)
+          gradle.beforeSettings { settings ->
+            settings.pluginManagement.repositories.all(rewriteMavenCentral)
+            settings.dependencyResolutionManagement.repositories.all(rewriteMavenCentral)
+            settings.buildscript.repositories.all(rewriteMavenCentral)
           }
 
-          gradle.allprojects { proj ->
-            proj.buildscript.repositories.all(useGoogleMirror)
-            proj.buildscript.repositories.maven {
-              name = "MavenCentralFallback"
-              url = uri("https://repo.maven.apache.org/maven2/")
-            }
-            proj.repositories.all(useGoogleMirror)
-            proj.repositories.maven {
-              name = "MavenCentralFallback"
-              url = uri("https://repo.maven.apache.org/maven2/")
-            }
+          gradle.beforeProject { proj ->
+            proj.buildscript.repositories.all(rewriteMavenCentral)
+            proj.repositories.all(rewriteMavenCentral)
           }
           EOF
 
@@ -94,7 +87,7 @@ jobs:
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --max-workers=2 --stacktrace 2>&1 | tee /tmp/gradle-build.log
+          ./gradlew assembleRelease --no-daemon --max-workers=2 2>&1 | tee /tmp/gradle-build.log
 
       - name: Post failure diagnostics on commit
         if: failure()
