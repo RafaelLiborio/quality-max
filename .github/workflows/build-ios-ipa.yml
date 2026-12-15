@@ -1,0 +1,127 @@
+name: Build iOS IPA (Quality Max Dev)
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "mobile/**"
+      - ".github/workflows/build-ios-ipa.yml"
+
+permissions:
+  contents: write
+
+jobs:
+  build-ipa:
+    name: Build QualityMaxDev.ipa
+    runs-on: macos-15
+    env:
+      EXPO_PUBLIC_API_URL: https://quality-max.vercel.app
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+          cache-dependency-path: mobile/package-lock.json
+
+      - name: Show Xcode and CocoaPods versions
+        run: |
+          xcodebuild -version
+          pod --version
+
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: npm ci --no-audit --no-fund
+
+      - name: Prebuild iOS project
+        working-directory: mobile
+        run: |
+          npx expo prebuild --platform ios --clean
+          cd ios
+          if [ ! -d "Pods" ]; then
+            pod install
+          fi
+          echo "export NODE_BINARY=$(command -v node)" > .xcode.env.local
+
+      - name: Build iOS Release (.app)
+        working-directory: mobile/ios
+        shell: bash
+        run: |
+          set -euo pipefail
+          WORKSPACE=$(ls -d *.xcworkspace | head -n 1)
+          SCHEME=$(basename "$WORKSPACE" .xcworkspace)
+          echo "Using workspace=$WORKSPACE scheme=$SCHEME"
+          xcodebuild \
+            -workspace "$WORKSPACE" \
+            -scheme "$SCHEME" \
+            -configuration Release \
+            -sdk iphoneos \
+            -derivedDataPath build \
+            CODE_SIGNING_ALLOWED=NO \
+            CODE_SIGNING_REQUIRED=NO \
+            CODE_SIGN_IDENTITY="" \
+            DEVELOPMENT_TEAM="" \
+            ONLY_ACTIVE_ARCH=NO \
+            build 2>&1 | tee /tmp/xcode-build.log
+
+      - name: Package unsigned QualityMaxDev.ipa
+        working-directory: mobile/ios
+        shell: bash
+        run: |
+          set -euo pipefail
+          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -n 1)
+          if [ -z "$APP_PATH" ] || [ ! -d "$APP_PATH" ]; then
+            echo "Erro: pacote .app não encontrado em Release-iphoneos"
+            exit 1
+          fi
+          echo "Found app bundle: $APP_PATH"
+          ls -lh "$APP_PATH"
+          if [ ! -f "$APP_PATH/main.jsbundle" ]; then
+            echo "Erro: main.jsbundle ausente dentro de $APP_PATH"
+            exit 1
+          fi
+          rm -rf build/Payload ../QualityMaxDev.ipa
+          mkdir -p build/Payload
+          cp -R "$APP_PATH" build/Payload/
+          (cd build && zip -qr ../../QualityMaxDev.ipa Payload)
+          ls -lh ../QualityMaxDev.ipa
+
+      - name: Post failure diagnostics on commit
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "### Falha no Build iOS IPA (\`${{ github.run_id }}\`)"
+            echo ""
+            echo '```text'
+            tail -n 120 /tmp/xcode-build.log 2>/dev/null || echo "Log /tmp/xcode-build.log não gerado."
+            echo '```'
+          } > /tmp/fail-ios-comment.md
+          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@/tmp/fail-ios-comment.md || true
+
+      - name: Upload IPA workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: QualityMaxDev-ipa
+          path: mobile/QualityMaxDev.ipa
+          retention-days: 30
+
+      - name: Publish IPA to GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view ios-preview >/dev/null 2>&1; then
+            gh release upload ios-preview mobile/QualityMaxDev.ipa --clobber
+          else
+            gh release create ios-preview mobile/QualityMaxDev.ipa \
+              --title "Quality Max Dev — iOS IPA (Preview)" \
+              --notes "Pacote IPA do Quality Max Dev (conectado em https://quality-max.vercel.app). Requer assinatura local (Sideloadly / AltStore) ou perfil Developer para instalar no iPhone." \
+              --prerelease
+          fi
