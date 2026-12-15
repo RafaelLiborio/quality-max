@@ -722,6 +722,10 @@ function BoardsWorkspaceInner() {
           res.cardsPushed > 0
             ? `, ${res.cardsPushed} enviado(s)/atualizado(s) no DevOps`
             : ""
+        }${
+          (res.cardsUnlinked ?? 0) > 0
+            ? `, ${res.cardsUnlinked} vínculo(s) excluído(s) no DevOps limpo(s)`
+            : ""
         }.`
       );
     } catch (err) {

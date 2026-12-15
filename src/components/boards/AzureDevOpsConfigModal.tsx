@@ -4,6 +4,7 @@ import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   CheckCircle2,
+  Clock,
   CloudCog,
   ExternalLink,
   Eye,
@@ -190,6 +191,10 @@ export function AzureDevOpsConfigModal({
         }${
           result.cardsPushed > 0
             ? `, ${result.cardsPushed} enviado(s)/atualizado(s) no DevOps`
+            : ""
+        }${
+          (result.cardsUnlinked ?? 0) > 0
+            ? `, ${result.cardsUnlinked} vínculo(s) excluído(s) no DevOps limpo(s)`
             : ""
         }.`
       );
@@ -546,6 +551,27 @@ export function AzureDevOpsConfigModal({
                   )}
                 </div>
               )}
+
+              {/* Sincronização automática */}
+              <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-sky-200/80 bg-sky-50/60 px-3.5 py-2.5 text-xs dark:border-sky-900/60 dark:bg-sky-950/25">
+                <div className="flex items-center gap-2 text-[var(--gmax-text)]">
+                  <Clock className="h-4 w-4 shrink-0 text-sky-600 dark:text-sky-400" />
+                  <span>
+                    <strong>Sincronização automática:</strong> todo dia às{" "}
+                    <strong>00:00</strong> e às <strong>12:00</strong> (Horário de Brasília)
+                  </span>
+                </div>
+                <span
+                  className={cn(
+                    "rounded-full border px-2 py-0.5 text-[10.5px] font-bold",
+                    enabled && config?.has_token
+                      ? "border-emerald-200 bg-emerald-50 text-emerald-700 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-300"
+                      : "border-amber-200 bg-amber-50 text-amber-700 dark:border-amber-800 dark:bg-amber-950/60 dark:text-amber-300"
+                  )}
+                >
+                  {enabled && config?.has_token ? "Ativa" : "Aguardando ativação"}
+                </span>
+              </div>
 
               {/* Última sincronização */}
               {config?.last_synced_at && (

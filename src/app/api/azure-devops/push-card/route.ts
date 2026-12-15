@@ -4,6 +4,7 @@ import {
   createAzureWorkItemFromCard,
   fetchAzureBoardMetadata,
   fetchAzureProjectMembers,
+  isAzureWorkItemNotFoundError,
   loadAzureSettingsRow,
   resolveEffectivePat,
   syncLocalAttachmentsToAzureWorkItem,
@@ -121,101 +122,134 @@ export async function POST(req: Request) {
 
     // Qualquer card ou bug já vinculado ao Azure DevOps (originado aqui ou no DevOps) sincroniza alterações/colunas/anexos
     if (card.azure_work_item_id != null) {
-      if (mode === "attachments_only") {
-        const { data: localAtts } = await supabase
-          .from("qa_board_card_attachments")
-          .select("id, file_name, public_url, storage_path")
-          .eq("card_id", card.id);
-        const attachmentsUploaded =
-          localAtts && localAtts.length > 0
-            ? await syncLocalAttachmentsToAzureWorkItem({
-                config,
-                pat,
-                workItemId: card.azure_work_item_id,
-                attachments: localAtts as Pick<
-                  QaBoardCardAttachment,
-                  "id" | "file_name" | "public_url" | "storage_path"
-                >[],
-              })
-            : 0;
+      try {
+        if (mode === "attachments_only") {
+          const { data: localAtts } = await supabase
+            .from("qa_board_card_attachments")
+            .select("id, file_name, public_url, storage_path")
+            .eq("card_id", card.id);
+          const attachmentsUploaded =
+            localAtts && localAtts.length > 0
+              ? await syncLocalAttachmentsToAzureWorkItem({
+                  config,
+                  pat,
+                  workItemId: card.azure_work_item_id,
+                  attachments: localAtts as Pick<
+                    QaBoardCardAttachment,
+                    "id" | "file_name" | "public_url" | "storage_path"
+                  >[],
+                })
+              : 0;
 
-        await supabase
+          await supabase
+            .from("qa_board_cards")
+            .update({ azure_synced_at: now, updated_at: now })
+            .eq("id", card.id);
+
+          return NextResponse.json({
+            ok: true,
+            updated: true,
+            attachmentsUploaded,
+            azure_work_item_id: card.azure_work_item_id,
+            azure_work_item_url: card.azure_work_item_url,
+          });
+        }
+
+        const updated = await updateAzureWorkItemFromQualityMaxCard({
+          config,
+          pat,
+          boardMeta,
+          card,
+          targetColumn: (colData as QaBoardColumn | null) ?? null,
+          assignedEmail,
+          mode,
+        });
+
+        const { error: updErr } = await supabase
           .from("qa_board_cards")
-          .update({ azure_synced_at: now, updated_at: now })
+          .update({
+            azure_state: updated.state,
+            azure_board_column: updated.boardColumn,
+            azure_rev: updated.rev,
+            azure_synced_at: now,
+            updated_at: now,
+          })
           .eq("id", card.id);
+        if (updErr) throw updErr;
+
+        await supabase.from("qa_board_card_history").insert({
+          card_id: card.id,
+          action: "devops",
+          summary:
+            mode === "column_only"
+              ? `Coluna atualizada no Azure DevOps (#${updated.id} → ${
+                  updated.boardColumn || updated.state
+                })`
+              : `Atualizado no Azure DevOps (#${updated.id})`,
+          developer_id: card.developer_id,
+        });
+
+        let attachmentsUploaded = 0;
+        if (mode !== "column_only") {
+          const { data: localAtts } = await supabase
+            .from("qa_board_card_attachments")
+            .select("id, file_name, public_url, storage_path")
+            .eq("card_id", card.id);
+          if (localAtts && localAtts.length > 0) {
+            attachmentsUploaded = await syncLocalAttachmentsToAzureWorkItem({
+              config,
+              pat,
+              workItemId: updated.id,
+              attachments: localAtts as Pick<
+                QaBoardCardAttachment,
+                "id" | "file_name" | "public_url" | "storage_path"
+              >[],
+            }).catch(() => 0);
+          }
+        }
 
         return NextResponse.json({
           ok: true,
           updated: true,
           attachmentsUploaded,
-          azure_work_item_id: card.azure_work_item_id,
-          azure_work_item_url: card.azure_work_item_url,
-        });
-      }
-
-      const updated = await updateAzureWorkItemFromQualityMaxCard({
-        config,
-        pat,
-        boardMeta,
-        card,
-        targetColumn: (colData as QaBoardColumn | null) ?? null,
-        assignedEmail,
-        mode,
-      });
-
-      const { error: updErr } = await supabase
-        .from("qa_board_cards")
-        .update({
+          azure_work_item_id: updated.id,
+          azure_work_item_url: updated.url,
+          azure_work_item_type: updated.workItemType,
           azure_state: updated.state,
           azure_board_column: updated.boardColumn,
-          azure_rev: updated.rev,
-          azure_synced_at: now,
-          updated_at: now,
-        })
-        .eq("id", card.id);
-      if (updErr) throw updErr;
+        });
+      } catch (pushErr) {
+        if (isAzureWorkItemNotFoundError(pushErr)) {
+          const prevId = card.azure_work_item_id;
+          await supabase
+            .from("qa_board_cards")
+            .update({
+              azure_work_item_id: null,
+              azure_work_item_url: null,
+              azure_state: null,
+              azure_board_column: null,
+              azure_rev: null,
+              azure_origin: "local",
+              azure_synced_at: now,
+            })
+            .eq("id", card.id);
 
-      await supabase.from("qa_board_card_history").insert({
-        card_id: card.id,
-        action: "devops",
-        summary:
-          mode === "column_only"
-            ? `Coluna atualizada no Azure DevOps (#${updated.id} → ${
-                updated.boardColumn || updated.state
-              })`
-            : `Atualizado no Azure DevOps (#${updated.id})`,
-        developer_id: card.developer_id,
-      });
+          await supabase.from("qa_board_card_history").insert({
+            card_id: card.id,
+            action: "devops",
+            summary: `Vínculo com Azure DevOps #${prevId} removido automaticamente (item excluído ou inacessível no DevOps)`,
+            developer_id: card.developer_id,
+          });
 
-      let attachmentsUploaded = 0;
-      if (mode !== "column_only") {
-        const { data: localAtts } = await supabase
-          .from("qa_board_card_attachments")
-          .select("id, file_name, public_url, storage_path")
-          .eq("card_id", card.id);
-        if (localAtts && localAtts.length > 0) {
-          attachmentsUploaded = await syncLocalAttachmentsToAzureWorkItem({
-            config,
-            pat,
-            workItemId: updated.id,
-            attachments: localAtts as Pick<
-              QaBoardCardAttachment,
-              "id" | "file_name" | "public_url" | "storage_path"
-            >[],
-          }).catch(() => 0);
+          return NextResponse.json({
+            ok: true,
+            unlinked: true,
+            reason: "work_item_deleted",
+            previous_azure_work_item_id: prevId,
+          });
         }
+        throw pushErr;
       }
-
-      return NextResponse.json({
-        ok: true,
-        updated: true,
-        attachmentsUploaded,
-        azure_work_item_id: updated.id,
-        azure_work_item_url: updated.url,
-        azure_work_item_type: updated.workItemType,
-        azure_state: updated.state,
-        azure_board_column: updated.boardColumn,
-      });
     }
 
     const created = await createAzureWorkItemFromCard({

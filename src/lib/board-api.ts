@@ -1543,6 +1543,7 @@ export async function syncAzureDevOpsBoardClient(opts?: {
   cardsImported: number;
   cardsUpdated: number;
   cardsPushed: number;
+  cardsUnlinked?: number;
   attachmentsImported?: number;
   screensLinked?: number;
 }> {
@@ -1567,6 +1568,8 @@ export async function pushBoardCardToAzureDevOps(
   ok: boolean;
   skipped?: boolean;
   updated?: boolean;
+  unlinked?: boolean;
+  previous_azure_work_item_id?: number | null;
   attachmentsUploaded?: number;
   reason?: string;
   azure_work_item_id?: number;
