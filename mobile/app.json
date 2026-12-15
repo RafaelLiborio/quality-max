@@ -41,7 +41,6 @@
           "color": "#4C38AB"
         }
       ],
-      "expo-font",
       "expo-asset"
     ],
     "experiments": {

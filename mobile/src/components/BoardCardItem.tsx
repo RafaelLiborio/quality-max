@@ -1,9 +1,23 @@
-import React from "react";
-import { StyleSheet, Text, TouchableOpacity, View } from "react-native";
-import { Ionicons } from "@expo/vector-icons";
+import React, { useMemo } from "react";
+import { Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
+import {
+  AlertTriangle,
+  Bug,
+  Clock,
+  FileText,
+  MessageSquare,
+  Paperclip,
+} from "lucide-react-native";
 import { useAuth } from "@/context/AuthContext";
 import type { QaBoardCard, QaBoardColumn, QaDeveloper } from "@/types";
-import { getDeadlineBadgeInfo, isRejectedColumnTitle } from "@/utils/text";
+import {
+  extractInlineImageUrls,
+  getDeadlineBadgeInfo,
+  isImageAttachment,
+  isRejectedColumnTitle,
+  parseQaMetadataAndBody,
+  resolveMediaUrl,
+} from "@/utils/text";
 
 interface BoardCardItemProps {
   card: QaBoardCard;
@@ -27,8 +41,26 @@ export function BoardCardItem({
   const commentCount = (card.history ?? []).filter(
     (h) => h.action === "comentario"
   ).length;
-  const attachmentCount = (card.attachments ?? []).length;
   const childBugs = card.child_bugs ?? [];
+
+  const { previewText, previewImageUrl, nonImageCount, totalAttachmentCount } =
+    useMemo(() => {
+      const parsed = parseQaMetadataAndBody(card.description);
+      const inlineImgs = extractInlineImageUrls(card.description);
+      const atts = card.attachments ?? [];
+      const attImages = atts
+        .filter((a) => isImageAttachment(a))
+        .map((a) => resolveMediaUrl(a.public_url))
+        .filter(Boolean);
+      const firstImg = attImages[0] || inlineImgs[0] || null;
+      const fileAtts = atts.filter((a) => !isImageAttachment(a));
+      return {
+        previewText: parsed.bodyText,
+        previewImageUrl: firstImg,
+        nonImageCount: fileAtts.length,
+        totalAttachmentCount: atts.length + inlineImgs.length,
+      };
+    }, [card.description, card.attachments]);
 
   return (
     <TouchableOpacity
@@ -38,11 +70,12 @@ export function BoardCardItem({
         styles.card,
         {
           backgroundColor: palette.surface,
-          borderColor: isRejected || isBug ? palette.danger + "55" : palette.border,
+          borderColor:
+            isRejected || isBug ? palette.danger + "55" : palette.border,
         },
       ]}
     >
-      {/* Linha superior: Tipo + Azure + Tela */}
+      {/* Linha superior: Tipo + Azure + Coluna + Tela */}
       <View style={styles.topRow}>
         <View
           style={[
@@ -52,11 +85,11 @@ export function BoardCardItem({
             },
           ]}
         >
-          <Ionicons
-            name={isBug ? "bug-outline" : "document-text-outline"}
-            size={12}
-            color={isBug ? palette.dangerText : palette.brand}
-          />
+          {isBug ? (
+            <Bug size={12} color={palette.dangerText} />
+          ) : (
+            <FileText size={12} color={palette.brand} />
+          )}
           <Text
             style={[
               styles.pillText,
@@ -109,10 +142,7 @@ export function BoardCardItem({
 
         {!!card.screen_name && (
           <View
-            style={[
-              styles.pill,
-              { backgroundColor: palette.surfaceMuted },
-            ]}
+            style={[styles.pill, { backgroundColor: palette.surfaceMuted }]}
           >
             <Text
               numberOfLines={1}
@@ -128,12 +158,32 @@ export function BoardCardItem({
       </View>
 
       {/* Titulo */}
-      <Text
-        numberOfLines={2}
-        style={[styles.title, { color: palette.text }]}
-      >
+      <Text numberOfLines={2} style={[styles.title, { color: palette.text }]}>
         {card.title}
       </Text>
+
+      {/* Resumo do conteudo */}
+      {!!previewText && (
+        <Text
+          numberOfLines={2}
+          style={[styles.previewText, { color: palette.textMuted }]}
+        >
+          {previewText}
+        </Text>
+      )}
+
+      {/* Thumbnail da primeira imagem / print */}
+      {previewImageUrl ? (
+        <View
+          style={[styles.thumbBox, { borderColor: palette.border }]}
+        >
+          <Image
+            source={{ uri: previewImageUrl }}
+            style={styles.thumbImage}
+            resizeMode="cover"
+          />
+        </View>
+      ) : null}
 
       {/* Bugs filhos vinculados */}
       {childBugs.length > 0 && (
@@ -146,7 +196,7 @@ export function BoardCardItem({
             },
           ]}
         >
-          <Ionicons name="warning-outline" size={14} color={palette.dangerText} />
+          <AlertTriangle size={14} color={palette.dangerText} />
           <Text
             numberOfLines={1}
             style={[styles.bugBoxText, { color: palette.dangerText }]}
@@ -155,8 +205,7 @@ export function BoardCardItem({
             {childBugs
               .slice(0, 2)
               .map(
-                (b) =>
-                  `#${b.azure_work_item_id ?? b.code} ${b.title}`
+                (b) => `#${b.azure_work_item_id ?? b.code} ${b.title}`
               )
               .join(" • ")}
           </Text>
@@ -199,8 +248,7 @@ export function BoardCardItem({
                 },
               ]}
             >
-              <Ionicons
-                name="time-outline"
+              <Clock
                 size={11}
                 color={
                   deadline.tone === "danger"
@@ -228,26 +276,18 @@ export function BoardCardItem({
             </View>
           )}
 
-          {attachmentCount > 0 && (
+          {totalAttachmentCount > 0 && (
             <View style={styles.counterItem}>
-              <Ionicons
-                name="attach-outline"
-                size={13}
-                color={palette.textMuted}
-              />
+              <Paperclip size={13} color={palette.textMuted} />
               <Text style={[styles.counterText, { color: palette.textMuted }]}>
-                {attachmentCount}
+                {nonImageCount > 0 ? `${totalAttachmentCount} arq.` : totalAttachmentCount}
               </Text>
             </View>
           )}
 
           {commentCount > 0 && (
             <View style={styles.counterItem}>
-              <Ionicons
-                name="chatbubble-outline"
-                size={12}
-                color={palette.textMuted}
-              />
+              <MessageSquare size={12} color={palette.textMuted} />
               <Text style={[styles.counterText, { color: palette.textMuted }]}>
                 {commentCount}
               </Text>
@@ -264,7 +304,7 @@ const styles = StyleSheet.create({
     borderRadius: 16,
     borderWidth: 1,
     padding: 14,
-    gap: 10,
+    gap: 8,
   },
   topRow: {
     flexDirection: "row",
@@ -292,7 +332,22 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 15,
     fontWeight: "700",
-    lineHeight: 21,
+    lineHeight: 20,
+  },
+  previewText: {
+    fontSize: 12.5,
+    lineHeight: 17,
+  },
+  thumbBox: {
+    height: 112,
+    borderRadius: 10,
+    borderWidth: 1,
+    overflow: "hidden",
+    marginTop: 2,
+  },
+  thumbImage: {
+    width: "100%",
+    height: "100%",
   },
   bugBox: {
     flexDirection: "row",

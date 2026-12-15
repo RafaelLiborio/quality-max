@@ -10,7 +10,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import { Bell, Link2, LogOut, Moon, Sun } from "lucide-react-native";
 import { BrandHeaderLogo } from "@/components/BrandHeaderLogo";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
@@ -40,7 +40,6 @@ export default function ProfileScreen() {
       <ScrollView contentContainerStyle={styles.scroll}>
         <BrandHeaderLogo compact />
 
-        {/* Cartao de Perfil */}
         <View
           style={[
             styles.card,
@@ -80,7 +79,6 @@ export default function ProfileScreen() {
           </View>
         </View>
 
-        {/* Preferencias */}
         <View
           style={[
             styles.card,
@@ -93,11 +91,11 @@ export default function ProfileScreen() {
 
           <View style={styles.settingRow}>
             <View style={styles.settingLabelWrap}>
-              <Ionicons
-                name={themeMode === "dark" ? "moon" : "sunny-outline"}
-                size={18}
-                color={palette.brand}
-              />
+              {themeMode === "dark" ? (
+                <Moon size={18} color={palette.brand} />
+              ) : (
+                <Sun size={18} color={palette.brand} />
+              )}
               <Text style={[styles.settingLabel, { color: palette.text }]}>
                 Tema Escuro
               </Text>
@@ -116,11 +114,7 @@ export default function ProfileScreen() {
 
           <View style={styles.settingRow}>
             <View style={styles.settingLabelWrap}>
-              <Ionicons
-                name="notifications-outline"
-                size={18}
-                color={palette.brand}
-              />
+              <Bell size={18} color={palette.brand} />
               <View style={{ flex: 1 }}>
                 <Text style={[styles.settingLabel, { color: palette.text }]}>
                   Push Notifications
@@ -143,7 +137,7 @@ export default function ProfileScreen() {
 
           <View style={styles.settingRow}>
             <View style={styles.settingLabelWrap}>
-              <Ionicons name="link-outline" size={18} color={palette.brand} />
+              <Link2 size={18} color={palette.brand} />
               <View style={{ flex: 1 }}>
                 <Text style={[styles.settingLabel, { color: palette.text }]}>
                   Vínculo Dev ↔ Usuário
@@ -160,7 +154,6 @@ export default function ProfileScreen() {
           </View>
         </View>
 
-        {/* Botao Sair */}
         <TouchableOpacity
           activeOpacity={0.85}
           onPress={handleSignOut}
@@ -172,11 +165,7 @@ export default function ProfileScreen() {
             },
           ]}
         >
-          <Ionicons
-            name="log-out-outline"
-            size={18}
-            color={palette.dangerText}
-          />
+          <LogOut size={18} color={palette.dangerText} />
           <Text style={[styles.logoutText, { color: palette.dangerText }]}>
             Sair da conta
           </Text>

@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useRouter } from "expo-router";
 import {
   FlatList,
@@ -11,11 +11,13 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import { Search, XCircle } from "lucide-react-native";
 import { BoardCardItem } from "@/components/BoardCardItem";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
 import { normText } from "@/utils/text";
+
+const ALL_COLUMNS_ID = "__ALL__";
 
 export default function BoardScreen() {
   const router = useRouter();
@@ -29,23 +31,18 @@ export default function BoardScreen() {
     refreshAll,
   } = useData();
 
-  const [selectedColumnId, setSelectedColumnId] = useState<string>("");
-  const [onlyMine, setOnlyMine] = useState<boolean>(
-    linkedDeveloperIds.length > 0
-  );
+  const [selectedColumnId, setSelectedColumnId] = useState<string>(ALL_COLUMNS_ID);
+  const [onlyMine, setOnlyMine] = useState<boolean>(false);
   const [search, setSearch] = useState("");
-
-  useEffect(() => {
-    if (!selectedColumnId && columns.length > 0) {
-      const rejected = columns.find((c) => /reprovad/i.test(normText(c.title)));
-      const emDev = columns.find((c) => /desenvolv/i.test(normText(c.title)));
-      setSelectedColumnId((rejected || emDev || columns[0]).id);
-    }
-  }, [columns, selectedColumnId]);
 
   const devMap = useMemo(
     () => new Map(developers.map((d) => [d.id, d])),
     [developers]
+  );
+
+  const colMap = useMemo(
+    () => new Map(columns.map((c) => [c.id, c])),
+    [columns]
   );
 
   const scopeCards = useMemo(() => {
@@ -66,11 +63,14 @@ export default function BoardScreen() {
   const filteredCards = useMemo(() => {
     const q = normText(search);
     return scopeCards.filter((c) => {
-      if (selectedColumnId && c.column_id !== selectedColumnId) return false;
+      if (selectedColumnId !== ALL_COLUMNS_ID && c.column_id !== selectedColumnId) {
+        return false;
+      }
       if (!q) return true;
       return (
         normText(c.title).includes(q) ||
         normText(c.screen_name).includes(q) ||
+        normText(c.description).includes(q) ||
         String(c.code).includes(q) ||
         String(c.azure_work_item_id || "").includes(q)
       );
@@ -80,16 +80,19 @@ export default function BoardScreen() {
   return (
     <SafeAreaView style={[styles.safe, { backgroundColor: palette.bg }]}>
       <View style={styles.header}>
-        <Text style={[styles.title, { color: palette.text }]}>Board Dev</Text>
+        <View>
+          <Text style={[styles.title, { color: palette.text }]}>Board Dev</Text>
+          <Text style={[styles.subCount, { color: palette.textMuted }]}>
+            {filteredCards.length} card(s) exibido(s)
+          </Text>
+        </View>
         {linkedDeveloperIds.length > 0 && (
           <TouchableOpacity
             onPress={() => setOnlyMine((v) => !v)}
             style={[
               styles.filterPill,
               {
-                backgroundColor: onlyMine
-                  ? palette.brand
-                  : palette.surface,
+                backgroundColor: onlyMine ? palette.brand : palette.surface,
                 borderColor: onlyMine ? palette.brand : palette.border,
               },
             ]}
@@ -116,21 +119,17 @@ export default function BoardScreen() {
           },
         ]}
       >
-        <Ionicons name="search-outline" size={18} color={palette.textMuted} />
+        <Search size={18} color={palette.textMuted} />
         <TextInput
           value={search}
           onChangeText={setSearch}
-          placeholder="Buscar por título, tela ou #DevOps..."
+          placeholder="Buscar por título, tela, conteúdo ou #DevOps..."
           placeholderTextColor={palette.textMuted}
           style={[styles.searchInput, { color: palette.text }]}
         />
         {search.length > 0 && (
           <TouchableOpacity onPress={() => setSearch("")}>
-            <Ionicons
-              name="close-circle"
-              size={18}
-              color={palette.textMuted}
-            />
+            <XCircle size={18} color={palette.textMuted} />
           </TouchableOpacity>
         )}
       </View>
@@ -142,6 +141,37 @@ export default function BoardScreen() {
           showsHorizontalScrollIndicator={false}
           contentContainerStyle={styles.tabsRow}
         >
+          <TouchableOpacity
+            onPress={() => setSelectedColumnId(ALL_COLUMNS_ID)}
+            style={[
+              styles.colTab,
+              {
+                backgroundColor:
+                  selectedColumnId === ALL_COLUMNS_ID
+                    ? palette.brandSoft
+                    : palette.surface,
+                borderColor:
+                  selectedColumnId === ALL_COLUMNS_ID
+                    ? palette.brand
+                    : palette.border,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                styles.colTitle,
+                {
+                  color:
+                    selectedColumnId === ALL_COLUMNS_ID
+                      ? palette.brand
+                      : palette.text,
+                },
+              ]}
+            >
+              Todas ({scopeCards.length})
+            </Text>
+          </TouchableOpacity>
+
           {columns.map((col) => {
             const active = col.id === selectedColumnId;
             const count = countByCol.get(col.id) ?? 0;
@@ -179,7 +209,7 @@ export default function BoardScreen() {
         </ScrollView>
       </View>
 
-      {/* Lista de cards da coluna */}
+      {/* Lista de cards */}
       <FlatList
         data={filteredCards}
         keyExtractor={(item) => item.id}
@@ -194,10 +224,11 @@ export default function BoardScreen() {
         renderItem={({ item }) => (
           <BoardCardItem
             card={item}
-            column={columns.find((c) => c.id === item.column_id)}
+            column={colMap.get(item.column_id)}
             developer={
               item.developer_id ? devMap.get(item.developer_id) : undefined
             }
+            showColumnPill={selectedColumnId === ALL_COLUMNS_ID}
             onPress={() =>
               router.push(`/card/${encodeURIComponent(item.id)}`)
             }
@@ -214,7 +245,7 @@ export default function BoardScreen() {
             ]}
           >
             <Text style={[styles.emptyText, { color: palette.textMuted }]}>
-              Nenhum card nesta coluna com os filtros atuais.
+              Nenhum card encontrado com os filtros atuais.
             </Text>
           </View>
         }
@@ -236,6 +267,11 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 22,
     fontWeight: "800",
+  },
+  subCount: {
+    fontSize: 12.5,
+    marginTop: 2,
+    fontWeight: "500",
   },
   filterPill: {
     paddingHorizontal: 12,

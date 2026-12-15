@@ -9,7 +9,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import { Bell, BellOff, Bug } from "lucide-react-native";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
 import { formatRelativeTime } from "@/utils/text";
@@ -57,7 +57,6 @@ export default function NotificationsScreen() {
         )}
       </View>
 
-      {/* Filtros */}
       <View style={styles.filterRow}>
         {(
           [
@@ -133,11 +132,11 @@ export default function NotificationsScreen() {
                   },
                 ]}
               >
-                <Ionicons
-                  name={isBug ? "bug-outline" : "notifications-outline"}
-                  size={18}
-                  color={isBug ? palette.dangerText : palette.brand}
-                />
+                {isBug ? (
+                  <Bug size={18} color={palette.dangerText} />
+                ) : (
+                  <Bell size={18} color={palette.brand} />
+                )}
               </View>
 
               <View style={styles.rowBody}>
@@ -178,11 +177,7 @@ export default function NotificationsScreen() {
               },
             ]}
           >
-            <Ionicons
-              name="notifications-off-outline"
-              size={28}
-              color={palette.textMuted}
-            />
+            <BellOff size={28} color={palette.textMuted} />
             <Text style={[styles.emptyText, { color: palette.textMuted }]}>
               Nenhuma notificação neste filtro.
             </Text>

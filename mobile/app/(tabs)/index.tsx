@@ -9,7 +9,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import { Bell, CheckCircle2 } from "lucide-react-native";
 import { BoardCardItem } from "@/components/BoardCardItem";
 import { BrandHeaderLogo } from "@/components/BrandHeaderLogo";
 import { useAuth } from "@/context/AuthContext";
@@ -103,7 +103,6 @@ export default function HomeScreen() {
           />
         }
       >
-        {/* Topbar oficial com logo Quality Max */}
         <View style={styles.header}>
           <BrandHeaderLogo compact />
           <TouchableOpacity
@@ -116,11 +115,7 @@ export default function HomeScreen() {
               },
             ]}
           >
-            <Ionicons
-              name="notifications-outline"
-              size={20}
-              color={palette.text}
-            />
+            <Bell size={20} color={palette.text} />
             {unreadCount > 0 && (
               <View
                 style={[styles.bellBadge, { backgroundColor: palette.danger }]}
@@ -133,7 +128,6 @@ export default function HomeScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Saudacao */}
         <View style={styles.greetingWrap}>
           <Text style={[styles.greeting, { color: palette.text }]}>
             Olá, {firstName}
@@ -162,7 +156,6 @@ export default function HomeScreen() {
           </View>
         ) : null}
 
-        {/* 3 KPIs rapidos */}
         <View style={styles.kpiRow}>
           <TouchableOpacity
             onPress={() => router.push("/(tabs)/bugs")}
@@ -219,7 +212,6 @@ export default function HomeScreen() {
           </TouchableOpacity>
         </View>
 
-        {/* Secao Atencao Urgente */}
         <View style={styles.sectionHeader}>
           <Text style={[styles.sectionTitle, { color: palette.text }]}>
             Atenção Urgente
@@ -241,11 +233,7 @@ export default function HomeScreen() {
               },
             ]}
           >
-            <Ionicons
-              name="checkmark-circle-outline"
-              size={28}
-              color={palette.success}
-            />
+            <CheckCircle2 size={28} color={palette.success} />
             <Text style={[styles.emptyTitle, { color: palette.text }]}>
               Tudo em dia por aqui
             </Text>

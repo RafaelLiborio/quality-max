@@ -9,7 +9,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import { Smile } from "lucide-react-native";
 import { BoardCardItem } from "@/components/BoardCardItem";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
@@ -122,11 +122,7 @@ export default function BugsScreen() {
               },
             ]}
           >
-            <Ionicons
-              name="happy-outline"
-              size={28}
-              color={palette.success}
-            />
+            <Smile size={28} color={palette.success} />
             <Text style={[styles.emptyTitle, { color: palette.text }]}>
               Nenhum bug pendente
             </Text>

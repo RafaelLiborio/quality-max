@@ -1,6 +1,6 @@
 import React from "react";
 import { Tabs } from "expo-router";
-import { Ionicons } from "@expo/vector-icons";
+import { Bell, Bug, Home, LayoutGrid, User } from "lucide-react-native";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
 
@@ -32,11 +32,7 @@ export default function TabsLayout() {
         options={{
           title: "Início",
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? "home" : "home-outline"}
-              size={22}
-              color={color}
-            />
+            <Home size={21} color={color} strokeWidth={focused ? 2.4 : 1.9} />
           ),
         }}
       />
@@ -45,10 +41,10 @@ export default function TabsLayout() {
         options={{
           title: "Board",
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? "albums" : "albums-outline"}
-              size={22}
+            <LayoutGrid
+              size={21}
               color={color}
+              strokeWidth={focused ? 2.4 : 1.9}
             />
           ),
         }}
@@ -58,11 +54,7 @@ export default function TabsLayout() {
         options={{
           title: "Bugs",
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? "bug" : "bug-outline"}
-              size={22}
-              color={color}
-            />
+            <Bug size={21} color={color} strokeWidth={focused ? 2.4 : 1.9} />
           ),
         }}
       />
@@ -70,7 +62,12 @@ export default function TabsLayout() {
         name="notifications"
         options={{
           title: "Alertas",
-          tabBarBadge: unreadCount > 0 ? (unreadCount > 99 ? "99+" : unreadCount) : undefined,
+          tabBarBadge:
+            unreadCount > 0
+              ? unreadCount > 99
+                ? "99+"
+                : unreadCount
+              : undefined,
           tabBarBadgeStyle: {
             backgroundColor: palette.danger,
             color: "#ffffff",
@@ -78,11 +75,7 @@ export default function TabsLayout() {
             fontWeight: "800",
           },
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? "notifications" : "notifications-outline"}
-              size={22}
-              color={color}
-            />
+            <Bell size={21} color={color} strokeWidth={focused ? 2.4 : 1.9} />
           ),
         }}
       />
@@ -91,11 +84,7 @@ export default function TabsLayout() {
         options={{
           title: "Perfil",
           tabBarIcon: ({ color, focused }) => (
-            <Ionicons
-              name={focused ? "person" : "person-outline"}
-              size={22}
-              color={color}
-            />
+            <User size={21} color={color} strokeWidth={focused ? 2.4 : 1.9} />
           ),
         }}
       />

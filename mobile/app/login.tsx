@@ -12,7 +12,7 @@ import {
   View,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
-import { Ionicons } from "@expo/vector-icons";
+import { AlertCircle, Eye, EyeOff, LogIn } from "lucide-react-native";
 import { BrandHeaderLogo } from "@/components/BrandHeaderLogo";
 import { useAuth } from "@/context/AuthContext";
 
@@ -86,11 +86,7 @@ export default function LoginScreen() {
                   },
                 ]}
               >
-                <Ionicons
-                  name="alert-circle-outline"
-                  size={16}
-                  color={palette.dangerText}
-                />
+                <AlertCircle size={16} color={palette.dangerText} />
                 <Text style={[styles.errorText, { color: palette.dangerText }]}>
                   {errorMsg}
                 </Text>
@@ -145,11 +141,11 @@ export default function LoginScreen() {
                   onPress={() => setShowPassword((v) => !v)}
                   style={styles.eyeButton}
                 >
-                  <Ionicons
-                    name={showPassword ? "eye-off-outline" : "eye-outline"}
-                    size={20}
-                    color={palette.textMuted}
-                  />
+                  {showPassword ? (
+                    <EyeOff size={20} color={palette.textMuted} />
+                  ) : (
+                    <Eye size={20} color={palette.textMuted} />
+                  )}
                 </TouchableOpacity>
               </View>
             </View>
@@ -185,7 +181,7 @@ export default function LoginScreen() {
                 <ActivityIndicator color="#ffffff" />
               ) : (
                 <>
-                  <Ionicons name="log-in-outline" size={18} color="#ffffff" />
+                  <LogIn size={18} color="#ffffff" />
                   <Text style={styles.submitText}>Entrar</Text>
                 </>
               )}

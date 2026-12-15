@@ -1,3 +1,5 @@
+import { API_BASE_URL } from "@/config";
+
 export function normText(value?: string | null): string {
   return (value || "")
     .normalize("NFD")
@@ -6,24 +8,125 @@ export function normText(value?: string | null): string {
     .toLowerCase();
 }
 
-export function stripHtmlToText(html?: string | null): string {
-  if (!html) return "";
-  return html
-    .replace(/<style[\s\S]*?<\/style>/gi, " ")
-    .replace(/<script[\s\S]*?<\/script>/gi, " ")
-    .replace(/<\s*br\s*\/?>/gi, "\n")
-    .replace(/<\/\s*(p|div|li|h[1-6]|tr)\s*>/gi, "\n")
-    .replace(/<[^>]+>/g, " ")
+export function decodeHtmlEntities(text: string): string {
+  return text
     .replace(/&nbsp;/gi, " ")
     .replace(/&amp;/gi, "&")
     .replace(/&lt;/gi, "<")
     .replace(/&gt;/gi, ">")
     .replace(/&quot;/gi, '"')
-    .replace(/&#39;/gi, "'")
+    .replace(/&#39;/gi, "'");
+}
+
+export function resolveMediaUrl(url?: string | null): string {
+  const clean = decodeHtmlEntities((url || "").trim());
+  if (!clean) return "";
+  if (
+    clean.startsWith("http://") ||
+    clean.startsWith("https://") ||
+    clean.startsWith("data:")
+  ) {
+    return clean;
+  }
+  if (clean.startsWith("//")) {
+    return `https:${clean}`;
+  }
+  return `${API_BASE_URL}${clean.startsWith("/") ? "" : "/"}${clean}`;
+}
+
+export function extractInlineImageUrls(html?: string | null): string[] {
+  if (!html) return [];
+  const results: string[] = [];
+  const seen = new Set<string>();
+  const regex = /<img[^>]+src\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi;
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(html)) !== null) {
+    const raw = (match[1] || match[2] || match[3] || "").trim();
+    const resolved = resolveMediaUrl(raw);
+    if (resolved && !seen.has(resolved)) {
+      seen.add(resolved);
+      results.push(resolved);
+    }
+  }
+  return results;
+}
+
+export function stripHtmlToText(html?: string | null): string {
+  if (!html) return "";
+  const decoded = decodeHtmlEntities(
+    html
+      .replace(/<!--[\s\S]*?-->/g, " ")
+      .replace(/<style[\s\S]*?<\/style>/gi, " ")
+      .replace(/<script[\s\S]*?<\/script>/gi, " ")
+      .replace(/<\s*br\s*\/?>/gi, "\n")
+      .replace(/<\/\s*(p|div|li|h[1-6]|tr)\s*>/gi, "\n")
+      .replace(/<[^>]+>/g, " ")
+  );
+  return decoded
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
     .replace(/[ \t]{2,}/g, " ")
     .trim();
+}
+
+export interface ParsedQaMetadata {
+  screenTypes?: string;
+  browser?: string;
+  testedSystem?: string;
+  bodyText: string;
+  checkedLines: string[];
+}
+
+export function parseQaMetadataAndBody(html?: string | null): ParsedQaMetadata {
+  const plain = stripHtmlToText(html);
+  if (!plain) {
+    return { bodyText: "", checkedLines: [] };
+  }
+
+  const lines = plain
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  let screenTypes: string | undefined;
+  let browser: string | undefined;
+  let testedSystem: string | undefined;
+  const checkedLines: string[] = [];
+  const bodyLines: string[] = [];
+
+  for (const line of lines) {
+    if (/^-{2,}\s*Dados do Teste/i.test(line) || /^-{2,}\s*Fim Dados QA/i.test(line)) {
+      continue;
+    }
+    const screenMatch = /^Tipo de tela:\s*(.+)$/i.exec(line);
+    if (screenMatch) {
+      screenTypes = screenMatch[1].trim();
+      continue;
+    }
+    const browserMatch = /^Navegador:\s*(.+)$/i.exec(line);
+    if (browserMatch) {
+      browser = browserMatch[1].trim();
+      continue;
+    }
+    const sysMatch = /^Sistema testado:\s*(.+)$/i.exec(line);
+    if (sysMatch) {
+      testedSystem = sysMatch[1].trim();
+      continue;
+    }
+    if (/^(\[\s*x\s*\]|x\s)/i.test(line)) {
+      checkedLines.push(line);
+      continue;
+    }
+    bodyLines.push(line);
+  }
+
+  return {
+    screenTypes,
+    browser,
+    testedSystem,
+    bodyText: bodyLines.join("\n"),
+    checkedLines,
+  };
 }
 
 export function extractCheckedChecklistLines(plainText: string): string[] {
@@ -33,6 +136,14 @@ export function extractCheckedChecklistLines(plainText: string): string[] {
     .map((l) => l.trim())
     .filter(Boolean);
   return lines.filter((line) => /^(\[\s*x\s*\]|x\s)/i.test(line));
+}
+
+export function formatFileSize(bytes?: number | null): string {
+  if (!bytes || bytes <= 0) return "";
+  if (bytes < 1024) return `${bytes} B`;
+  const kb = bytes / 1024;
+  if (kb < 1024) return `${Math.round(kb)} KB`;
+  return `${(kb / 1024).toFixed(1)} MB`;
 }
 
 export function formatRelativeTime(iso?: string | null): string {
@@ -120,4 +231,14 @@ export function getInitials(name?: string | null): string {
   if (parts.length === 0) return "QM";
   if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
   return `${parts[0][0]}${parts[parts.length - 1][0]}`.toUpperCase();
+}
+
+export function isImageAttachment(att: {
+  file_type?: string | null;
+  mime_type?: string | null;
+  file_name?: string | null;
+}): boolean {
+  if (att.file_type === "image") return true;
+  if ((att.mime_type || "").toLowerCase().startsWith("image/")) return true;
+  return /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(att.file_name || "");
 }
