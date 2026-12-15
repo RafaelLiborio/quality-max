@@ -37,11 +37,48 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Prepare Android SDK
+      - name: Prepare Android SDK and Maven Central mirror
         run: |
-          echo "ANDROID_HOME=${ANDROID_HOME}"
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
-          ls -la "$ANDROID_HOME/platforms" "$ANDROID_HOME/ndk" 2>/dev/null || true
+          mkdir -p ~/.gradle/init.d
+          cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
+          def useGoogleMirror = { repo ->
+            if (repo instanceof MavenArtifactRepository && repo.name == "MavenRepo") {
+              def urlStr = repo.url.toString()
+              if (urlStr.contains("repo.maven.apache.org") || urlStr.contains("repo1.maven.org")) {
+                repo.setUrl("https://maven-central.storage-download.googleapis.com/maven2/")
+              }
+            }
+          }
+
+          gradle.settingsEvaluated { settings ->
+            settings.pluginManagement.repositories.all(useGoogleMirror)
+            settings.dependencyResolutionManagement.repositories.all(useGoogleMirror)
+          }
+
+          gradle.allprojects { proj ->
+            proj.buildscript.repositories.all(useGoogleMirror)
+            proj.buildscript.repositories.maven {
+              name = "MavenCentralFallback"
+              url = uri("https://repo.maven.apache.org/maven2/")
+            }
+            proj.repositories.all(useGoogleMirror)
+            proj.repositories.maven {
+              name = "MavenCentralFallback"
+              url = uri("https://repo.maven.apache.org/maven2/")
+            }
+          }
+          EOF
+
+      - name: Cache Gradle packages
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.gradle/caches
+            ~/.gradle/wrapper
+          key: gradle-android-${{ hashFiles('mobile/package-lock.json') }}
+          restore-keys: |
+            gradle-android-
 
       - name: Install mobile dependencies
         working-directory: mobile
@@ -57,7 +94,7 @@ jobs:
         run: |
           set -o pipefail
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee /tmp/gradle-build.log
+          ./gradlew assembleRelease --no-daemon --max-workers=2 --stacktrace 2>&1 | tee /tmp/gradle-build.log
 
       - name: Post failure diagnostics on commit
         if: failure()
