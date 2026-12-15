@@ -19,11 +19,13 @@ import {
   Film,
   Hash,
   History,
+  ImageOff,
   Layers,
   Link2,
   Maximize2,
   Paperclip,
   Plus,
+  RotateCcw,
   Save,
   Send,
   ShieldAlert,
@@ -134,6 +136,11 @@ function getAttachmentKind(
 function getAttachmentDownloadUrl(publicUrl: string): string {
   if (!publicUrl.includes("/api/azure-devops/attachment")) return publicUrl;
   return `${publicUrl}${publicUrl.includes("?") ? "&" : "?"}download=1`;
+}
+
+function appendRetryParam(url: string, nonce: number): string {
+  if (!url || url.startsWith("data:")) return url;
+  return `${url}${url.includes("?") ? "&" : "?"}_r=${nonce}`;
 }
 
 export function BoardCardDrawer(props: BoardCardDrawerProps) {
@@ -257,6 +264,8 @@ function BoardCardDrawerContent({
   const [addingNote, setAddingNote] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(true);
   const [lightboxUrl, setLightboxUrl] = useState<string | null>(null);
+  const [attRetryMap, setAttRetryMap] = useState<Record<string, number>>({});
+  const [attBrokenIds, setAttBrokenIds] = useState<Record<string, boolean>>({});
   const backdropMouseDownRef = useRef(false);
 
   const azureCanPush = Boolean(
@@ -1648,22 +1657,67 @@ function BoardCardDrawerContent({
                             );
                           }
 
+                          const retryNonce = attRetryMap[att.id];
+                          const imgSrc = retryNonce
+                            ? appendRetryParam(att.public_url, retryNonce)
+                            : att.public_url;
+                          const isBroken = Boolean(attBrokenIds[att.id]);
+
                           return (
                             <div
                               key={att.id}
                               className="group relative overflow-hidden rounded-xl border bg-[var(--gmax-surface)] shadow-2xs"
                             >
-                              {/* eslint-disable-next-line @next/next/no-img-element */}
-                              <img
-                                src={att.public_url}
-                                alt={att.file_name}
-                                onClick={() => setLightboxUrl(att.public_url)}
-                                className="aspect-video w-full cursor-pointer object-cover"
-                              />
+                              {isBroken ? (
+                                <div className="flex aspect-video w-full flex-col items-center justify-center gap-2 bg-[var(--gmax-surface-muted)]/60 px-3 text-center">
+                                  <ImageOff className="h-5 w-5 text-[var(--gmax-text-muted)]" />
+                                  <span className="max-w-full truncate text-[11px] font-medium text-[var(--gmax-text-muted)]">
+                                    Não foi possível exibir
+                                  </span>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setAttBrokenIds((prev) => ({
+                                        ...prev,
+                                        [att.id]: false,
+                                      }));
+                                      setAttRetryMap((prev) => ({
+                                        ...prev,
+                                        [att.id]: Date.now(),
+                                      }));
+                                    }}
+                                    className="inline-flex items-center gap-1 rounded-md border bg-[var(--gmax-surface)] px-2 py-1 text-[10.5px] font-semibold text-[var(--gmax-blue)] hover:bg-[var(--gmax-surface-muted)]"
+                                  >
+                                    <RotateCcw className="h-3 w-3" />
+                                    <span>Recarregar</span>
+                                  </button>
+                                </div>
+                              ) : (
+                                /* eslint-disable-next-line @next/next/no-img-element */
+                                <img
+                                  src={imgSrc}
+                                  alt={att.file_name}
+                                  onClick={() => setLightboxUrl(imgSrc)}
+                                  onError={() => {
+                                    if (!attRetryMap[att.id]) {
+                                      setAttRetryMap((prev) => ({
+                                        ...prev,
+                                        [att.id]: Date.now(),
+                                      }));
+                                    } else {
+                                      setAttBrokenIds((prev) => ({
+                                        ...prev,
+                                        [att.id]: true,
+                                      }));
+                                    }
+                                  }}
+                                  className="aspect-video w-full cursor-pointer object-cover"
+                                />
+                              )}
                               <div className="absolute top-1.5 right-1.5 left-1.5 flex items-center justify-between gap-1">
                                 <button
                                   type="button"
-                                  onClick={() => setLightboxUrl(att.public_url)}
+                                  onClick={() => setLightboxUrl(imgSrc)}
                                   title="Ampliar imagem"
                                   className="rounded-lg bg-black/65 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100"
                                 >

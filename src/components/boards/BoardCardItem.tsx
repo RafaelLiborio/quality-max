@@ -306,6 +306,13 @@ export const BoardCardItem = React.memo(function BoardCardItem({
                 alt="Print anexado"
                 loading="lazy"
                 decoding="async"
+                onError={(e) => {
+                  const img = e.currentTarget;
+                  if (img.dataset.retried === "1") return;
+                  if (firstImageUrl.startsWith("data:")) return;
+                  img.dataset.retried = "1";
+                  img.src = `${firstImageUrl}${firstImageUrl.includes("?") ? "&" : "?"}_r=${Date.now()}`;
+                }}
                 className="h-24 w-full object-cover transition-transform duration-200 group-hover:scale-[1.02]"
               />
               {totalImages > 1 && (

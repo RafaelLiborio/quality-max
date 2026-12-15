@@ -78,7 +78,7 @@ export async function GET(request: Request) {
     if (!rawUrl) {
       return NextResponse.json(
         { error: "Parâmetro 'url' é obrigatório." },
-        { status: 400 }
+        { status: 400, headers: { "Cache-Control": "no-store" } }
       );
     }
 
@@ -88,7 +88,7 @@ export async function GET(request: Request) {
     } catch {
       return NextResponse.json(
         { error: "URL do anexo inválida." },
-        { status: 400 }
+        { status: 400, headers: { "Cache-Control": "no-store" } }
       );
     }
 
@@ -97,14 +97,14 @@ export async function GET(request: Request) {
     if (!pat) {
       return NextResponse.json(
         { error: "Token PAT do Azure DevOps não configurado." },
-        { status: 401 }
+        { status: 401, headers: { "Cache-Control": "no-store" } }
       );
     }
 
     if (!isAllowedAzureAttachmentUrl(parsed, config.organization)) {
       return NextResponse.json(
         { error: "URL de anexo não autorizada para esta organização." },
-        { status: 403 }
+        { status: 403, headers: { "Cache-Control": "no-store" } }
       );
     }
 
@@ -129,10 +129,29 @@ export async function GET(request: Request) {
       cache: "no-store",
     });
 
+    if (upstream.status === 203) {
+      return NextResponse.json(
+        { error: "Token PAT do Azure DevOps expirado ou inválido ao carregar anexo." },
+        { status: 401, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
     if (!upstream.ok && upstream.status !== 206) {
       return NextResponse.json(
         { error: `Azure DevOps retornou HTTP ${upstream.status} ao carregar anexo.` },
-        { status: upstream.status }
+        { status: upstream.status, headers: { "Cache-Control": "no-store" } }
+      );
+    }
+
+    const rawUpstreamCt = (upstream.headers.get("content-type") || "")
+      .split(";")[0]
+      .trim()
+      .toLowerCase();
+    const expectsHtml = /\.(html?|xhtml)$/i.test(requestedName);
+    if (rawUpstreamCt === "text/html" && !expectsHtml) {
+      return NextResponse.json(
+        { error: "Azure DevOps retornou página HTML inesperada ao carregar o anexo." },
+        { status: 502, headers: { "Cache-Control": "no-store" } }
       );
     }
 
@@ -148,10 +167,12 @@ export async function GET(request: Request) {
       "Content-Disposition",
       `${download ? "attachment" : "inline"}; filename="${safeName}"; filename*=UTF-8''${encodeURIComponent(requestedName)}`
     );
-    responseHeaders.set("Cache-Control", "private, max-age=86400, immutable");
+    responseHeaders.set("Cache-Control", "private, max-age=3600");
     responseHeaders.set("X-Content-Type-Options", "nosniff");
 
-    const passHeaders = ["content-length", "content-range", "accept-ranges"];
+    const passHeaders = upstream.headers.get("content-encoding")
+      ? ["content-range", "accept-ranges"]
+      : ["content-length", "content-range", "accept-ranges"];
     for (const h of passHeaders) {
       const val = upstream.headers.get(h);
       if (val) responseHeaders.set(h, val);
@@ -169,7 +190,7 @@ export async function GET(request: Request) {
             ? err.message
             : "Erro interno ao buscar anexo do Azure DevOps.",
       },
-      { status: 500 }
+      { status: 500, headers: { "Cache-Control": "no-store" } }
     );
   }
 }
