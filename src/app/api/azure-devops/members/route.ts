@@ -6,7 +6,9 @@ import {
 } from "@/lib/azure-devops";
 import type { QaAzureMember } from "@/lib/types";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 const AZURE_MEMBERS_CACHE_TTL_MS = 5 * 60_000;
 let cachedMembersResponse: {

@@ -283,9 +283,12 @@ export function TeamsConfigModal({
                     <div className="relative">
                       <input
                         id="teams-admin-password"
+                        name="teams-admin-password"
                         type={showAdminPassword ? "text" : "password"}
                         autoFocus
-                        autoComplete="off"
+                        autoComplete="new-password"
+                        data-lpignore="true"
+                        data-1p-ignore="true"
                         value={adminPassword}
                         onChange={(e) => {
                           setAdminPassword(e.target.value);
@@ -981,7 +984,11 @@ function TeamsConfigUnlockedPanel({
                       <div className="flex items-center gap-1.5">
                         <div className="relative flex-1">
                           <input
+                            name="teams-smtp-password"
                             type={showSmtpPass ? "text" : "password"}
+                            autoComplete="new-password"
+                            data-lpignore="true"
+                            data-1p-ignore="true"
                             value={smtpPass}
                             onChange={(e) => setSmtpPass(e.target.value)}
                             placeholder={
@@ -1079,7 +1086,11 @@ function TeamsConfigUnlockedPanel({
                   <div className="flex items-center gap-2">
                     <div className="relative flex-1">
                       <input
+                        name="teams-webhook-url"
                         type={showWebhook ? "text" : "password"}
+                        autoComplete="new-password"
+                        data-lpignore="true"
+                        data-1p-ignore="true"
                         value={webhookUrl}
                         onChange={(e) => setWebhookUrl(e.target.value)}
                         placeholder={

@@ -1096,16 +1096,27 @@ function BoardsWorkspaceInner() {
       {/* Barra de Filtros */}
       <div className="space-y-2.5 rounded-2xl border bg-[var(--gmax-surface)] p-3.5 shadow-xs">
         <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3 xl:flex xl:items-center">
-          <div className="relative flex items-center xl:w-[235px] xl:shrink-0">
+          <form
+            role="search"
+            autoComplete="off"
+            onSubmit={(e) => e.preventDefault()}
+            className="relative flex items-center xl:w-[235px] xl:shrink-0"
+          >
             <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--gmax-text-muted)]" />
             <input
-              type="text"
+              id="board-cards-search"
+              name="board-cards-search"
+              type="search"
+              autoComplete="off"
+              spellCheck={false}
+              data-lpignore="true"
+              data-1p-ignore="true"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar card, #ID, DevOps #, tag, tela ou dev..."
               className="min-h-[36px] w-full rounded-xl border bg-[var(--gmax-bg)] py-1.5 pr-3 pl-9 text-[13px] text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
             />
-          </div>
+          </form>
 
           <div className="xl:min-w-[140px] xl:flex-1">
             <CustomSelect

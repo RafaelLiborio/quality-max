@@ -43,10 +43,21 @@ export async function POST(req: Request) {
     const existing = await loadAzureSettingsRow({ bypassCache: true });
     const now = new Date().toISOString();
 
+    const trimmedPat = body.pat_token?.trim() || "";
+    if (!body.clear_pat && trimmedPat.length > 0 && trimmedPat.length < 20) {
+      return NextResponse.json(
+        {
+          error:
+            "O token PAT do Azure DevOps informado parece inválido ou curto demais. Verifique se o navegador não preencheu sua senha de login por engano e cole o PAT completo do Azure DevOps.",
+        },
+        { status: 400 }
+      );
+    }
+
     const nextPat = body.clear_pat
       ? ""
-      : body.pat_token && body.pat_token.trim().length > 0
-      ? body.pat_token.trim()
+      : trimmedPat.length > 0
+      ? trimmedPat
       : existing.pat_token;
 
     const { data, error } = await supabase

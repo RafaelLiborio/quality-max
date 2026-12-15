@@ -65,6 +65,7 @@ export function AzureDevOpsConfigModal({
     config?.auto_push_new_cards ?? true
   );
   const [patToken, setPatToken] = useState("");
+  const [patEditable, setPatEditable] = useState(false);
   const [showPat, setShowPat] = useState(false);
   const [quickUrl, setQuickUrl] = useState("");
 
@@ -92,6 +93,7 @@ export function AzureDevOpsConfigModal({
     setBugWorkItemType(config.bug_work_item_type || "Bug");
     setAutoPushNewCards(config.auto_push_new_cards);
     setPatToken("");
+    setPatEditable(false);
     setTestResult(null);
   }, [open, config]);
 
@@ -127,7 +129,7 @@ export function AzureDevOpsConfigModal({
         board_name: boardName,
         default_work_item_type: defaultWorkItemType,
         bug_work_item_type: bugWorkItemType,
-        pat_token: patToken.trim() || undefined,
+        pat_token: patEditable && patToken.trim() ? patToken.trim() : undefined,
         auto_push_new_cards: autoPushNewCards,
       });
       onConfigUpdated(saved);
@@ -156,7 +158,7 @@ export function AzureDevOpsConfigModal({
         project,
         team,
         board_name: boardName,
-        pat_token: patToken.trim() || undefined,
+        pat_token: patEditable && patToken.trim() ? patToken.trim() : undefined,
       });
       setTestResult(res);
       if (res.ok) {
@@ -278,7 +280,11 @@ export function AzureDevOpsConfigModal({
             </div>
 
             {/* Body */}
-            <div className="qa-scroll flex-1 space-y-5 overflow-y-auto p-6">
+            <form
+              autoComplete="off"
+              onSubmit={(e) => e.preventDefault()}
+              className="qa-scroll flex-1 space-y-5 overflow-y-auto p-6"
+            >
               {/* Modo Seguro */}
               <div className="flex items-start gap-3 rounded-2xl border border-emerald-200 bg-emerald-50/75 p-4 text-xs text-emerald-900 dark:border-emerald-800/70 dark:bg-emerald-950/40 dark:text-emerald-200">
                 <ShieldCheck className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600 dark:text-emerald-400" />
@@ -371,7 +377,11 @@ export function AzureDevOpsConfigModal({
                   <span>Colar URL do Board Azure DevOps (opcional)</span>
                 </label>
                 <input
+                  name="azure-quick-url"
                   type="text"
+                  autoComplete="off"
+                  data-lpignore="true"
+                  data-1p-ignore="true"
                   value={quickUrl}
                   onChange={(e) => handleParseQuickUrl(e.target.value)}
                   placeholder="https://dev.azure.com/gerentemax-dev/GerenteMax/_boards/board/t/Front/Stories"
@@ -386,7 +396,11 @@ export function AzureDevOpsConfigModal({
                     Organização
                   </label>
                   <input
+                    name="azure-org"
                     type="text"
+                    autoComplete="off"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
                     value={organization}
                     onChange={(e) => setOrganization(e.target.value)}
                     className="min-h-[40px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
@@ -397,7 +411,11 @@ export function AzureDevOpsConfigModal({
                     Projeto
                   </label>
                   <input
+                    name="azure-project"
                     type="text"
+                    autoComplete="off"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
                     value={project}
                     onChange={(e) => setProject(e.target.value)}
                     className="min-h-[40px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
@@ -408,7 +426,11 @@ export function AzureDevOpsConfigModal({
                     Time (Team)
                   </label>
                   <input
+                    name="azure-team"
                     type="text"
+                    autoComplete="off"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
                     value={team}
                     onChange={(e) => setTeam(e.target.value)}
                     className="min-h-[40px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
@@ -419,7 +441,11 @@ export function AzureDevOpsConfigModal({
                     Board
                   </label>
                   <input
+                    name="azure-board"
                     type="text"
+                    autoComplete="off"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
                     value={boardName}
                     onChange={(e) => setBoardName(e.target.value)}
                     className="min-h-[40px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
@@ -430,7 +456,11 @@ export function AzureDevOpsConfigModal({
                     Tipo Padrão no DevOps (Alteração / Melhoria / Tarefa)
                   </label>
                   <input
+                    name="azure-default-type"
                     type="text"
+                    autoComplete="off"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
                     value={defaultWorkItemType}
                     onChange={(e) => setDefaultWorkItemType(e.target.value)}
                     placeholder="User Story"
@@ -442,7 +472,11 @@ export function AzureDevOpsConfigModal({
                     Tipo para Bugs no DevOps
                   </label>
                   <input
+                    name="azure-bug-type"
                     type="text"
+                    autoComplete="off"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
                     value={bugWorkItemType}
                     onChange={(e) => setBugWorkItemType(e.target.value)}
                     placeholder="Bug"
@@ -471,7 +505,22 @@ export function AzureDevOpsConfigModal({
 
                 <div className="relative flex items-center">
                   <input
-                    type={showPat ? "text" : "password"}
+                    name="azure-devops-pat-token"
+                    type="text"
+                    style={
+                      !showPat
+                        ? ({ WebkitTextSecurity: "disc" } as React.CSSProperties)
+                        : undefined
+                    }
+                    autoComplete="off"
+                    spellCheck={false}
+                    autoCorrect="off"
+                    autoCapitalize="off"
+                    data-lpignore="true"
+                    data-1p-ignore="true"
+                    readOnly={!patEditable}
+                    onFocus={() => setPatEditable(true)}
+                    onMouseDown={() => setPatEditable(true)}
                     value={patToken}
                     onChange={(e) => setPatToken(e.target.value)}
                     placeholder={
@@ -589,7 +638,7 @@ export function AzureDevOpsConfigModal({
                   )}
                 </div>
               )}
-            </div>
+            </form>
 
             {/* Footer */}
             <div className="flex flex-wrap items-center justify-between gap-2.5 border-t bg-[var(--gmax-bg)]/60 px-6 py-4">

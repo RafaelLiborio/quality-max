@@ -1,7 +1,9 @@
 import { NextResponse } from "next/server";
 import { loadAzureSettingsRow, resolveEffectivePat } from "@/lib/azure-devops";
 
+export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 30;
 
 const MIME_BY_EXT: Record<string, string> = {
   ".png": "image/png",

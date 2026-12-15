@@ -1477,9 +1477,39 @@ export async function syncChecklistRunToLinkedBoardCards(
 // AZURE DEVOPS CLIENT WRAPPERS
 // ============================================================================
 
+async function parseJsonResponse<T>(
+  res: Response,
+  fallbackError: string
+): Promise<T> {
+  const raw = await res.text();
+  const contentType = (res.headers.get("content-type") || "").toLowerCase();
+  const trimmed = raw.trim();
+  const looksJson =
+    contentType.includes("application/json") ||
+    trimmed.startsWith("{") ||
+    trimmed.startsWith("[");
+
+  if (looksJson && trimmed) {
+    try {
+      return JSON.parse(trimmed) as T;
+    } catch {
+      // fall through to status-based error
+    }
+  }
+
+  if (res.status === 504 || res.status === 408) {
+    throw new Error(
+      "A sincronização demorou mais que o tempo limite do servidor. Tente novamente em instantes."
+    );
+  }
+  throw new Error(`${fallbackError} (HTTP ${res.status}).`);
+}
+
 export async function fetchAzureDevOpsConfig(): Promise<QaAzureDevOpsSettingsPublic> {
   const res = await fetch("/api/azure-devops/config", { cache: "no-store" });
-  const data = await res.json();
+  const data = await parseJsonResponse<
+    QaAzureDevOpsSettingsPublic & { error?: string }
+  >(res, "Erro ao carregar config do Azure DevOps");
   if (!res.ok) {
     throw new Error(data?.error || "Erro ao carregar config do Azure DevOps.");
   }
@@ -1503,7 +1533,9 @@ export async function saveAzureDevOpsConfig(payload: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  const data = await res.json();
+  const data = await parseJsonResponse<
+    QaAzureDevOpsSettingsPublic & { error?: string }
+  >(res, "Erro ao salvar config do Azure DevOps");
   if (!res.ok) {
     throw new Error(data?.error || "Erro ao salvar config do Azure DevOps.");
   }
@@ -1530,7 +1562,7 @@ export async function testAzureDevOpsConnection(payload?: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload ?? {}),
   });
-  return res.json();
+  return parseJsonResponse(res, "Erro ao testar conexão com Azure DevOps");
 }
 
 export async function syncAzureDevOpsBoardClient(opts?: {
@@ -1546,13 +1578,26 @@ export async function syncAzureDevOpsBoardClient(opts?: {
   cardsUnlinked?: number;
   attachmentsImported?: number;
   screensLinked?: number;
+  error?: string;
 }> {
   const res = await fetch("/api/azure-devops/sync", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(opts ?? {}),
   });
-  const data = await res.json();
+  const data = await parseJsonResponse<{
+    ok: boolean;
+    boardName: string;
+    columnsSynced: number;
+    columnsCreated: number;
+    cardsImported: number;
+    cardsUpdated: number;
+    cardsPushed: number;
+    cardsUnlinked?: number;
+    attachmentsImported?: number;
+    screensLinked?: number;
+    error?: string;
+  }>(res, "Erro ao sincronizar Azure DevOps");
   if (!res.ok || !data?.ok) {
     throw new Error(data?.error || "Erro ao sincronizar Azure DevOps.");
   }
@@ -1584,7 +1629,21 @@ export async function pushBoardCardToAzureDevOps(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ cardId, force, mode }),
   });
-  const data = await res.json();
+  const data = await parseJsonResponse<{
+    ok: boolean;
+    skipped?: boolean;
+    updated?: boolean;
+    unlinked?: boolean;
+    previous_azure_work_item_id?: number | null;
+    attachmentsUploaded?: number;
+    reason?: string;
+    azure_work_item_id?: number;
+    azure_work_item_url?: string;
+    azure_work_item_type?: string;
+    azure_state?: string;
+    azure_board_column?: string;
+    error?: string;
+  }>(res, "Erro ao lançar card no Azure DevOps");
   if (!res.ok || !data?.ok) {
     throw new Error(data?.error || "Erro ao lançar card no Azure DevOps.");
   }
@@ -1613,10 +1672,18 @@ export async function fetchTeamsConfig(): Promise<
     cache: "no-store",
     credentials: "same-origin",
   });
+  const data = await parseJsonResponse<
+    (
+      | import("./types").QaTeamsSettingsSummary
+      | import("./types").QaTeamsSettingsPublic
+    ) & { error?: string }
+  >(res, "Erro ao carregar configurações do Microsoft Teams");
   if (!res.ok) {
-    throw new Error("Erro ao carregar configurações do Microsoft Teams.");
+    throw new Error(
+      data?.error || "Erro ao carregar configurações do Microsoft Teams."
+    );
   }
-  return res.json();
+  return data;
 }
 
 export async function unlockTeamsConfig(
@@ -1673,7 +1740,9 @@ export async function saveTeamsConfig(payload: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload),
   });
-  const data = await res.json();
+  const data = await parseJsonResponse<
+    import("./types").QaTeamsSettingsPublic & { error?: string }
+  >(res, "Erro ao salvar config do Microsoft Teams");
   if (!res.ok) {
     throw new Error(data?.error || "Erro ao salvar config do Microsoft Teams.");
   }
@@ -1706,7 +1775,7 @@ export async function testTeamsConnection(payload?: {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(payload ?? {}),
   });
-  return res.json();
+  return parseJsonResponse(res, "Erro ao testar envio para o Microsoft Teams");
 }
 
 export async function notifyTeamsCardCreated(cardId: string): Promise<{
@@ -1721,7 +1790,13 @@ export async function notifyTeamsCardCreated(cardId: string): Promise<{
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ cardId }),
   });
-  const data = await res.json();
+  const data = await parseJsonResponse<{
+    ok: boolean;
+    sent?: boolean;
+    skipped?: boolean;
+    reason?: string;
+    error?: string;
+  }>(res, "Erro ao postar no Microsoft Teams");
   if (!res.ok || !data?.ok) {
     throw new Error(data?.error || "Erro ao postar no Microsoft Teams.");
   }

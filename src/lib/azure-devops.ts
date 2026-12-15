@@ -335,6 +335,12 @@ async function azureFetch<T>(
     cache: "no-store",
   });
 
+  if (res.status === 401 || res.status === 203) {
+    throw new Error(
+      "Token PAT do Azure DevOps inválido ou expirado (401/203). Abra 'Azure DevOps' no Board e cole um PAT válido com permissão Work Items (Read & Write) e Work (Read)."
+    );
+  }
+
   if (!res.ok) {
     const raw = await res.text().catch(() => "");
     let detail = raw.slice(0, 300);
@@ -343,11 +349,6 @@ async function azureFetch<T>(
       if (parsed?.message) detail = parsed.message;
     } catch {
       // ignore non-json
-    }
-    if (res.status === 401 || res.status === 203) {
-      throw new Error(
-        "Token PAT do Azure DevOps inválido ou expirado (401). Gere um novo PAT com permissão Work Items (Read & Write) e Work (Read)."
-      );
     }
     if (res.status === 403) {
       throw new Error(
@@ -362,7 +363,37 @@ async function azureFetch<T>(
     throw new Error(`Azure DevOps retornou HTTP ${res.status}: ${detail}`);
   }
 
-  return (await res.json()) as T;
+  const raw = await res.text();
+  const contentType = res.headers.get("content-type") || "";
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return {} as T;
+  }
+
+  const looksLikeHtml =
+    /^<!DOCTYPE/i.test(trimmed) ||
+    /^<html/i.test(trimmed) ||
+    trimmed.startsWith("<");
+
+  if (looksLikeHtml) {
+    throw new Error(
+      "Token PAT do Azure DevOps inválido ou expirado: o Azure DevOps retornou uma página HTML de autenticação em vez de JSON. Abra 'Azure DevOps' e atualize o PAT."
+    );
+  }
+
+  if (contentType && !contentType.toLowerCase().includes("json")) {
+    throw new Error(
+      "O Azure DevOps retornou uma resposta inesperada (não JSON). Tente novamente em instantes."
+    );
+  }
+
+  try {
+    return JSON.parse(raw) as T;
+  } catch {
+    throw new Error(
+      "O Azure DevOps retornou uma resposta inválida (JSON malformado). Tente novamente em instantes."
+    );
+  }
 }
 
 export async function fetchAzureBoardMetadata(
@@ -890,13 +921,19 @@ export async function fetchAzureBoardWorkItems(
   const parsedItems: AzureWorkItemParsed[] = [];
   const seenIds = new Set<number>();
 
+  const primaryChunks: number[][] = [];
   for (let i = 0; i < ids.length; i += 100) {
-    const chunk = ids.slice(i, i + 100);
-    const batchUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems?ids=${chunk.join(
-      ","
-    )}&$expand=all&errorPolicy=Omit&api-version=7.1`;
-    const batch = await azureFetch<{ value?: RawAzureWorkItem[] }>(batchUrl, pat);
-
+    primaryChunks.push(ids.slice(i, i + 100));
+  }
+  const primaryBatches = await Promise.all(
+    primaryChunks.map((chunk) => {
+      const batchUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems?ids=${chunk.join(
+        ","
+      )}&$expand=all&errorPolicy=Omit&api-version=7.1`;
+      return azureFetch<{ value?: RawAzureWorkItem[] }>(batchUrl, pat);
+    })
+  );
+  for (const batch of primaryBatches) {
     for (const wi of batch.value ?? []) {
       seenIds.add(wi.id);
       parsedItems.push(parseRawWorkItem(wi));
@@ -912,21 +949,29 @@ export async function fetchAzureBoardWorkItems(
     )
   ).slice(0, 200);
 
+  const childChunks: number[][] = [];
   for (let i = 0; i < missingChildIds.length; i += 100) {
-    const chunk = missingChildIds.slice(i, i + 100);
-    const batchUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems?ids=${chunk.join(
-      ","
-    )}&$expand=all&errorPolicy=Omit&api-version=7.1`;
-    const batch = await azureFetch<{ value?: RawAzureWorkItem[] }>(
-      batchUrl,
-      pat
-    ).catch(() => ({ value: [] as RawAzureWorkItem[] }));
-
+    childChunks.push(missingChildIds.slice(i, i + 100));
+  }
+  const childBatches = await Promise.all(
+    childChunks.map((chunk) => {
+      const batchUrl = `https://dev.azure.com/${org}/${project}/_apis/wit/workitems?ids=${chunk.join(
+        ","
+      )}&$expand=all&errorPolicy=Omit&api-version=7.1`;
+      return azureFetch<{ value?: RawAzureWorkItem[] }>(batchUrl, pat).catch(
+        () => ({ value: [] as RawAzureWorkItem[] })
+      );
+    })
+  );
+  for (const batch of childBatches) {
     for (const wi of batch.value ?? []) {
       const f = wi.fields ?? {};
       const wiType = String(f["System.WorkItemType"] ?? "");
       const wiState = String(f["System.State"] ?? "");
-      if (normalizeMatch(wiType).includes("bug") && normalizeMatch(wiState) !== "removed") {
+      if (
+        normalizeMatch(wiType).includes("bug") &&
+        normalizeMatch(wiState) !== "removed"
+      ) {
         seenIds.add(wi.id);
         parsedItems.push(parseRawWorkItem(wi));
       }
@@ -1781,13 +1826,18 @@ export async function syncAzureDevOpsBoard(options?: {
       )
     );
 
+    const workItemsPromise = fetchAzureBoardWorkItems(config, pat, boardMeta);
+
     let columnsCreated = 0;
     let columnsSynced = 0;
+    let columnsChanged = false;
     const syncedLocalColIds = new Set<string>();
+    const colOps: Promise<void>[] = [];
 
     for (let idx = 0; idx < boardMeta.columns.length; idx++) {
       const azCol = boardMeta.columns[idx];
       const targetPos = idx + 1;
+      const targetIsDone = azCol.columnType === "outgoing";
       const matched =
         existingCols.find((c) => c.azure_column_id === azCol.id) ??
         existingCols.find(
@@ -1796,71 +1846,113 @@ export async function syncAzureDevOpsBoard(options?: {
 
       if (matched) {
         syncedLocalColIds.add(matched.id);
-        const { error: updColErr } = await supabase
-          .from("qa_board_columns")
-          .update({
-            title: azCol.name,
-            wip_limit: azCol.itemLimit,
-            position: targetPos,
-            is_done: azCol.columnType === "outgoing",
-            azure_column_id: azCol.id,
-            azure_column_name: azCol.name,
-            azure_column_type: azCol.columnType,
-            azure_state_mappings: azCol.stateMappings,
-            updated_at: now,
-          })
-          .eq("id", matched.id);
-        if (updColErr) throw updColErr;
+        const colDirty =
+          matched.title !== azCol.name ||
+          (matched.wip_limit ?? null) !== (azCol.itemLimit ?? null) ||
+          matched.position !== targetPos ||
+          Boolean(matched.is_done) !== targetIsDone ||
+          matched.azure_column_id !== azCol.id ||
+          matched.azure_column_name !== azCol.name ||
+          matched.azure_column_type !== azCol.columnType ||
+          JSON.stringify(matched.azure_state_mappings ?? {}) !==
+            JSON.stringify(azCol.stateMappings ?? {});
+
+        if (colDirty) {
+          columnsChanged = true;
+          colOps.push(
+            (async () => {
+              const { error: updColErr } = await supabase
+                .from("qa_board_columns")
+                .update({
+                  title: azCol.name,
+                  wip_limit: azCol.itemLimit,
+                  position: targetPos,
+                  is_done: targetIsDone,
+                  azure_column_id: azCol.id,
+                  azure_column_name: azCol.name,
+                  azure_column_type: azCol.columnType,
+                  azure_state_mappings: azCol.stateMappings,
+                  updated_at: now,
+                })
+                .eq("id", matched.id);
+              if (updColErr) throw updColErr;
+            })()
+          );
+        }
         columnsSynced++;
       } else {
-        const { data: newCol, error: insColErr } = await supabase
-          .from("qa_board_columns")
-          .insert({
-            title: azCol.name,
-            slug: slugifyColumn(azCol.name),
-            color: pickColorForAzureColumn(azCol),
-            wip_limit: azCol.itemLimit,
-            position: targetPos,
-            is_done: azCol.columnType === "outgoing",
-            azure_column_id: azCol.id,
-            azure_column_name: azCol.name,
-            azure_column_type: azCol.columnType,
-            azure_state_mappings: azCol.stateMappings,
-          })
-          .select("*")
-          .single();
-        if (insColErr) throw insColErr;
-        const createdCol = newCol as QaBoardColumn;
-        existingCols.push(createdCol);
-        syncedLocalColIds.add(createdCol.id);
-        columnsCreated++;
+        columnsChanged = true;
+        colOps.push(
+          (async () => {
+            const { data: newCol, error: insColErr } = await supabase
+              .from("qa_board_columns")
+              .insert({
+                title: azCol.name,
+                slug: slugifyColumn(azCol.name),
+                color: pickColorForAzureColumn(azCol),
+                wip_limit: azCol.itemLimit,
+                position: targetPos,
+                is_done: targetIsDone,
+                azure_column_id: azCol.id,
+                azure_column_name: azCol.name,
+                azure_column_type: azCol.columnType,
+                azure_state_mappings: azCol.stateMappings,
+              })
+              .select("*")
+              .single();
+            if (insColErr) throw insColErr;
+            const createdCol = newCol as QaBoardColumn;
+            existingCols.push(createdCol);
+            syncedLocalColIds.add(createdCol.id);
+            columnsCreated++;
+          })()
+        );
       }
+    }
+
+    if (colOps.length > 0) {
+      await Promise.all(colOps);
     }
 
     // Mantém eventuais colunas locais manuais sem excluí-las, posicionando-as após as colunas do DevOps
     let extraPos = boardMeta.columns.length + 1;
+    const extraOps: Promise<void>[] = [];
     for (const col of existingCols) {
       if (!col.azure_column_id && !syncedLocalColIds.has(col.id)) {
         if (col.position !== extraPos) {
-          const { error: extraErr } = await supabase
-            .from("qa_board_columns")
-            .update({ position: extraPos, updated_at: now })
-            .eq("id", col.id);
-          if (extraErr) throw extraErr;
+          columnsChanged = true;
+          const nextExtraPos = extraPos;
+          extraOps.push(
+            (async () => {
+              const { error: extraErr } = await supabase
+                .from("qa_board_columns")
+                .update({ position: nextExtraPos, updated_at: now })
+                .eq("id", col.id);
+              if (extraErr) throw extraErr;
+            })()
+          );
         }
         extraPos += 1;
       }
     }
+    if (extraOps.length > 0) {
+      await Promise.all(extraOps);
+    }
 
-    // Re-fetch columns so we have full up-to-date metadata
-    const { data: freshColsData, error: freshColsErr } = await supabase
-      .from("qa_board_columns")
-      .select("*")
-      .order("position", { ascending: true });
-    if (freshColsErr) throw freshColsErr;
-    const allCols = (freshColsData ?? []) as QaBoardColumn[];
+    // Re-fetch columns apenas se houve mudança de colunas; caso contrário usa cache ordenado em memória
+    let allCols: QaBoardColumn[];
+    if (columnsChanged) {
+      const { data: freshColsData, error: freshColsErr } = await supabase
+        .from("qa_board_columns")
+        .select("*")
+        .order("position", { ascending: true });
+      if (freshColsErr) throw freshColsErr;
+      allCols = (freshColsData ?? []) as QaBoardColumn[];
+    } else {
+      allCols = [...existingCols].sort((a, b) => a.position - b.position);
+    }
 
-    const workItems = await fetchAzureBoardWorkItems(config, pat, boardMeta);
+    const workItems = await workItemsPromise;
     const colById = new Map(allCols.map((c) => [c.id, c]));
     const cardByAzureId = new Map<number, QaBoardCard>();
     for (const c of existingCards) {
@@ -2197,22 +2289,30 @@ export async function syncAzureDevOpsBoard(options?: {
             }
           }
         } else {
-          await supabase
-            .from("qa_board_cards")
-            .update({
-              ...(detectedScreen
-                ? {
-                    screen_key: detectedScreen.screenKey,
-                    screen_name: detectedScreen.label,
-                    module_name: detectedScreen.moduleName,
-                  }
-                : {}),
-              azure_state: wi.state,
-              azure_board_column: wi.boardColumn,
-              azure_rev: wi.rev,
-              azure_synced_at: now,
-            })
-            .eq("id", existing.id);
+          const metaChanged =
+            Boolean(detectedScreen) ||
+            existing.azure_state !== wi.state ||
+            existing.azure_board_column !== wi.boardColumn ||
+            existing.azure_rev !== wi.rev;
+
+          if (metaChanged) {
+            await supabase
+              .from("qa_board_cards")
+              .update({
+                ...(detectedScreen
+                  ? {
+                      screen_key: detectedScreen.screenKey,
+                      screen_name: detectedScreen.label,
+                      module_name: detectedScreen.moduleName,
+                    }
+                  : {}),
+                azure_state: wi.state,
+                azure_board_column: wi.boardColumn,
+                azure_rev: wi.rev,
+                azure_synced_at: now,
+              })
+              .eq("id", existing.id);
+          }
         }
       }
     }
