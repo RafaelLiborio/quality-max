@@ -40,6 +40,15 @@ jobs:
       - name: Prepare Android SDK and Maven Central mirror
         run: |
           yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          if [ ! -d "$ANDROID_HOME/ndk/27.1.12297006" ]; then
+            for attempt in 1 2 3; do
+              rm -rf "$ANDROID_HOME/ndk/27.1.12297006" "$ANDROID_HOME/.temp"
+              if yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.1.12297006"; then
+                break
+              fi
+              sleep 5
+            done
+          fi
           mkdir -p ~/.gradle/init.d
           cat <<'EOF' > ~/.gradle/init.d/maven-mirror.gradle
           def rewriteMavenCentral = { repo ->
