@@ -24,18 +24,24 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Setup Node.js 20
+      - name: Setup Node.js 22
         uses: actions/setup-node@v4
         with:
-          node-version: "20"
+          node-version: "22"
           cache: "npm"
           cache-dependency-path: mobile/package-lock.json
 
       - name: Setup Java 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: "17"
+
+      - name: Prepare Android SDK
+        run: |
+          echo "ANDROID_HOME=${ANDROID_HOME}"
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
+          ls -la "$ANDROID_HOME/platforms" "$ANDROID_HOME/ndk" 2>/dev/null || true
 
       - name: Install mobile dependencies
         working-directory: mobile
@@ -43,13 +49,29 @@ jobs:
 
       - name: Prebuild Android project
         working-directory: mobile
-        run: npx expo prebuild --platform android --non-interactive
+        run: npx expo prebuild --platform android
 
       - name: Build Android Release APK
         working-directory: mobile/android
+        shell: bash
         run: |
+          set -o pipefail
           chmod +x gradlew
-          ./gradlew assembleRelease --no-daemon
+          ./gradlew assembleRelease --no-daemon --stacktrace 2>&1 | tee /tmp/gradle-build.log
+
+      - name: Post failure diagnostics on commit
+        if: failure()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          {
+            echo "### Falha no Build Android APK (\`${{ github.run_id }}\`)"
+            echo ""
+            echo '```text'
+            tail -n 100 /tmp/gradle-build.log 2>/dev/null || echo "Log /tmp/gradle-build.log não gerado."
+            echo '```'
+          } > /tmp/fail-comment.md
+          gh api "repos/${{ github.repository }}/commits/${{ github.sha }}/comments" -F body=@/tmp/fail-comment.md || true
 
       - name: Stage APK artifact
         run: |
