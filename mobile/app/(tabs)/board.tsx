@@ -1,7 +1,13 @@
-import React, { useMemo, useState } from "react";
+import React, {
+  useCallback,
+  useDeferredValue,
+  useMemo,
+  useState,
+} from "react";
 import { useRouter } from "expo-router";
 import {
   FlatList,
+  Platform,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -17,6 +23,7 @@ import { GlassSurface } from "@/components/GlassSurface";
 import { LiquidBackground } from "@/components/LiquidBackground";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
+import type { QaBoardCard } from "@/types";
 import { normText } from "@/utils/text";
 
 const ALL_COLUMNS_ID = "__ALL__";
@@ -27,6 +34,7 @@ export default function BoardScreen() {
   const {
     columns,
     cards,
+    cardMetaMap,
     developers,
     linkedDeveloperIds,
     refreshing,
@@ -37,6 +45,7 @@ export default function BoardScreen() {
     useState<string>(ALL_COLUMNS_ID);
   const [onlyMine, setOnlyMine] = useState<boolean>(false);
   const [search, setSearch] = useState("");
+  const deferredSearch = useDeferredValue(search);
 
   const devMap = useMemo(
     () => new Map(developers.map((d) => [d.id, d])),
@@ -64,7 +73,7 @@ export default function BoardScreen() {
   }, [scopeCards]);
 
   const filteredCards = useMemo(() => {
-    const q = normText(search);
+    const q = normText(deferredSearch);
     return scopeCards.filter((c) => {
       if (
         selectedColumnId !== ALL_COLUMNS_ID &&
@@ -73,15 +82,45 @@ export default function BoardScreen() {
         return false;
       }
       if (!q) return true;
+      const meta = cardMetaMap.get(c.id);
+      if (meta) {
+        return meta.searchText.includes(q);
+      }
       return (
         normText(c.title).includes(q) ||
         normText(c.screen_name).includes(q) ||
-        normText(c.description).includes(q) ||
         String(c.code).includes(q) ||
         String(c.azure_work_item_id || "").includes(q)
       );
     });
-  }, [scopeCards, selectedColumnId, search]);
+  }, [scopeCards, selectedColumnId, deferredSearch, cardMetaMap]);
+
+  const handleOpenCard = useCallback(
+    (cardId: string) => {
+      router.push(`/card/${encodeURIComponent(cardId)}`);
+    },
+    [router]
+  );
+
+  const keyExtractor = useCallback((item: QaBoardCard) => item.id, []);
+
+  const showColPill = selectedColumnId === ALL_COLUMNS_ID;
+
+  const renderItem = useCallback(
+    ({ item }: { item: QaBoardCard }) => (
+      <BoardCardItem
+        card={item}
+        meta={cardMetaMap.get(item.id)}
+        column={colMap.get(item.column_id)}
+        developer={
+          item.developer_id ? devMap.get(item.developer_id) : undefined
+        }
+        showColumnPill={showColPill}
+        onPressCard={handleOpenCard}
+      />
+    ),
+    [cardMetaMap, colMap, devMap, showColPill, handleOpenCard]
+  );
 
   return (
     <LiquidBackground>
@@ -99,28 +138,28 @@ export default function BoardScreen() {
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={() => setOnlyMine((v) => !v)}
+              style={[
+                styles.filterPill,
+                {
+                  backgroundColor: onlyMine ? palette.brand : palette.glassFill,
+                  borderColor: onlyMine ? palette.brand : palette.glassBorder,
+                },
+              ]}
             >
-              <GlassSurface
-                radius={999}
-                tintColor={onlyMine ? palette.brand : palette.glassFill}
-                borderColor={onlyMine ? palette.brand : palette.glassBorder}
-                contentStyle={styles.filterPillBody}
+              <Text
+                style={[
+                  styles.filterPillText,
+                  { color: onlyMine ? "#ffffff" : palette.text },
+                ]}
               >
-                <Text
-                  style={[
-                    styles.filterPillText,
-                    { color: onlyMine ? "#ffffff" : palette.text },
-                  ]}
-                >
-                  {onlyMine ? "Meus Cards" : "Todos"}
-                </Text>
-              </GlassSurface>
+                {onlyMine ? "Meus Cards" : "Todos"}
+              </Text>
             </TouchableOpacity>
           )}
         </View>
 
         <View style={styles.searchWrap}>
-          <GlassSurface radius={16} contentStyle={styles.searchBox}>
+          <GlassSurface radius={16} sheen={false} contentStyle={styles.searchBox}>
             <Search size={18} color={palette.textMuted} />
             <TextInput
               value={search}
@@ -146,35 +185,33 @@ export default function BoardScreen() {
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={() => setSelectedColumnId(ALL_COLUMNS_ID)}
+              style={[
+                styles.colTab,
+                {
+                  backgroundColor:
+                    selectedColumnId === ALL_COLUMNS_ID
+                      ? palette.brandSoft
+                      : palette.glassFill,
+                  borderColor:
+                    selectedColumnId === ALL_COLUMNS_ID
+                      ? palette.brand
+                      : palette.glassBorder,
+                },
+              ]}
             >
-              <GlassSurface
-                radius={14}
-                tintColor={
-                  selectedColumnId === ALL_COLUMNS_ID
-                    ? palette.brandSoft
-                    : palette.glassFill
-                }
-                borderColor={
-                  selectedColumnId === ALL_COLUMNS_ID
-                    ? palette.brand
-                    : palette.glassBorder
-                }
-                contentStyle={styles.colTabBody}
+              <Text
+                style={[
+                  styles.colTitle,
+                  {
+                    color:
+                      selectedColumnId === ALL_COLUMNS_ID
+                        ? palette.brand
+                        : palette.text,
+                  },
+                ]}
               >
-                <Text
-                  style={[
-                    styles.colTitle,
-                    {
-                      color:
-                        selectedColumnId === ALL_COLUMNS_ID
-                          ? palette.brand
-                          : palette.text,
-                    },
-                  ]}
-                >
-                  Todas ({scopeCards.length})
-                </Text>
-              </GlassSurface>
+                Todas ({scopeCards.length})
+              </Text>
             </TouchableOpacity>
 
             {columns.map((col) => {
@@ -185,28 +222,32 @@ export default function BoardScreen() {
                   key={col.id}
                   activeOpacity={0.85}
                   onPress={() => setSelectedColumnId(col.id)}
+                  style={[
+                    styles.colTab,
+                    {
+                      backgroundColor: active
+                        ? palette.brandSoft
+                        : palette.glassFill,
+                      borderColor: active
+                        ? palette.brand
+                        : palette.glassBorder,
+                    },
+                  ]}
                 >
-                  <GlassSurface
-                    radius={14}
-                    tintColor={active ? palette.brandSoft : palette.glassFill}
-                    borderColor={active ? palette.brand : palette.glassBorder}
-                    contentStyle={styles.colTabBody}
+                  <View
+                    style={[
+                      styles.colDot,
+                      { backgroundColor: col.color || palette.brand },
+                    ]}
+                  />
+                  <Text
+                    style={[
+                      styles.colTitle,
+                      { color: active ? palette.brand : palette.text },
+                    ]}
                   >
-                    <View
-                      style={[
-                        styles.colDot,
-                        { backgroundColor: col.color || palette.brand },
-                      ]}
-                    />
-                    <Text
-                      style={[
-                        styles.colTitle,
-                        { color: active ? palette.brand : palette.text },
-                      ]}
-                    >
-                      {col.title} ({count})
-                    </Text>
-                  </GlassSurface>
+                    {col.title} ({count})
+                  </Text>
                 </TouchableOpacity>
               );
             })}
@@ -215,8 +256,15 @@ export default function BoardScreen() {
 
         <FlatList
           data={filteredCards}
-          keyExtractor={(item) => item.id}
+          keyExtractor={keyExtractor}
+          renderItem={renderItem}
           contentContainerStyle={styles.listContent}
+          initialNumToRender={7}
+          maxToRenderPerBatch={6}
+          windowSize={5}
+          updateCellsBatchingPeriod={40}
+          removeClippedSubviews={Platform.OS === "android"}
+          keyboardShouldPersistTaps="handled"
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -224,19 +272,6 @@ export default function BoardScreen() {
               tintColor={palette.brand}
             />
           }
-          renderItem={({ item }) => (
-            <BoardCardItem
-              card={item}
-              column={colMap.get(item.column_id)}
-              developer={
-                item.developer_id ? devMap.get(item.developer_id) : undefined
-              }
-              showColumnPill={selectedColumnId === ALL_COLUMNS_ID}
-              onPress={() =>
-                router.push(`/card/${encodeURIComponent(item.id)}`)
-              }
-            />
-          )}
           ListEmptyComponent={
             <GlassSurface radius={18} contentStyle={styles.emptyBox}>
               <Text style={[styles.emptyText, { color: palette.textMuted }]}>
@@ -269,7 +304,9 @@ const styles = StyleSheet.create({
     marginTop: 2,
     fontWeight: "500",
   },
-  filterPillBody: {
+  filterPill: {
+    borderRadius: 999,
+    borderWidth: 1,
     paddingHorizontal: 13,
     paddingVertical: 7,
   },
@@ -298,12 +335,14 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     gap: 8,
   },
-  colTabBody: {
+  colTab: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
     paddingHorizontal: 13,
     paddingVertical: 8,
+    borderRadius: 14,
+    borderWidth: 1,
   },
   colDot: {
     width: 8,

@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { useRouter } from "expo-router";
 import {
   FlatList,
+  Platform,
   RefreshControl,
   StyleSheet,
   Text,
@@ -15,6 +16,7 @@ import { GlassSurface } from "@/components/GlassSurface";
 import { LiquidBackground } from "@/components/LiquidBackground";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
+import type { QaBoardCard } from "@/types";
 import { isApprovedColumnTitle, isRejectedColumnTitle } from "@/utils/text";
 
 export default function BugsScreen() {
@@ -23,6 +25,7 @@ export default function BugsScreen() {
   const {
     columns,
     cards,
+    cardMetaMap,
     developers,
     linkedDeveloperIds,
     refreshing,
@@ -56,6 +59,31 @@ export default function BugsScreen() {
     });
   }, [cards, onlyMine, linkedDeveloperIds, colMap]);
 
+  const handleOpenCard = useCallback(
+    (cardId: string) => {
+      router.push(`/card/${encodeURIComponent(cardId)}`);
+    },
+    [router]
+  );
+
+  const keyExtractor = useCallback((item: QaBoardCard) => item.id, []);
+
+  const renderItem = useCallback(
+    ({ item }: { item: QaBoardCard }) => (
+      <BoardCardItem
+        card={item}
+        meta={cardMetaMap.get(item.id)}
+        column={colMap.get(item.column_id)}
+        developer={
+          item.developer_id ? devMap.get(item.developer_id) : undefined
+        }
+        showColumnPill
+        onPressCard={handleOpenCard}
+      />
+    ),
+    [cardMetaMap, colMap, devMap, handleOpenCard]
+  );
+
   return (
     <LiquidBackground>
       <SafeAreaView style={styles.safe}>
@@ -72,30 +100,38 @@ export default function BugsScreen() {
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={() => setOnlyMine((v) => !v)}
+              style={[
+                styles.pillBtn,
+                {
+                  backgroundColor: onlyMine
+                    ? palette.danger
+                    : palette.glassFill,
+                  borderColor: onlyMine ? palette.danger : palette.glassBorder,
+                },
+              ]}
             >
-              <GlassSurface
-                radius={999}
-                tintColor={onlyMine ? palette.danger : palette.glassFill}
-                borderColor={onlyMine ? palette.danger : palette.glassBorder}
-                contentStyle={styles.pillBody}
+              <Text
+                style={[
+                  styles.pillText,
+                  { color: onlyMine ? "#ffffff" : palette.text },
+                ]}
               >
-                <Text
-                  style={[
-                    styles.pillText,
-                    { color: onlyMine ? "#ffffff" : palette.text },
-                  ]}
-                >
-                  {onlyMine ? "Meus Bugs" : "Todos"}
-                </Text>
-              </GlassSurface>
+                {onlyMine ? "Meus Bugs" : "Todos"}
+              </Text>
             </TouchableOpacity>
           )}
         </View>
 
         <FlatList
           data={bugCards}
-          keyExtractor={(item) => item.id}
+          keyExtractor={keyExtractor}
+          renderItem={renderItem}
           contentContainerStyle={styles.listContent}
+          initialNumToRender={7}
+          maxToRenderPerBatch={6}
+          windowSize={5}
+          updateCellsBatchingPeriod={40}
+          removeClippedSubviews={Platform.OS === "android"}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -103,19 +139,6 @@ export default function BugsScreen() {
               tintColor={palette.brand}
             />
           }
-          renderItem={({ item }) => (
-            <BoardCardItem
-              card={item}
-              column={colMap.get(item.column_id)}
-              developer={
-                item.developer_id ? devMap.get(item.developer_id) : undefined
-              }
-              showColumnPill
-              onPress={() =>
-                router.push(`/card/${encodeURIComponent(item.id)}`)
-              }
-            />
-          )}
           ListEmptyComponent={
             <GlassSurface radius={20} contentStyle={styles.emptyBox}>
               <Smile size={28} color={palette.success} />
@@ -151,7 +174,9 @@ const styles = StyleSheet.create({
     fontSize: 13,
     marginTop: 2,
   },
-  pillBody: {
+  pillBtn: {
+    borderRadius: 999,
+    borderWidth: 1,
     paddingHorizontal: 13,
     paddingVertical: 7,
   },

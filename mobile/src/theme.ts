@@ -1,3 +1,4 @@
+import { Platform } from "react-native";
 import type { QaUserThemeMode } from "@/types";
 
 export interface ThemePalette {
@@ -66,8 +67,14 @@ export const LIGHT_THEME: ThemePalette = {
   orbPrimary: "rgba(108, 86, 224, 0.24)",
   orbSecondary: "rgba(56, 189, 248, 0.22)",
   orbAccent: "rgba(192, 132, 252, 0.20)",
-  glassFill: "rgba(255, 255, 255, 0.64)",
-  glassFillStrong: "rgba(255, 255, 255, 0.84)",
+  glassFill:
+    Platform.OS === "android"
+      ? "rgba(255, 255, 255, 0.78)"
+      : "rgba(255, 255, 255, 0.64)",
+  glassFillStrong:
+    Platform.OS === "android"
+      ? "rgba(255, 255, 255, 0.92)"
+      : "rgba(255, 255, 255, 0.84)",
   glassBorder: "rgba(255, 255, 255, 0.88)",
   glassHighlight: "rgba(255, 255, 255, 0.96)",
   glassSheen: [
@@ -107,8 +114,14 @@ export const DARK_THEME: ThemePalette = {
   orbPrimary: "rgba(139, 120, 246, 0.26)",
   orbSecondary: "rgba(56, 189, 248, 0.18)",
   orbAccent: "rgba(168, 85, 247, 0.18)",
-  glassFill: "rgba(27, 32, 46, 0.62)",
-  glassFillStrong: "rgba(24, 28, 42, 0.84)",
+  glassFill:
+    Platform.OS === "android"
+      ? "rgba(27, 32, 48, 0.78)"
+      : "rgba(27, 32, 46, 0.62)",
+  glassFillStrong:
+    Platform.OS === "android"
+      ? "rgba(22, 26, 40, 0.92)"
+      : "rgba(24, 28, 42, 0.84)",
   glassBorder: "rgba(255, 255, 255, 0.16)",
   glassHighlight: "rgba(255, 255, 255, 0.28)",
   glassSheen: [

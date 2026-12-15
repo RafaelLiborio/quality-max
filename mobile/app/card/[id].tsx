@@ -277,7 +277,13 @@ export default function CardDetailScreen() {
         >
           {/* Floating Liquid Glass Header */}
           <View style={styles.topBarPad}>
-            <GlassSurface radius={20} strong contentStyle={styles.topBar}>
+            <GlassSurface
+              radius={20}
+              strong
+              liveBlur
+              elevated
+              contentStyle={styles.topBar}
+            >
               <TouchableOpacity
                 onPress={() => router.back()}
                 style={[
@@ -791,7 +797,13 @@ export default function CardDetailScreen() {
 
           {/* Floating Liquid Glass Bottom Action Bar */}
           <View style={styles.bottomBarPad}>
-            <GlassSurface radius={22} strong contentStyle={styles.bottomBar}>
+            <GlassSurface
+              radius={22}
+              strong
+              liveBlur
+              elevated
+              contentStyle={styles.bottomBar}
+            >
               <LiquidButton
                 label="Corrigido • Enviar para QA"
                 onPress={handleSendToQa}

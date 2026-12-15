@@ -1,7 +1,8 @@
-import React, { useMemo, useState } from "react";
+import React, { memo, useCallback, useMemo, useState } from "react";
 import { useRouter } from "expo-router";
 import {
   FlatList,
+  Platform,
   RefreshControl,
   StyleSheet,
   Text,
@@ -14,9 +15,80 @@ import { GlassSurface } from "@/components/GlassSurface";
 import { LiquidBackground } from "@/components/LiquidBackground";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
+import type { ThemePalette } from "@/theme";
+import type { QaNotification } from "@/types";
 import { formatRelativeTime } from "@/utils/text";
 
 type FilterKey = "all" | "bugs" | "unread";
+
+const NotificationRow = memo(function NotificationRow({
+  item,
+  palette,
+  onPressItem,
+}: {
+  item: QaNotification;
+  palette: ThemePalette;
+  onPressItem: (item: QaNotification) => void;
+}) {
+  const isBug = item.work_item_type === "bug";
+  const unread = !item.read_at;
+
+  return (
+    <TouchableOpacity
+      activeOpacity={0.84}
+      onPress={() => onPressItem(item)}
+    >
+      <GlassSurface
+        radius={18}
+        borderColor={unread ? palette.brand + "88" : palette.glassBorder}
+        contentStyle={styles.rowCard}
+      >
+        <View
+          style={[
+            styles.iconCircle,
+            {
+              backgroundColor: isBug
+                ? palette.dangerSoft
+                : palette.brandSoft,
+            },
+          ]}
+        >
+          {isBug ? (
+            <Bug size={18} color={palette.dangerText} />
+          ) : (
+            <Bell size={18} color={palette.brand} />
+          )}
+        </View>
+
+        <View style={styles.rowBody}>
+          <View style={styles.rowTitleLine}>
+            <Text
+              numberOfLines={1}
+              style={[styles.rowTitle, { color: palette.text }]}
+            >
+              {item.title}
+            </Text>
+            <Text style={[styles.rowTime, { color: palette.textMuted }]}>
+              {formatRelativeTime(item.created_at)}
+            </Text>
+          </View>
+          <Text
+            numberOfLines={2}
+            style={[styles.rowMsg, { color: palette.textMuted }]}
+          >
+            {item.message}
+          </Text>
+        </View>
+
+        {unread && (
+          <View
+            style={[styles.unreadDot, { backgroundColor: palette.brand }]}
+          />
+        )}
+      </GlassSurface>
+    </TouchableOpacity>
+  );
+});
 
 export default function NotificationsScreen() {
   const router = useRouter();
@@ -38,6 +110,31 @@ export default function NotificationsScreen() {
       return true;
     });
   }, [notifications, filter]);
+
+  const handlePressItem = useCallback(
+    async (item: QaNotification) => {
+      if (!item.read_at) {
+        await markAlertRead(item.id);
+      }
+      if (item.card_id) {
+        router.push(`/card/${encodeURIComponent(item.card_id)}`);
+      }
+    },
+    [markAlertRead, router]
+  );
+
+  const keyExtractor = useCallback((item: QaNotification) => item.id, []);
+
+  const renderItem = useCallback(
+    ({ item }: { item: QaNotification }) => (
+      <NotificationRow
+        item={item}
+        palette={palette}
+        onPressItem={handlePressItem}
+      />
+    ),
+    [palette, handlePressItem]
+  );
 
   return (
     <LiquidBackground>
@@ -74,22 +171,24 @@ export default function NotificationsScreen() {
                 key={item.key}
                 activeOpacity={0.85}
                 onPress={() => setFilter(item.key)}
+                style={[
+                  styles.filterPill,
+                  {
+                    backgroundColor: active
+                      ? palette.brand
+                      : palette.glassFill,
+                    borderColor: active ? palette.brand : palette.glassBorder,
+                  },
+                ]}
               >
-                <GlassSurface
-                  radius={999}
-                  tintColor={active ? palette.brand : palette.glassFill}
-                  borderColor={active ? palette.brand : palette.glassBorder}
-                  contentStyle={styles.filterPillBody}
+                <Text
+                  style={[
+                    styles.filterText,
+                    { color: active ? "#ffffff" : palette.text },
+                  ]}
                 >
-                  <Text
-                    style={[
-                      styles.filterText,
-                      { color: active ? "#ffffff" : palette.text },
-                    ]}
-                  >
-                    {item.label}
-                  </Text>
-                </GlassSurface>
+                  {item.label}
+                </Text>
               </TouchableOpacity>
             );
           })}
@@ -97,8 +196,14 @@ export default function NotificationsScreen() {
 
         <FlatList
           data={filtered}
-          keyExtractor={(item) => item.id}
+          keyExtractor={keyExtractor}
+          renderItem={renderItem}
           contentContainerStyle={styles.listContent}
+          initialNumToRender={10}
+          maxToRenderPerBatch={8}
+          windowSize={5}
+          updateCellsBatchingPeriod={40}
+          removeClippedSubviews={Platform.OS === "android"}
           refreshControl={
             <RefreshControl
               refreshing={refreshing}
@@ -106,77 +211,6 @@ export default function NotificationsScreen() {
               tintColor={palette.brand}
             />
           }
-          renderItem={({ item }) => {
-            const isBug = item.work_item_type === "bug";
-            const unread = !item.read_at;
-            return (
-              <TouchableOpacity
-                activeOpacity={0.84}
-                onPress={async () => {
-                  if (unread) await markAlertRead(item.id);
-                  if (item.card_id) {
-                    router.push(`/card/${encodeURIComponent(item.card_id)}`);
-                  }
-                }}
-              >
-                <GlassSurface
-                  radius={18}
-                  borderColor={
-                    unread ? palette.brand + "88" : palette.glassBorder
-                  }
-                  contentStyle={styles.rowCard}
-                >
-                  <View
-                    style={[
-                      styles.iconCircle,
-                      {
-                        backgroundColor: isBug
-                          ? palette.dangerSoft
-                          : palette.brandSoft,
-                      },
-                    ]}
-                  >
-                    {isBug ? (
-                      <Bug size={18} color={palette.dangerText} />
-                    ) : (
-                      <Bell size={18} color={palette.brand} />
-                    )}
-                  </View>
-
-                  <View style={styles.rowBody}>
-                    <View style={styles.rowTitleLine}>
-                      <Text
-                        numberOfLines={1}
-                        style={[styles.rowTitle, { color: palette.text }]}
-                      >
-                        {item.title}
-                      </Text>
-                      <Text
-                        style={[styles.rowTime, { color: palette.textMuted }]}
-                      >
-                        {formatRelativeTime(item.created_at)}
-                      </Text>
-                    </View>
-                    <Text
-                      numberOfLines={2}
-                      style={[styles.rowMsg, { color: palette.textMuted }]}
-                    >
-                      {item.message}
-                    </Text>
-                  </View>
-
-                  {unread && (
-                    <View
-                      style={[
-                        styles.unreadDot,
-                        { backgroundColor: palette.brand },
-                      ]}
-                    />
-                  )}
-                </GlassSurface>
-              </TouchableOpacity>
-            );
-          }}
           ListEmptyComponent={
             <GlassSurface radius={20} contentStyle={styles.emptyBox}>
               <BellOff size={28} color={palette.textMuted} />
@@ -219,7 +253,9 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingBottom: 12,
   },
-  filterPillBody: {
+  filterPill: {
+    borderRadius: 999,
+    borderWidth: 1,
     paddingHorizontal: 14,
     paddingVertical: 7,
   },

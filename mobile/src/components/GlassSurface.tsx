@@ -1,4 +1,4 @@
-import React from "react";
+import React, { memo } from "react";
 import {
   Platform,
   StyleSheet,
@@ -17,31 +17,39 @@ interface GlassSurfaceProps {
   tintColor?: string;
   borderColor?: string;
   strong?: boolean;
+  liveBlur?: boolean;
+  sheen?: boolean;
+  elevated?: boolean;
   style?: StyleProp<ViewStyle>;
   contentStyle?: StyleProp<ViewStyle>;
 }
 
-export function GlassSurface({
+export const GlassSurface = memo(function GlassSurface({
   children,
   radius = 20,
   intensity,
   tintColor,
   borderColor,
   strong = false,
+  liveBlur = false,
+  sheen = true,
+  elevated = false,
   style,
   contentStyle,
 }: GlassSurfaceProps) {
   const { palette, themeMode } = useAuth();
-  const effectiveIntensity =
-    intensity ?? (themeMode === "dark" ? 42 : 55);
+  const effectiveIntensity = intensity ?? (themeMode === "dark" ? 42 : 55);
   const fill =
     tintColor ?? (strong ? palette.glassFillStrong : palette.glassFill);
   const effectiveBorder = borderColor ?? palette.glassBorder;
+  const shouldUseBlur = Platform.OS === "ios" && liveBlur;
 
   return (
     <View
       style={[
         styles.shadowWrap,
+        Platform.OS === "android" && !elevated ? styles.noAndroidElevation : null,
+        Platform.OS === "android" && elevated ? styles.androidElevation : null,
         {
           borderRadius: radius,
           shadowColor: palette.glassShadow,
@@ -55,32 +63,28 @@ export function GlassSurface({
           {
             borderRadius: radius,
             borderColor: effectiveBorder,
+            backgroundColor: fill,
           },
         ]}
       >
-        <BlurView
-          intensity={effectiveIntensity}
-          tint={themeMode === "dark" ? "dark" : "light"}
-          experimentalBlurMethod={
-            Platform.OS === "android" ? "dimezisBlurView" : "none"
-          }
-          style={StyleSheet.absoluteFill}
-        />
-
-        {/* Translucent glass tint layer */}
-        <View
-          pointerEvents="none"
-          style={[StyleSheet.absoluteFill, { backgroundColor: fill }]}
-        />
+        {shouldUseBlur ? (
+          <BlurView
+            intensity={effectiveIntensity}
+            tint={themeMode === "dark" ? "dark" : "light"}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
 
         {/* Diagonal specular liquid refraction sheen */}
-        <LinearGradient
-          pointerEvents="none"
-          colors={palette.glassSheen}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={StyleSheet.absoluteFill}
-        />
+        {sheen ? (
+          <LinearGradient
+            pointerEvents="none"
+            colors={palette.glassSheen}
+            start={{ x: 0, y: 0 }}
+            end={{ x: 1, y: 1 }}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
 
         {/* Crisp top specular edge */}
         <View
@@ -95,14 +99,19 @@ export function GlassSurface({
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   shadowWrap: {
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.14,
     shadowRadius: 20,
-    elevation: 5,
+  },
+  noAndroidElevation: {
+    elevation: 0,
+  },
+  androidElevation: {
+    elevation: 6,
   },
   clipWrap: {
     overflow: "hidden",

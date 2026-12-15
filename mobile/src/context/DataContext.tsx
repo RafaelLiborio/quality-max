@@ -4,6 +4,7 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import * as Notifications from "expo-notifications";
@@ -21,10 +22,16 @@ import type {
   QaDeveloper,
   QaNotification,
 } from "@/types";
+import {
+  buildCardPreviewData,
+  isQaColumnTitle,
+  type CardPreviewMeta,
+} from "@/utils/text";
 
 interface DataContextValue {
   columns: QaBoardColumn[];
   cards: QaBoardCard[];
+  cardMetaMap: Map<string, CardPreviewMeta>;
   developers: QaDeveloper[];
   linkedDeveloperIds: string[];
   notifications: QaNotification[];
@@ -44,7 +51,7 @@ interface DataContextValue {
 const DataContext = createContext<DataContextValue | null>(null);
 
 export function DataProvider({ children }: { children: React.ReactNode }) {
-  const { token } = useAuth();
+  const { token, user } = useAuth();
   const [columns, setColumns] = useState<QaBoardColumn[]>([]);
   const [cards, setCards] = useState<QaBoardCard[]>([]);
   const [developers, setDevelopers] = useState<QaDeveloper[]>([]);
@@ -55,29 +62,50 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const inFlightRefreshRef = useRef<Promise<void> | null>(null);
+  const lastPushRefreshRef = useRef(0);
+
+  const cardMetaMap = useMemo(() => {
+    const map = new Map<string, CardPreviewMeta>();
+    for (const card of cards) {
+      map.set(card.id, buildCardPreviewData(card));
+    }
+    return map;
+  }, [cards]);
+
   const refreshAll = useCallback(async () => {
     if (!token) return;
-    setRefreshing(true);
-    setError(null);
-    try {
-      const [boot, notifRes] = await Promise.all([
-        fetchMobileBootstrap(token),
-        fetchNotifications(token),
-      ]);
-      setColumns(boot.columns);
-      setCards(boot.cards);
-      setDevelopers(boot.developers);
-      setLinkedDeveloperIds(boot.linked_developer_ids);
-      setNotifications(notifRes.notifications);
-      setUnreadCount(notifRes.unread_count);
-      setInitialLoaded(true);
-    } catch (err) {
-      setError(
-        err instanceof Error ? err.message : "Erro ao sincronizar dados."
-      );
-    } finally {
-      setRefreshing(false);
+    if (inFlightRefreshRef.current) {
+      return inFlightRefreshRef.current;
     }
+
+    const promise = (async () => {
+      setRefreshing(true);
+      setError(null);
+      try {
+        const [boot, notifRes] = await Promise.all([
+          fetchMobileBootstrap(token),
+          fetchNotifications(token),
+        ]);
+        setColumns(boot.columns);
+        setCards(boot.cards);
+        setDevelopers(boot.developers);
+        setLinkedDeveloperIds(boot.linked_developer_ids);
+        setNotifications(notifRes.notifications);
+        setUnreadCount(notifRes.unread_count);
+        setInitialLoaded(true);
+      } catch (err) {
+        setError(
+          err instanceof Error ? err.message : "Erro ao sincronizar dados."
+        );
+      } finally {
+        setRefreshing(false);
+        inFlightRefreshRef.current = null;
+      }
+    })();
+
+    inFlightRefreshRef.current = promise;
+    return promise;
   }, [token]);
 
   const refreshNotificationsOnly = useCallback(async () => {
@@ -109,6 +137,9 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   useEffect(() => {
     if (!token) return;
     const sub = Notifications.addNotificationReceivedListener(() => {
+      const now = Date.now();
+      if (now - lastPushRefreshRef.current < 3000) return;
+      lastPushRefreshRef.current = now;
       void refreshAll();
     });
     return () => sub.remove();
@@ -118,9 +149,21 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     async (cardId: string) => {
       if (!token) return;
       await runMobileCardAction(token, cardId, { action: "send_to_qa" });
-      await refreshAll();
+
+      const targetQaCol = columns.find((c) => isQaColumnTitle(c.title));
+      if (targetQaCol) {
+        const nowIso = new Date().toISOString();
+        setCards((prev) =>
+          prev.map((c) =>
+            c.id === cardId
+              ? { ...c, column_id: targetQaCol.id, updated_at: nowIso }
+              : c
+          )
+        );
+      }
+      void refreshAll();
     },
-    [token, refreshAll]
+    [token, columns, refreshAll]
   );
 
   const moveCardToColumn = useCallback(
@@ -130,7 +173,14 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
         action: "move",
         target_column_id: columnId,
       });
-      await refreshAll();
+
+      const nowIso = new Date().toISOString();
+      setCards((prev) =>
+        prev.map((c) =>
+          c.id === cardId ? { ...c, column_id: columnId, updated_at: nowIso } : c
+        )
+      );
+      void refreshAll();
     },
     [token, refreshAll]
   );
@@ -139,9 +189,31 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     async (cardId: string, text: string) => {
       if (!token) return;
       await runMobileCardAction(token, cardId, { action: "comment", text });
-      await refreshAll();
+
+      const nowIso = new Date().toISOString();
+      setCards((prev) =>
+        prev.map((c) => {
+          if (c.id !== cardId) return c;
+          const nextHistory = [
+            {
+              id: `temp-${Date.now()}`,
+              card_id: cardId,
+              action: "comentario",
+              summary: text,
+              from_column_title: null,
+              to_column_title: null,
+              developer_id: null,
+              changed_by: user?.full_name || "Você",
+              created_at: nowIso,
+            },
+            ...(c.history ?? []),
+          ];
+          return { ...c, updated_at: nowIso, history: nextHistory };
+        })
+      );
+      void refreshAll();
     },
-    [token, refreshAll]
+    [token, user?.full_name, refreshAll]
   );
 
   const markAlertRead = useCallback(
@@ -173,6 +245,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     () => ({
       columns,
       cards,
+      cardMetaMap,
       developers,
       linkedDeveloperIds,
       notifications,
@@ -191,6 +264,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     [
       columns,
       cards,
+      cardMetaMap,
       developers,
       linkedDeveloperIds,
       notifications,

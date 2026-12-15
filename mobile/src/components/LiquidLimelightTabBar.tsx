@@ -1,8 +1,13 @@
-import React, { useEffect, useRef, useState } from "react";
+import React, { memo, useEffect, useRef, useState } from "react";
 import { Tabs } from "expo-router";
 import { BlurView } from "expo-blur";
 import { LinearGradient } from "expo-linear-gradient";
-import Svg, { Defs, LinearGradient as SvgLinearGradient, Polygon, Stop } from "react-native-svg";
+import Svg, {
+  Defs,
+  LinearGradient as SvgLinearGradient,
+  Polygon,
+  Stop,
+} from "react-native-svg";
 import {
   Animated,
   Platform,
@@ -23,7 +28,45 @@ const BEAM_HEIGHT = 54;
 const PILL_WIDTH = 42;
 const DOCK_HORIZONTAL_PADDING = 6;
 
-export function LiquidLimelightTabBar({
+const LimelightBeam = memo(function LimelightBeam({
+  brandColor,
+  topOpacity,
+}: {
+  brandColor: string;
+  topOpacity: string;
+}) {
+  return (
+    <>
+      <View
+        style={[
+          styles.limelightBar,
+          {
+            backgroundColor: brandColor,
+            shadowColor: brandColor,
+          },
+        ]}
+      />
+      <Svg
+        width={BEAM_WIDTH}
+        height={BEAM_HEIGHT}
+        viewBox={`0 0 ${BEAM_WIDTH} ${BEAM_HEIGHT}`}
+      >
+        <Defs>
+          <SvgLinearGradient id="limelightBeam" x1="0" y1="0" x2="0" y2="1">
+            <Stop offset="0%" stopColor={brandColor} stopOpacity={topOpacity} />
+            <Stop offset="100%" stopColor={brandColor} stopOpacity="0" />
+          </SvgLinearGradient>
+        </Defs>
+        <Polygon
+          points={`15,0 57,0 ${BEAM_WIDTH - 2},${BEAM_HEIGHT} 2,${BEAM_HEIGHT}`}
+          fill="url(#limelightBeam)"
+        />
+      </Svg>
+    </>
+  );
+});
+
+export const LiquidLimelightTabBar = memo(function LiquidLimelightTabBar({
   state,
   descriptors,
   navigation,
@@ -37,14 +80,16 @@ export function LiquidLimelightTabBar({
   const hasPositioned = useRef(false);
 
   const visibleRoutes = state.routes.filter((route) => {
-    const opts = descriptors[route.key]?.options as { href?: string | null } | undefined;
+    const opts = descriptors[route.key]?.options as
+      | { href?: string | null }
+      | undefined;
     return opts?.href !== null;
   });
 
   const activeRouteKey = state.routes[state.index]?.key;
   const activeVisibleIndex = Math.max(
     0,
-    visibleRoutes.findIndex((r) => r.key === activeRouteKey),
+    visibleRoutes.findIndex((r) => r.key === activeRouteKey)
   );
 
   useEffect(() => {
@@ -68,8 +113,8 @@ export function LiquidLimelightTabBar({
       toValue: targetX,
       useNativeDriver: true,
       damping: 18,
-      stiffness: 220,
-      mass: 0.78,
+      stiffness: 240,
+      mass: 0.72,
     }).start();
   }, [activeVisibleIndex, dockWidth, spotlightX, visibleRoutes.length]);
 
@@ -96,30 +141,27 @@ export function LiquidLimelightTabBar({
           styles.dockClip,
           {
             borderColor: palette.glassBorder,
+            backgroundColor: palette.glassFillStrong,
           },
         ]}
       >
-        <BlurView
-          intensity={themeMode === "dark" ? 58 : 72}
-          tint={themeMode === "dark" ? "dark" : "light"}
-          experimentalBlurMethod={
-            Platform.OS === "android" ? "dimezisBlurView" : "none"
-          }
-          style={StyleSheet.absoluteFill}
-        />
-        <View
-          style={[
-            StyleSheet.absoluteFill,
-            { backgroundColor: palette.glassFillStrong },
-          ]}
-        />
+        {Platform.OS === "ios" ? (
+          <BlurView
+            intensity={themeMode === "dark" ? 58 : 72}
+            tint={themeMode === "dark" ? "dark" : "light"}
+            style={StyleSheet.absoluteFill}
+          />
+        ) : null}
+
         <LinearGradient
+          pointerEvents="none"
           colors={palette.glassSheen}
           start={{ x: 0, y: 0 }}
           end={{ x: 1, y: 1 }}
           style={StyleSheet.absoluteFill}
         />
         <View
+          pointerEvents="none"
           style={[
             styles.dockHighlight,
             { backgroundColor: palette.glassHighlight },
@@ -129,6 +171,8 @@ export function LiquidLimelightTabBar({
         {dockWidth > 0 && (
           <Animated.View
             pointerEvents="none"
+            renderToHardwareTextureAndroid
+            shouldRasterizeIOS
             style={[
               styles.limelightWrap,
               {
@@ -136,39 +180,10 @@ export function LiquidLimelightTabBar({
               },
             ]}
           >
-            <View
-              style={[
-                styles.limelightBar,
-                {
-                  backgroundColor: palette.brand,
-                  shadowColor: palette.brand,
-                },
-              ]}
+            <LimelightBeam
+              brandColor={palette.brand}
+              topOpacity={beamTopOpacity}
             />
-            <Svg
-              width={BEAM_WIDTH}
-              height={BEAM_HEIGHT}
-              viewBox={`0 0 ${BEAM_WIDTH} ${BEAM_HEIGHT}`}
-            >
-              <Defs>
-                <SvgLinearGradient id="limelightBeam" x1="0" y1="0" x2="0" y2="1">
-                  <Stop
-                    offset="0%"
-                    stopColor={palette.brand}
-                    stopOpacity={beamTopOpacity}
-                  />
-                  <Stop
-                    offset="100%"
-                    stopColor={palette.brand}
-                    stopOpacity="0"
-                  />
-                </SvgLinearGradient>
-              </Defs>
-              <Polygon
-                points={`15,0 57,0 ${BEAM_WIDTH - 2},${BEAM_HEIGHT} 2,${BEAM_HEIGHT}`}
-                fill="url(#limelightBeam)"
-              />
-            </Svg>
           </Animated.View>
         )}
 
@@ -260,7 +275,7 @@ export function LiquidLimelightTabBar({
       </View>
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   dockOuter: {
@@ -269,7 +284,7 @@ const styles = StyleSheet.create({
     right: 14,
     height: 68,
     borderRadius: 28,
-    elevation: 10,
+    elevation: Platform.OS === "android" ? 8 : 0,
     shadowOffset: { width: 0, height: 10 },
     shadowOpacity: 0.22,
     shadowRadius: 22,

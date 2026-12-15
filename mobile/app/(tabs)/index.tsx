@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useCallback, useMemo } from "react";
 import { useRouter } from "expo-router";
 import {
   RefreshControl,
@@ -29,6 +29,7 @@ export default function HomeScreen() {
   const {
     columns,
     cards,
+    cardMetaMap,
     developers,
     linkedDeveloperIds,
     unreadCount,
@@ -36,6 +37,13 @@ export default function HomeScreen() {
     error,
     refreshAll,
   } = useData();
+
+  const handleOpenCard = useCallback(
+    (cardId: string) => {
+      router.push(`/card/${encodeURIComponent(cardId)}`);
+    },
+    [router]
+  );
 
   const colMap = useMemo(
     () => new Map(columns.map((c) => [c.id, c])),
@@ -247,14 +255,13 @@ export default function HomeScreen() {
                 <BoardCardItem
                   key={card.id}
                   card={card}
+                  meta={cardMetaMap.get(card.id)}
                   column={colMap.get(card.column_id)}
                   developer={
                     card.developer_id ? devMap.get(card.developer_id) : undefined
                   }
                   showColumnPill
-                  onPress={() =>
-                    router.push(`/card/${encodeURIComponent(card.id)}`)
-                  }
+                  onPressCard={handleOpenCard}
                 />
               ))}
             </View>

@@ -1,4 +1,5 @@
 import { API_BASE_URL } from "@/config";
+import type { QaBoardCard } from "@/types";
 
 export function normText(value?: string | null): string {
   return (value || "")
@@ -53,15 +54,16 @@ export function extractInlineImageUrls(html?: string | null): string[] {
 
 export function stripHtmlToText(html?: string | null): string {
   if (!html) return "";
-  const decoded = decodeHtmlEntities(
-    html
-      .replace(/<!--[\s\S]*?-->/g, " ")
-      .replace(/<style[\s\S]*?<\/style>/gi, " ")
-      .replace(/<script[\s\S]*?<\/script>/gi, " ")
-      .replace(/<\s*br\s*\/?>/gi, "\n")
-      .replace(/<\/\s*(p|div|li|h[1-6]|tr)\s*>/gi, "\n")
-      .replace(/<[^>]+>/g, " ")
-  );
+  // Strip large inline <img> tags (e.g., base64 screenshots) BEFORE decoding or tag scanning
+  const stripped = html
+    .replace(/<img\b[^>]*>/gi, " ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<\s*br\s*\/?>/gi, "\n")
+    .replace(/<\/\s*(p|div|li|h[1-6]|tr)\s*>/gi, "\n")
+    .replace(/<[^>]+>/g, " ");
+  const decoded = decodeHtmlEntities(stripped);
   return decoded
     .replace(/[ \t]+\n/g, "\n")
     .replace(/\n{3,}/g, "\n\n")
@@ -241,4 +243,54 @@ export function isImageAttachment(att: {
   if (att.file_type === "image") return true;
   if ((att.mime_type || "").toLowerCase().startsWith("image/")) return true;
   return /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(att.file_name || "");
+}
+
+export interface CardPreviewMeta {
+  previewText: string;
+  previewImageUrl: string | null;
+  nonImageCount: number;
+  totalAttachmentCount: number;
+  commentCount: number;
+  searchText: string;
+}
+
+export function buildCardPreviewData(card: QaBoardCard): CardPreviewMeta {
+  const parsed = parseQaMetadataAndBody(card.description);
+  const inlineImgs = extractInlineImageUrls(card.description);
+  const atts = card.attachments ?? [];
+
+  let firstAttImg: string | null = null;
+  let nonImageCount = 0;
+  for (const att of atts) {
+    if (isImageAttachment(att)) {
+      if (!firstAttImg) {
+        const resolved = resolveMediaUrl(att.public_url);
+        if (resolved) firstAttImg = resolved;
+      }
+    } else {
+      nonImageCount += 1;
+    }
+  }
+
+  let commentCount = 0;
+  for (const h of card.history ?? []) {
+    if (h.action === "comentario") commentCount += 1;
+  }
+
+  const rawBody = parsed.bodyText;
+  const previewText =
+    rawBody.length > 220 ? `${rawBody.slice(0, 217)}...` : rawBody;
+
+  const searchText = normText(
+    `${card.code} ${card.azure_work_item_id || ""} ${card.title} ${card.screen_name || ""} ${rawBody}`
+  );
+
+  return {
+    previewText,
+    previewImageUrl: firstAttImg || inlineImgs[0] || null,
+    nonImageCount,
+    totalAttachmentCount: atts.length + inlineImgs.length,
+    commentCount,
+    searchText,
+  };
 }

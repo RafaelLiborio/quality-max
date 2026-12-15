@@ -1,22 +1,31 @@
-import React from "react";
+import React, { memo } from "react";
 import { StyleSheet, View } from "react-native";
 import { LinearGradient } from "expo-linear-gradient";
 import { useAuth } from "@/context/AuthContext";
 
-export function LiquidBackground({ children }: { children: React.ReactNode }) {
+export const LiquidBackground = memo(function LiquidBackground({
+  children,
+}: {
+  children: React.ReactNode;
+}) {
   const { palette } = useAuth();
 
   return (
     <View style={styles.root}>
-      <LinearGradient
-        colors={palette.bgGradient}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
+      {/* Static backdrop cached in GPU texture layer on Android/iOS */}
+      <View
+        pointerEvents="none"
+        renderToHardwareTextureAndroid
+        shouldRasterizeIOS
         style={StyleSheet.absoluteFill}
-      />
+      >
+        <LinearGradient
+          colors={palette.bgGradient}
+          start={{ x: 0, y: 0 }}
+          end={{ x: 1, y: 1 }}
+          style={StyleSheet.absoluteFill}
+        />
 
-      {/* Ambient luminous orbs refracted behind glass layers */}
-      <View pointerEvents="none" style={StyleSheet.absoluteFill}>
         <View
           style={[
             styles.orbTopLeft,
@@ -40,7 +49,7 @@ export function LiquidBackground({ children }: { children: React.ReactNode }) {
       {children}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   root: {

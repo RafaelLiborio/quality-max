@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { memo, useMemo } from "react";
 import { Image, StyleSheet, Text, TouchableOpacity, View } from "react-native";
 import {
   AlertTriangle,
@@ -12,26 +12,28 @@ import { GlassSurface } from "@/components/GlassSurface";
 import { useAuth } from "@/context/AuthContext";
 import type { QaBoardCard, QaBoardColumn, QaDeveloper } from "@/types";
 import {
-  extractInlineImageUrls,
+  buildCardPreviewData,
   getDeadlineBadgeInfo,
-  isImageAttachment,
   isRejectedColumnTitle,
-  parseQaMetadataAndBody,
-  resolveMediaUrl,
+  type CardPreviewMeta,
 } from "@/utils/text";
 
 interface BoardCardItemProps {
   card: QaBoardCard;
   column?: QaBoardColumn;
   developer?: QaDeveloper;
-  onPress: () => void;
+  meta?: CardPreviewMeta;
+  onPressCard?: (cardId: string) => void;
+  onPress?: () => void;
   showColumnPill?: boolean;
 }
 
-export function BoardCardItem({
+export const BoardCardItem = memo(function BoardCardItem({
   card,
   column,
   developer,
+  meta,
+  onPressCard,
   onPress,
   showColumnPill = false,
 }: BoardCardItemProps) {
@@ -39,32 +41,31 @@ export function BoardCardItem({
   const isBug = card.work_item_type === "bug";
   const isRejected = isRejectedColumnTitle(column?.title);
   const deadline = getDeadlineBadgeInfo(card.due_date, card.due_date_owner);
-  const commentCount = (card.history ?? []).filter(
-    (h) => h.action === "comentario"
-  ).length;
   const childBugs = card.child_bugs ?? [];
 
-  const { previewText, previewImageUrl, nonImageCount, totalAttachmentCount } =
-    useMemo(() => {
-      const parsed = parseQaMetadataAndBody(card.description);
-      const inlineImgs = extractInlineImageUrls(card.description);
-      const atts = card.attachments ?? [];
-      const attImages = atts
-        .filter((a) => isImageAttachment(a))
-        .map((a) => resolveMediaUrl(a.public_url))
-        .filter(Boolean);
-      const firstImg = attImages[0] || inlineImgs[0] || null;
-      const fileAtts = atts.filter((a) => !isImageAttachment(a));
-      return {
-        previewText: parsed.bodyText,
-        previewImageUrl: firstImg,
-        nonImageCount: fileAtts.length,
-        totalAttachmentCount: atts.length + inlineImgs.length,
-      };
-    }, [card.description, card.attachments]);
+  const fallbackMeta = useMemo(
+    () => (meta ? null : buildCardPreviewData(card)),
+    [meta, card]
+  );
+  const resolvedMeta = meta ?? fallbackMeta!;
+  const {
+    previewText,
+    previewImageUrl,
+    nonImageCount,
+    totalAttachmentCount,
+    commentCount,
+  } = resolvedMeta;
+
+  const handlePress = () => {
+    if (onPressCard) {
+      onPressCard(card.id);
+    } else {
+      onPress?.();
+    }
+  };
 
   return (
-    <TouchableOpacity activeOpacity={0.85} onPress={onPress}>
+    <TouchableOpacity activeOpacity={0.85} onPress={handlePress}>
       <GlassSurface
         radius={20}
         borderColor={
@@ -174,6 +175,7 @@ export function BoardCardItem({
               source={{ uri: previewImageUrl }}
               style={styles.thumbImage}
               resizeMode="cover"
+              fadeDuration={0}
             />
           </View>
         ) : null}
@@ -291,7 +293,7 @@ export function BoardCardItem({
       </GlassSurface>
     </TouchableOpacity>
   );
-}
+});
 
 const styles = StyleSheet.create({
   cardBody: {

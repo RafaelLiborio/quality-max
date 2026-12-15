@@ -62,7 +62,13 @@ export default function LoginScreen() {
           >
             <BrandHeaderLogo />
 
-            <GlassSurface radius={26} strong contentStyle={styles.cardBody}>
+            <GlassSurface
+              radius={26}
+              strong
+              liveBlur
+              elevated
+              contentStyle={styles.cardBody}
+            >
               <Text style={[styles.heading, { color: palette.text }]}>
                 Entrar no Quality Max Dev
               </Text>

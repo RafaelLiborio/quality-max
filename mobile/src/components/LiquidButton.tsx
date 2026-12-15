@@ -1,4 +1,4 @@
-import React from "react";
+import React, { memo } from "react";
 import {
   ActivityIndicator,
   StyleSheet,
@@ -20,7 +20,7 @@ interface LiquidButtonProps {
   style?: StyleProp<ViewStyle>;
 }
 
-export function LiquidButton({
+export const LiquidButton = memo(function LiquidButton({
   label,
   onPress,
   icon,
@@ -63,7 +63,7 @@ export function LiquidButton({
       </LinearGradient>
     </TouchableOpacity>
   );
-}
+});
 
 const styles = StyleSheet.create({
   outer: {
