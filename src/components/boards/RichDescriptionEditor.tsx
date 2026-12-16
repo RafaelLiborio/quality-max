@@ -128,10 +128,11 @@ function ToolbarBtn({
     <button
       type="button"
       title={title}
+      aria-label={title}
       onMouseDown={(e) => e.preventDefault()}
       onClick={onClick}
       className={cn(
-        "flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-xs transition-colors",
+        "flex h-6.5 w-6.5 shrink-0 items-center justify-center rounded-md text-xs transition-colors",
         active
           ? "bg-[var(--gmax-blue)] text-white shadow-2xs"
           : "text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
@@ -732,7 +733,7 @@ export const RichDescriptionEditor = React.memo(
           {/* Barra de Ferramentas estilo Word */}
           <div
             ref={colorMenuRef}
-            className="relative z-10 flex flex-wrap items-center gap-1 border-b border-[var(--gmax-border)] bg-[var(--gmax-surface)] px-2.5 py-1.5"
+            className="relative z-10 flex flex-wrap items-center gap-0.5 border-b border-[var(--gmax-border)] bg-[var(--gmax-surface)] px-2 py-1.5"
           >
             {/* Desfazer / Refazer */}
             <div className="flex items-center gap-0.5">

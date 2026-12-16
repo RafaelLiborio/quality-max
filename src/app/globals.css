@@ -324,3 +324,38 @@ html.dark[data-accent="slate"] {
     box-shadow: none !important;
   }
 }
+
+@keyframes qa-aurora-float {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(26px, -20px, 0) scale(1.06);
+  }
+}
+
+@keyframes qa-aurora-float-slow {
+  0%, 100% {
+    transform: translate3d(0px, 0px, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(-24px, 22px, 0) scale(1.08);
+  }
+}
+
+.qa-aurora-orb {
+  animation: qa-aurora-float 16s ease-in-out infinite;
+  will-change: transform;
+}
+
+.qa-aurora-orb-slow {
+  animation: qa-aurora-float-slow 22s ease-in-out infinite;
+  will-change: transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .qa-aurora-orb,
+  .qa-aurora-orb-slow {
+    animation: none;
+  }
+}

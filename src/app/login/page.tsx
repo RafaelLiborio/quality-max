@@ -13,6 +13,7 @@ import {
   Loader2,
   Lock,
   Mail,
+  MessageSquare,
   MessageSquareShare,
   ShieldCheck,
   UserPlus,
@@ -80,41 +81,61 @@ export default function LoginPage() {
   };
 
   return (
-    <div className="qa-scroll relative h-screen w-screen overflow-x-hidden overflow-y-auto bg-[var(--gmax-bg)]">
+    <div className="qa-scroll relative h-screen w-screen overflow-x-hidden overflow-y-auto bg-gradient-to-br from-[#ece9fc] via-[#f4f7fe] to-[#e2eefb] dark:from-[#070914] dark:via-[#0d1124] dark:to-[#120e28]">
+      {/* Fundo Aurora Liquid Glass (orbes luminosos + reflexo vítreo suave) */}
       <div
         aria-hidden="true"
-        className="pointer-events-none fixed inset-0 opacity-45"
-        style={{
-          backgroundImage:
-            "radial-gradient(color-mix(in oklab, var(--gmax-text-muted) 22%, transparent) 1px, transparent 1px)",
-          backgroundSize: "24px 24px",
-        }}
-      />
+        className="pointer-events-none fixed inset-0 overflow-hidden"
+      >
+        <div className="qa-aurora-orb absolute -top-32 -left-24 h-[460px] w-[460px] rounded-full bg-[#6d56f1]/30 blur-3xl dark:bg-[#7c66ff]/30" />
+        <div className="qa-aurora-orb-slow absolute top-[18%] -right-28 h-[520px] w-[520px] rounded-full bg-[#38bdf8]/25 blur-3xl dark:bg-[#0ea5e9]/22" />
+        <div className="qa-aurora-orb absolute -bottom-36 left-[18%] h-[440px] w-[440px] rounded-full bg-[#c084fc]/24 blur-3xl dark:bg-[#a855f7]/22" />
+        <div className="qa-aurora-orb-slow absolute right-[24%] -bottom-24 h-[340px] w-[340px] rounded-full bg-[#4c38ab]/20 blur-3xl dark:bg-[#4c38ab]/28" />
+
+        {/* Textura sutil de grade luminosa */}
+        <div
+          className="absolute inset-0 opacity-35 dark:opacity-20"
+          style={{
+            backgroundImage:
+              "radial-gradient(color-mix(in oklab, var(--gmax-blue) 28%, transparent) 1px, transparent 1px)",
+            backgroundSize: "28px 28px",
+          }}
+        />
+      </div>
 
       <div className="relative z-10 flex min-h-full w-full items-center justify-center p-4 sm:p-6">
         <motion.div
-          initial={{ opacity: 0, y: 14 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.25 }}
-          className="grid w-full max-w-5xl grid-cols-1 overflow-hidden rounded-3xl border bg-[var(--gmax-surface)] shadow-2xl lg:grid-cols-12"
+          initial={{ opacity: 0, y: 14, scale: 0.99 }}
+          animate={{ opacity: 1, y: 0, scale: 1 }}
+          transition={{ duration: 0.28, ease: [0.22, 1, 0.36, 1] }}
+          className="relative grid w-full max-w-5xl grid-cols-1 overflow-hidden rounded-[30px] border border-white/75 bg-white/72 shadow-[0_28px_80px_-20px_rgba(38,30,96,0.28)] backdrop-blur-2xl lg:grid-cols-12 dark:border-white/15 dark:bg-[#131726]/74 dark:shadow-[0_32px_90px_-18px_rgba(0,0,0,0.72)]"
         >
-          {/* Left brand showcase */}
+          {/* Reflexo especular superior estilo Liquid Glass */}
+          <div
+            aria-hidden="true"
+            className="pointer-events-none absolute inset-x-10 top-0 z-20 h-px bg-gradient-to-r from-transparent via-white/95 to-transparent dark:via-white/30"
+          />
+
+          {/* Painel esquerdo de apresentação em vidro translúcido */}
           <div
             className="relative hidden flex-col justify-between overflow-hidden p-10 text-white lg:col-span-6 lg:flex"
             style={{
               background:
-                "linear-gradient(145deg, var(--gmax-rail-bg) 0%, #31237a 52%, #0e7490 100%)",
+                "linear-gradient(148deg, color-mix(in oklab, var(--gmax-rail-bg) 94%, #0f172a) 0%, #37278c 48%, #0c6b8a 100%)",
             }}
           >
-            <div className="pointer-events-none absolute -top-16 -right-16 h-60 w-60 rounded-full bg-white/10 blur-2xl" />
-            <div className="pointer-events-none absolute -bottom-20 -left-16 h-60 w-60 rounded-full bg-cyan-400/20 blur-2xl" />
+            {/* Orbes e brilho diagonal interno */}
+            <div className="pointer-events-none absolute -top-20 -right-16 h-64 w-64 rounded-full bg-white/14 blur-2xl" />
+            <div className="pointer-events-none absolute top-1/2 -left-20 h-56 w-56 rounded-full bg-violet-400/20 blur-2xl" />
+            <div className="pointer-events-none absolute -bottom-20 right-4 h-64 w-64 rounded-full bg-cyan-300/22 blur-2xl" />
+            <div className="pointer-events-none absolute inset-0 bg-gradient-to-br from-white/12 via-transparent to-black/15" />
 
             <div className="relative">
-              <div className="inline-flex rounded-2xl bg-white/95 px-3.5 py-2 shadow-md">
+              <div className="inline-flex rounded-2xl border border-white/50 bg-white/95 px-3.5 py-2 shadow-lg">
                 <QualityMaxWordmark size="sm" forceTheme="light" />
               </div>
 
-              <h1 className="mt-7 text-2xl font-extrabold leading-tight sm:text-3xl">
+              <h1 className="mt-7 text-2xl font-extrabold leading-tight tracking-tight sm:text-3xl">
                 QualityMax — Plataforma de QA
               </h1>
               <p className="mt-2.5 text-sm leading-relaxed text-white/85">
@@ -122,7 +143,7 @@ export default function LoginPage() {
               </p>
             </div>
 
-            <div className="relative mt-8 space-y-3">
+            <div className="relative mt-8 space-y-2.5">
               {[
                 {
                   icon: BarChart3,
@@ -135,6 +156,11 @@ export default function LoginPage() {
                   desc: "Board sincronizado em tempo real para toda a equipe.",
                 },
                 {
+                  icon: MessageSquare,
+                  title: "Chat com Áudio nos Cards",
+                  desc: "Converse por texto ou mensagem de voz direto nos cards Web e Mobile.",
+                },
+                {
                   icon: MessageSquareShare,
                   title: "Microsoft Teams",
                   desc: "Integração individual protegida por senha.",
@@ -144,9 +170,9 @@ export default function LoginPage() {
                 return (
                   <div
                     key={item.title}
-                    className="flex items-start gap-3 rounded-2xl border border-white/15 bg-white/10 p-3 backdrop-blur-xs"
+                    className="flex items-start gap-3 rounded-2xl border border-white/20 bg-white/10 p-3 shadow-xs backdrop-blur-md transition-colors hover:bg-white/14"
                   >
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-white/15">
+                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border border-white/20 bg-white/15">
                       <Icon className="h-4 w-4" />
                     </div>
                     <div>
@@ -159,8 +185,8 @@ export default function LoginPage() {
             </div>
           </div>
 
-          {/* Right login form */}
-          <div className="flex flex-col justify-center p-6 sm:p-10 lg:col-span-6">
+          {/* Formulário direito em vidro fosco */}
+          <div className="relative flex flex-col justify-center p-6 sm:p-10 lg:col-span-6">
             <div className="mx-auto w-full max-w-md space-y-6">
               <div className="flex justify-center lg:hidden">
                 <QualityMaxWordmark size="sm" />
@@ -197,7 +223,7 @@ export default function LoginPage() {
                       if (pendingNotice) setPendingNotice(null);
                     }}
                     placeholder="seuemail@empresa.com"
-                    className="min-h-[44px] w-full rounded-xl border bg-[var(--gmax-bg)] px-3.5 py-2.5 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                    className="min-h-[44px] w-full rounded-xl border border-[var(--gmax-border)] bg-white/75 px-3.5 py-2.5 text-sm text-[var(--gmax-text)] backdrop-blur-sm transition-colors focus:border-[var(--gmax-blue)] focus:bg-[var(--gmax-surface)] focus:outline-none dark:bg-[#1a1f31]/75"
                   />
                 </div>
 
@@ -222,11 +248,12 @@ export default function LoginPage() {
                         if (pendingNotice) setPendingNotice(null);
                       }}
                       placeholder="Digite sua senha"
-                      className="min-h-[44px] w-full rounded-xl border bg-[var(--gmax-bg)] py-2.5 pr-11 pl-3.5 text-sm text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                      className="min-h-[44px] w-full rounded-xl border border-[var(--gmax-border)] bg-white/75 py-2.5 pr-11 pl-3.5 text-sm text-[var(--gmax-text)] backdrop-blur-sm transition-colors focus:border-[var(--gmax-blue)] focus:bg-[var(--gmax-surface)] focus:outline-none dark:bg-[#1a1f31]/75"
                     />
                     <button
                       type="button"
                       onClick={() => setShowPassword((v) => !v)}
+                      aria-label={showPassword ? "Ocultar senha" : "Mostrar senha"}
                       title={showPassword ? "Ocultar senha" : "Mostrar senha"}
                       className="absolute top-1/2 right-2.5 -translate-y-1/2 rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
                     >
@@ -263,14 +290,14 @@ export default function LoginPage() {
                 </div>
 
                 {pendingNotice && !error && (
-                  <div className="flex items-start gap-2 rounded-xl border border-emerald-300 bg-emerald-50 px-3.5 py-2.5 text-xs font-semibold text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/45 dark:text-emerald-200">
+                  <div className="flex items-start gap-2 rounded-xl border border-emerald-300 bg-emerald-50/90 px-3.5 py-2.5 text-xs font-semibold text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200">
                     <Mail className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>{pendingNotice}</span>
                   </div>
                 )}
 
                 {error && (
-                  <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50 px-3.5 py-2.5 text-xs font-semibold text-rose-800 dark:border-rose-800 dark:bg-rose-950/50 dark:text-rose-200">
+                  <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50/90 px-3.5 py-2.5 text-xs font-semibold text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200">
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>{error}</span>
                   </div>
@@ -279,7 +306,7 @@ export default function LoginPage() {
                 <button
                   type="submit"
                   disabled={submitting || !email.trim() || !password}
-                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl bg-[var(--gmax-blue)] px-4 py-2.5 text-sm font-extrabold text-white shadow-sm transition-colors hover:bg-[var(--gmax-blue-hover)] disabled:opacity-60"
+                  className="inline-flex min-h-[46px] w-full items-center justify-center gap-2 rounded-xl border border-white/25 bg-gradient-to-r from-[var(--gmax-blue)] to-[var(--gmax-blue-hover)] px-4 py-2.5 text-sm font-extrabold text-white shadow-[0_12px_28px_-8px_var(--gmax-blue)] transition-all hover:brightness-105 active:scale-[0.99] disabled:opacity-60"
                 >
                   {submitting ? (
                     <>
@@ -296,11 +323,11 @@ export default function LoginPage() {
               </form>
 
               <div className="relative flex items-center py-1">
-                <div className="flex-1 border-t" />
+                <div className="flex-1 border-t border-[var(--gmax-border)]/80" />
                 <span className="px-3 text-[11px] font-semibold text-[var(--gmax-text-muted)]">
                   ou
                 </span>
-                <div className="flex-1 border-t" />
+                <div className="flex-1 border-t border-[var(--gmax-border)]/80" />
               </div>
 
               <button

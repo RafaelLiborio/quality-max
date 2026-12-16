@@ -1,6 +1,7 @@
 import { API_BASE_URL } from "@/config";
 import type {
   MobileBootstrapResponse,
+  QaBoardCardMessage,
   QaBoardColumn,
   QaNotification,
   QaUserPublic,
@@ -16,7 +17,11 @@ async function requestJson<T>(
   if (!mergedHeaders.has("Accept")) {
     mergedHeaders.set("Accept", "application/json");
   }
-  if (rest.body && !mergedHeaders.has("Content-Type")) {
+  if (
+    rest.body &&
+    !(rest.body instanceof FormData) &&
+    !mergedHeaders.has("Content-Type")
+  ) {
     mergedHeaders.set("Content-Type", "application/json");
   }
   if (token) {
@@ -174,4 +179,77 @@ export async function sendTestPushApi(token: string): Promise<{
     token,
     body: JSON.stringify({}),
   });
+}
+
+export async function fetchCardChatMessages(
+  token: string,
+  cardId: string
+): Promise<{ ok: true; messages: QaBoardCardMessage[] }> {
+  return requestJson(`/api/boards/cards/${encodeURIComponent(cardId)}/chat`, {
+    method: "GET",
+    token,
+  });
+}
+
+export async function sendCardChatText(
+  token: string,
+  cardId: string,
+  body: string
+): Promise<{ ok: true; message: QaBoardCardMessage }> {
+  return requestJson(`/api/boards/cards/${encodeURIComponent(cardId)}/chat`, {
+    method: "POST",
+    token,
+    body: JSON.stringify({ body }),
+  });
+}
+
+export async function sendCardChatAudio(
+  token: string,
+  cardId: string,
+  uri: string,
+  durationSeconds: number
+): Promise<{ ok: true; message: QaBoardCardMessage }> {
+  const formData = new FormData();
+  const extMatch = uri.match(/\.([a-z0-9]+)$/i);
+  const ext = extMatch ? extMatch[1].toLowerCase() : "m4a";
+  const mime =
+    ext === "webm"
+      ? "audio/webm"
+      : ext === "mp3"
+        ? "audio/mpeg"
+        : ext === "wav"
+          ? "audio/wav"
+          : "audio/mp4";
+
+  formData.append("audio", {
+    uri,
+    name: `audio-${Date.now()}.${ext}`,
+    type: mime,
+  } as unknown as Blob);
+  formData.append(
+    "duration_seconds",
+    String(Math.max(1, Math.round(durationSeconds || 1)))
+  );
+
+  return requestJson(`/api/boards/cards/${encodeURIComponent(cardId)}/chat`, {
+    method: "POST",
+    token,
+    body: formData,
+  });
+}
+
+export async function deleteCardChatMessage(
+  token: string,
+  cardId: string,
+  messageId: string
+): Promise<{ ok: true }> {
+  return requestJson(
+    `/api/boards/cards/${encodeURIComponent(cardId)}/chat?messageId=${encodeURIComponent(
+      messageId
+    )}`,
+    {
+      method: "DELETE",
+      token,
+    }
+  );
 }

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSessionUserFromRequest, serverDb, type QaUserRow } from "@/lib/auth";
 import { sendExpoPushToUsers } from "@/lib/expo-push";
-import type { QaDeveloper } from "@/lib/types";
+import { isQaRoleUser, type QaDeveloper } from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -143,16 +143,23 @@ export async function POST(req: Request) {
         norm(body.column_title)
       );
 
+    const qaActiveUsers = activeUsers.filter((u) => isQaRoleUser(u));
+
     if ((event === "created" && hasExplicitQa) || qaChanged) {
       let matchedAny = false;
       if (qaEmail && userByEmail.has(qaEmail)) {
-        markRecipient(userByEmail.get(qaEmail)!.id, "qa");
-        matchedAny = true;
+        const matched = userByEmail.get(qaEmail)!;
+        if (isQaRoleUser(matched)) {
+          markRecipient(matched.id, "qa");
+          matchedAny = true;
+        }
       }
       if (qaName && usersByNormName.has(qaName)) {
         for (const u of usersByNormName.get(qaName)!) {
-          markRecipient(u.id, "qa");
-          matchedAny = true;
+          if (isQaRoleUser(u)) {
+            markRecipient(u.id, "qa");
+            matchedAny = true;
+          }
         }
       }
       if (!matchedAny) {
@@ -161,8 +168,10 @@ export async function POST(req: Request) {
           const nameMatch = qaName && norm(d.name) === qaName;
           if (emailMatch || nameMatch) {
             for (const u of resolveUsersForDev(d)) {
-              markRecipient(u.id, "qa");
-              matchedAny = true;
+              if (isQaRoleUser(u)) {
+                markRecipient(u.id, "qa");
+                matchedAny = true;
+              }
             }
           }
         }
@@ -171,10 +180,8 @@ export async function POST(req: Request) {
       event === "created" &&
       (body.due_date_owner === "qa" || isQaColumn)
     ) {
-      for (const u of activeUsers) {
-        if (/\bqa\b|quality/i.test(norm(u.job_title))) {
-          markRecipient(u.id, "qa");
-        }
+      for (const u of qaActiveUsers) {
+        markRecipient(u.id, "qa");
       }
     }
 

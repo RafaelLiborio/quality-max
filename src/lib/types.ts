@@ -340,6 +340,23 @@ export interface QaBoardCardHistory {
   created_at: string;
 }
 
+export interface QaBoardCardMessage {
+  id: string;
+  card_id: string;
+  sender_user_id: string | null;
+  sender_name: string;
+  sender_email: string;
+  sender_job_title: string;
+  sender_avatar_url: string | null;
+  message_type: "text" | "audio";
+  body: string;
+  audio_url: string | null;
+  audio_storage_path: string | null;
+  audio_mime_type: string | null;
+  audio_duration_seconds: number | null;
+  created_at: string;
+}
+
 export type QaDueDateOwner = "dev" | "qa";
 
 export const QA_USER_ROLE_OPTIONS = [

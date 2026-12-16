@@ -981,7 +981,7 @@ function BoardsWorkspaceInner() {
           </div>
 
           {/* Filtro Workspace (canto superior direito do cabeçalho) */}
-          <div className="ml-auto flex shrink-0 items-center">
+          <div className="flex w-full min-w-0 max-w-full justify-end sm:ml-auto sm:w-auto">
             <BoardWorkspaceFilter
               columns={columns}
               cardCountByColId={activeColCountMap}
@@ -1100,7 +1100,7 @@ function BoardsWorkspaceInner() {
             role="search"
             autoComplete="off"
             onSubmit={(e) => e.preventDefault()}
-            className="relative flex items-center xl:w-[235px] xl:shrink-0"
+            className="relative flex items-center xl:w-[215px] xl:shrink-0"
           >
             <Search className="pointer-events-none absolute left-3 h-4 w-4 text-[var(--gmax-text-muted)]" />
             <input
@@ -1118,7 +1118,7 @@ function BoardsWorkspaceInner() {
             />
           </form>
 
-          <div className="xl:min-w-[140px] xl:flex-1">
+          <div className="min-w-0 xl:flex-1">
             <CustomSelect
               size="sm"
               value={moduleFilter}
@@ -1129,7 +1129,7 @@ function BoardsWorkspaceInner() {
             />
           </div>
 
-          <div className="xl:min-w-[165px] xl:flex-1">
+          <div className="min-w-0 xl:flex-1">
             <CustomSelect
               searchable
               size="sm"
@@ -1141,7 +1141,7 @@ function BoardsWorkspaceInner() {
             />
           </div>
 
-          <div className="xl:min-w-[175px] xl:flex-1">
+          <div className="min-w-0 xl:flex-1">
             <CustomSelect
               size="sm"
               value={progressionFilter}
@@ -1152,7 +1152,7 @@ function BoardsWorkspaceInner() {
             />
           </div>
 
-          <div className="xl:min-w-[135px] xl:flex-1">
+          <div className="min-w-0 xl:flex-1">
             <CustomSelect
               size="sm"
               value={devFilter}
@@ -1163,7 +1163,7 @@ function BoardsWorkspaceInner() {
             />
           </div>
 
-          <div className="flex items-center gap-2 xl:min-w-[165px] xl:flex-1">
+          <div className="flex min-w-0 items-center gap-2 xl:flex-1">
             <CustomSelect
               size="sm"
               value={typeFilter}
@@ -1176,6 +1176,7 @@ function BoardsWorkspaceInner() {
             <button
               type="button"
               onClick={() => void loadBoard(false)}
+              aria-label="Atualizar board"
               title="Atualizar board"
               className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border text-[var(--gmax-text-muted)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
             >
@@ -1296,6 +1297,24 @@ function BoardsWorkspaceInner() {
       {/* Área Principal: Quadro Kanban de Colunas ou Histórico */}
       {viewMode === "history" ? (
         <BoardHistoryView cards={filteredCards} onOpenCard={openExistingCard} />
+      ) : hasActiveFilters && filteredCards.length === 0 ? (
+        <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed bg-[var(--gmax-surface)] px-6 py-16 text-center">
+          <Search className="mb-3 h-9 w-9 text-[var(--gmax-text-muted)]/60" />
+          <p className="text-base font-bold text-[var(--gmax-text)]">
+            Nenhum card encontrado com os filtros aplicados
+          </p>
+          <p className="mt-1 text-xs text-[var(--gmax-text-muted)]">
+            Tente outro termo de busca ou limpe os filtros para visualizar todos os cards do board.
+          </p>
+          <button
+            type="button"
+            onClick={clearFilters}
+            className="mt-4 inline-flex items-center gap-1.5 rounded-xl bg-[var(--gmax-blue)] px-4 py-2 text-xs font-semibold text-white hover:bg-[var(--gmax-blue-hover)]"
+          >
+            <X className="h-3.5 w-3.5" />
+            <span>Limpar filtros</span>
+          </button>
+        </div>
       ) : visibleColumns.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-3xl border border-dashed bg-[var(--gmax-surface)] py-16 text-center">
           <Columns3 className="mb-3 h-9 w-9 text-[var(--gmax-blue)]" />
@@ -1423,22 +1442,27 @@ function BoardsWorkspaceInner() {
                         type="button"
                         onClick={() => openNewCard(col.id)}
                         className={cn(
-                          "flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed py-10 text-center text-xs transition-all",
+                          "flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed px-4 py-10 text-center text-xs transition-all",
                           isDropTarget
                             ? "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)] font-semibold text-[var(--gmax-blue)]"
                             : "border-[var(--gmax-border)]/80 text-[var(--gmax-text-muted)]/75 hover:border-[var(--gmax-blue)]/60 hover:text-[var(--gmax-blue)]"
                         )}
                       >
                         <Plus className="mb-1.5 h-5 w-5" />
-                        <span>
-                          {isDropTarget ? "Soltar card aqui" : "Adicionar card"}
+                        <span className="font-medium">
+                          {isDropTarget ? "Soltar card aqui" : "Nenhum card aqui"}
                         </span>
+                        {!isDropTarget && (
+                          <span className="mt-0.5 text-[11px] opacity-80">
+                            Clique para adicionar
+                          </span>
+                        )}
                       </button>
                     ) : (
                       <button
                         type="button"
                         onClick={() => openNewCard(col.id)}
-                        className="flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold text-[var(--gmax-text-muted)] opacity-0 transition-opacity group-hover/col:opacity-100 hover:bg-[var(--gmax-bg)] hover:text-[var(--gmax-blue)]"
+                        className="flex items-center justify-center gap-1.5 rounded-xl py-2 text-xs font-semibold text-[var(--gmax-text-muted)] opacity-100 transition-opacity hover:bg-[var(--gmax-bg)] hover:text-[var(--gmax-blue)] sm:opacity-0 sm:group-hover/col:opacity-100"
                       >
                         <Plus className="h-3.5 w-3.5" />
                         <span>Adicionar card</span>

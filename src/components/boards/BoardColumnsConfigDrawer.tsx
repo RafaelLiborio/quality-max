@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowDown,
@@ -55,6 +55,15 @@ export function BoardColumnsConfigDrawer({
 }: BoardColumnsConfigDrawerProps) {
   const { notify } = useQa();
   const backdropMouseDownRef = useRef(false);
+
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") onClose();
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [open, onClose]);
 
   const [newTitle, setNewTitle] = useState("");
   const [newColor, setNewColor] = useState("#0052A5");
@@ -200,6 +209,9 @@ export function BoardColumnsConfigDrawer({
           className="fixed inset-0 z-50 flex justify-end bg-black/45"
         >
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Configurar Colunas do Board"
             initial={{ x: "100%" }}
             animate={{ x: 0 }}
             exit={{ x: "100%" }}
@@ -207,7 +219,7 @@ export function BoardColumnsConfigDrawer({
             onClick={(e) => e.stopPropagation()}
             className="flex h-full w-full max-w-xl flex-col border-l bg-[var(--gmax-surface)] shadow-2xl"
           >
-            <div className="flex items-center justify-between border-b px-6 py-4">
+            <div className="flex items-center justify-between border-b px-4 py-3.5 sm:px-6 sm:py-4">
               <div className="flex items-center gap-3">
                 <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
                   <Columns3 className="h-5 w-5" />
@@ -224,6 +236,8 @@ export function BoardColumnsConfigDrawer({
               <button
                 type="button"
                 onClick={onClose}
+                aria-label="Fechar configuração de colunas"
+                title="Fechar (Esc)"
                 className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
               >
                 <X className="h-5 w-5" />
@@ -277,7 +291,7 @@ export function BoardColumnsConfigDrawer({
                 </div>
 
                 <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div className="flex items-center gap-1.5">
+                  <div className="flex flex-wrap items-center gap-1.5">
                     {PALETTE_COLORS.map((c) => (
                       <button
                         key={c}
@@ -363,16 +377,17 @@ export function BoardColumnsConfigDrawer({
                           </div>
 
                           <div className="flex flex-wrap items-center justify-between gap-2">
-                            <div className="flex items-center gap-1.5">
+                            <div className="flex flex-wrap items-center gap-1.5">
                               {PALETTE_COLORS.map((c) => (
                                 <button
                                   key={c}
                                   type="button"
                                   onClick={() => setEditColColor(c)}
+                                  aria-label={`Cor ${c}`}
                                   className={cn(
                                     "h-5 w-5 rounded-full",
                                     editColColor === c &&
-                                      "ring-2 ring-[var(--gmax-text)] ring-offset-2"
+                                      "ring-2 ring-[var(--gmax-text)] ring-offset-2 ring-offset-[var(--gmax-bg)]"
                                   )}
                                   style={{ backgroundColor: c }}
                                 />
@@ -452,6 +467,7 @@ export function BoardColumnsConfigDrawer({
                               type="button"
                               disabled={idx === 0}
                               onClick={() => handleMoveCol(idx, -1)}
+                              aria-label={`Mover ${col.title} para cima`}
                               title="Mover para cima"
                               className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface)] disabled:opacity-30"
                             >
@@ -461,6 +477,7 @@ export function BoardColumnsConfigDrawer({
                               type="button"
                               disabled={idx === columns.length - 1}
                               onClick={() => handleMoveCol(idx, 1)}
+                              aria-label={`Mover ${col.title} para baixo`}
                               title="Mover para baixo"
                               className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface)] disabled:opacity-30"
                             >
@@ -469,6 +486,7 @@ export function BoardColumnsConfigDrawer({
                             <button
                               type="button"
                               onClick={() => startEditCol(col)}
+                              aria-label={`Editar coluna ${col.title}`}
                               title="Editar coluna"
                               className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface)] hover:text-[var(--gmax-blue)]"
                             >
@@ -477,6 +495,7 @@ export function BoardColumnsConfigDrawer({
                             <button
                               type="button"
                               onClick={() => handleDeleteCol(col)}
+                              aria-label={`Excluir coluna ${col.title}`}
                               title="Excluir coluna"
                               className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
                             >
@@ -489,6 +508,16 @@ export function BoardColumnsConfigDrawer({
                   );
                 })}
               </div>
+            </div>
+
+            <div className="flex items-center justify-end border-t bg-[var(--gmax-bg)]/50 px-4 py-3 sm:px-6">
+              <button
+                type="button"
+                onClick={onClose}
+                className="rounded-xl border bg-[var(--gmax-surface)] px-4 py-2 text-xs font-semibold text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
+              >
+                Fechar
+              </button>
             </div>
           </motion.div>
         </motion.div>

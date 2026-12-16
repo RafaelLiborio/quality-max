@@ -534,7 +534,8 @@ export function QaEnvironmentPanel({
                       <button
                         type="button"
                         onClick={() => onRemoveCardChecklist(ck.id)}
-                        className="rounded-md p-1 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600"
+                        className="rounded-md p-1 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
+                        aria-label="Remover checklist do card"
                         title="Remover checklist do card"
                       >
                         <X className="h-3.5 w-3.5" />

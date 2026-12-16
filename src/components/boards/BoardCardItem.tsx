@@ -443,8 +443,8 @@ export const BoardCardItem = React.memo(function BoardCardItem({
           )}
 
           {/* Footer: date, history count, attachments count & developer Avatar */}
-          <div className="flex items-center justify-between gap-2 border-t border-[var(--gmax-border)]/70 pt-2.5 text-[11px] text-[var(--gmax-text-muted)]">
-            <div className="flex items-center gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[var(--gmax-border)]/70 pt-2.5 text-[11px] text-[var(--gmax-text-muted)]">
+            <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               {dateLabel && (
                 <span
                   className="inline-flex items-center gap-1"
@@ -460,7 +460,7 @@ export const BoardCardItem = React.memo(function BoardCardItem({
                     card.due_date_owner === "dev" ? "Dev" : "QA"
                   })`}
                   className={cn(
-                    "inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] font-bold",
+                    "inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-md px-1.5 py-0.5 text-[10px] font-bold",
                     dueOverdueDays >= 1
                       ? "bg-rose-100 text-rose-700 dark:bg-rose-950/70 dark:text-rose-300"
                       : card.due_date_owner === "qa"
@@ -468,7 +468,7 @@ export const BoardCardItem = React.memo(function BoardCardItem({
                       : "bg-[var(--gmax-surface-muted)] text-[var(--gmax-text-muted)]"
                   )}
                 >
-                  <CalendarClock className="h-3 w-3" />
+                  <CalendarClock className="h-3 w-3 shrink-0" />
                   <span>
                     {dueOverdueDays >= 1
                       ? `Crítico +${dueOverdueDays}d`
@@ -498,13 +498,13 @@ export const BoardCardItem = React.memo(function BoardCardItem({
 
             {developer ? (
               <div
-                className="flex min-w-0 items-center gap-1.5"
+                className="ml-auto flex shrink-0 items-center gap-1.5"
                 title={developer.name}
               >
-                <span className="max-w-[84px] truncate text-[11px] font-semibold text-[var(--gmax-text)]">
+                <span className="max-w-[92px] truncate text-[11px] font-semibold text-[var(--gmax-text)]">
                   {devFirstName}
                 </span>
-                <Avatar className="h-6 w-6">
+                <Avatar className="h-6 w-6 shrink-0">
                   <AvatarFallback
                     style={{ backgroundColor: developer.avatar_color }}
                     className="text-[9.5px] font-bold text-white"
@@ -514,7 +514,7 @@ export const BoardCardItem = React.memo(function BoardCardItem({
                 </Avatar>
               </div>
             ) : (
-              <span className="text-[11px] italic">Sem Dev</span>
+              <span className="ml-auto shrink-0 text-[11px] italic">Sem Dev</span>
             )}
           </div>
         </div>

@@ -262,10 +262,10 @@ export function BoardWorkspaceFilter({
     : "Workspace Personalizado";
 
   return (
-    <div ref={containerRef} className="relative flex items-center gap-1.5">
+    <div ref={containerRef} className="relative flex max-w-full min-w-0 items-center gap-1.5">
       <div
         className={cn(
-          "inline-flex items-center overflow-hidden rounded-xl border transition-colors",
+          "inline-flex max-w-full min-w-0 items-center overflow-hidden rounded-xl border transition-colors",
           isFiltered
             ? "border-[var(--gmax-blue)]/45 bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
             : "bg-[var(--gmax-bg)] text-[var(--gmax-text)] hover:border-[var(--gmax-blue)]/60"
@@ -276,10 +276,10 @@ export function BoardWorkspaceFilter({
           onClick={() => setOpen((v) => !v)}
           aria-expanded={open}
           title="Escolher quais colunas ficam visíveis neste Workspace"
-          className="inline-flex h-9 items-center gap-2 px-3 text-xs font-bold"
+          className="inline-flex h-9 max-w-full min-w-0 items-center gap-2 px-3 text-xs font-bold"
         >
           <LayoutGrid className="h-3.5 w-3.5 shrink-0" />
-          <span className="max-w-[180px] truncate sm:max-w-[240px]">
+          <span className="min-w-0 max-w-[155px] truncate sm:max-w-[240px]">
             {triggerLabel}
           </span>
           <span
@@ -304,6 +304,7 @@ export function BoardWorkspaceFilter({
           <button
             type="button"
             onClick={handleSelectAll}
+            aria-label="Mostrar todas as colunas"
             title="Mostrar todas as colunas novamente"
             className="flex h-9 items-center border-l border-[var(--gmax-blue)]/25 px-2 hover:bg-[var(--gmax-blue)] hover:text-white"
           >
@@ -393,6 +394,7 @@ export function BoardWorkspaceFilter({
                       <button
                         type="button"
                         onClick={() => handleDeletePreset(preset.id)}
+                        aria-label={`Excluir workspace ${preset.name}`}
                         title="Excluir workspace salvo"
                         className="border-l border-current/20 px-1.5 py-1 opacity-75 hover:opacity-100"
                       >

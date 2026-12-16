@@ -11,7 +11,6 @@ import {
   ScrollView,
   StyleSheet,
   Text,
-  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -29,11 +28,11 @@ import {
   Globe,
   Monitor,
   Paperclip,
-  Send,
   ShieldCheck,
   X,
   ZoomIn,
 } from "lucide-react-native";
+import { CardChatSection } from "@/components/CardChatSection";
 import { GlassSurface } from "@/components/GlassSurface";
 import { LiquidBackground } from "@/components/LiquidBackground";
 import { LiquidButton } from "@/components/LiquidButton";
@@ -61,11 +60,8 @@ export default function CardDetailScreen() {
     developers,
     sendCardToQa,
     moveCardToColumn,
-    addCommentToCard,
   } = useData();
 
-  const [commentText, setCommentText] = useState("");
-  const [sendingComment, setSendingComment] = useState(false);
   const [movingToQa, setMovingToQa] = useState(false);
   const [moveModalOpen, setMoveModalOpen] = useState(false);
   const [zoomIndex, setZoomIndex] = useState<number | null>(null);
@@ -148,11 +144,6 @@ export default function CardDetailScreen() {
       fileAttachments: Array.from(fileMap.values()),
     };
   }, [card?.attachments, card?.description]);
-
-  const comments = useMemo(
-    () => (card?.history ?? []).filter((h) => h.action === "comentario"),
-    [card?.history]
-  );
 
   const movements = useMemo(
     () =>
@@ -249,23 +240,6 @@ export default function CardDetailScreen() {
         },
       ]
     );
-  };
-
-  const handleSubmitComment = async () => {
-    const clean = commentText.trim();
-    if (!clean) return;
-    setSendingComment(true);
-    try {
-      await addCommentToCard(card.id, clean);
-      setCommentText("");
-    } catch (err) {
-      Alert.alert(
-        "Erro",
-        err instanceof Error ? err.message : "Erro ao enviar comentário."
-      );
-    } finally {
-      setSendingComment(false);
-    }
   };
 
   return (
@@ -686,90 +660,7 @@ export default function CardDetailScreen() {
               </GlassSurface>
             )}
 
-            <GlassSurface radius={20} contentStyle={styles.sectionBody}>
-              <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                Comentários ({comments.length})
-              </Text>
-
-              {comments.length === 0 ? (
-                <Text
-                  style={[styles.emptyComments, { color: palette.textMuted }]}
-                >
-                  Nenhum comentário registrado ainda.
-                </Text>
-              ) : (
-                <View style={styles.commentList}>
-                  {comments.map((h) => (
-                    <View
-                      key={h.id}
-                      style={[
-                        styles.commentBubble,
-                        {
-                          backgroundColor: palette.surfaceMuted,
-                          borderColor: palette.glassBorder,
-                        },
-                      ]}
-                    >
-                      <View style={styles.commentHead}>
-                        <Text
-                          style={[styles.commentAuthor, { color: palette.text }]}
-                        >
-                          {h.changed_by || "Equipe"}
-                        </Text>
-                        <Text
-                          style={[
-                            styles.commentTime,
-                            { color: palette.textMuted },
-                          ]}
-                        >
-                          {formatRelativeTime(h.created_at)}
-                        </Text>
-                      </View>
-                      <Text
-                        style={[styles.commentBody, { color: palette.text }]}
-                      >
-                        {h.summary}
-                      </Text>
-                    </View>
-                  ))}
-                </View>
-              )}
-
-              <View style={styles.replyRow}>
-                <TextInput
-                  value={commentText}
-                  onChangeText={setCommentText}
-                  placeholder="Responder ao QA..."
-                  placeholderTextColor={palette.textMuted}
-                  multiline
-                  style={[
-                    styles.replyInput,
-                    {
-                      backgroundColor: palette.surfaceMuted,
-                      borderColor: palette.glassBorder,
-                      color: palette.text,
-                    },
-                  ]}
-                />
-                <TouchableOpacity
-                  disabled={sendingComment || !commentText.trim()}
-                  onPress={handleSubmitComment}
-                  style={[
-                    styles.replySendBtn,
-                    {
-                      backgroundColor: palette.brand,
-                      opacity: sendingComment || !commentText.trim() ? 0.5 : 1,
-                    },
-                  ]}
-                >
-                  {sendingComment ? (
-                    <ActivityIndicator size="small" color="#ffffff" />
-                  ) : (
-                    <Send size={17} color="#ffffff" />
-                  )}
-                </TouchableOpacity>
-              </View>
-            </GlassSurface>
+            <CardChatSection cardId={card.id} />
 
             {movements.length > 0 && (
               <GlassSurface radius={20} contentStyle={styles.sectionBody}>

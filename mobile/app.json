@@ -17,7 +17,8 @@
       "supportsTablet": true,
       "bundleIdentifier": "com.gerentemax.qualitymaxdev",
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSMicrophoneUsageDescription": "Permitir gravação de mensagens de áudio no chat dos cards."
       }
     },
     "android": {
@@ -28,7 +29,8 @@
       },
       "permissions": [
         "POST_NOTIFICATIONS",
-        "RECEIVE_BOOT_COMPLETED"
+        "RECEIVE_BOOT_COMPLETED",
+        "RECORD_AUDIO"
       ]
     },
     "plugins": [
@@ -39,6 +41,12 @@
         {
           "icon": "./assets/icon.png",
           "color": "#4C38AB"
+        }
+      ],
+      [
+        "expo-av",
+        {
+          "microphonePermission": "Permitir gravação de mensagens de áudio no chat dos cards."
         }
       ],
       "expo-asset"

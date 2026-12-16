@@ -40,9 +40,11 @@ import {
 } from "lucide-react";
 import { useQa } from "@/context/QaContext";
 import { AnimatedCollapse } from "@/components/ui/AnimatedCollapse";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CustomDatePicker } from "@/components/ui/CustomDatePicker";
 import { CustomDateTimePicker } from "@/components/ui/CustomDateTimePicker";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
+import { CardChatSection } from "@/components/boards/CardChatSection";
 import {
   QaEnvironmentPanel,
   QaEnvironmentSummaryCard,
@@ -76,6 +78,7 @@ import {
 import {
   BOARD_TYPE_META,
   BUG_SEVERITY_OPTIONS,
+  isQaRoleUser,
   type QaAzureDevOpsSettingsPublic,
   type QaBoardCard,
   type QaBoardCardAttachment,
@@ -85,6 +88,7 @@ import {
   type QaDueDateOwner,
   type QaTeamsSettingsPublic,
   type QaTeamsSettingsSummary,
+  type QaUserListItem,
 } from "@/lib/types";
 import { cn, formatDateTimeBr, formatShortDateBr } from "@/lib/utils";
 
@@ -137,6 +141,8 @@ function getAttachmentDownloadUrl(publicUrl: string): string {
   if (!publicUrl.includes("/api/azure-devops/attachment")) return publicUrl;
   return `${publicUrl}${publicUrl.includes("?") ? "&" : "?"}download=1`;
 }
+
+let cachedQaOnlyUsers: QaUserListItem[] | null = null;
 
 function appendRetryParam(url: string, nonce: number): string {
   if (!url || url.startsWith("data:")) return url;
@@ -203,7 +209,6 @@ function BoardCardDrawerContent({
   const {
     currentUser,
     developers,
-    azureMembers,
     allScreens,
     findScreenByKey,
     progressionStatuses,
@@ -216,8 +221,14 @@ function BoardCardDrawerContent({
     notify,
   } = useQa();
   const descEditorRef = useRef<RichDescriptionHandle | null>(null);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
 
+  const [qaUsers, setQaUsers] = useState<QaUserListItem[]>(
+    () => cachedQaOnlyUsers ?? []
+  );
   const [title, setTitle] = useState("");
+  const [titleError, setTitleError] = useState<string | null>(null);
+  const [discardDialogOpen, setDiscardDialogOpen] = useState(false);
   const [description, setDescription] = useState("");
   const [workItemType, setWorkItemType] =
     useState<QaBoardWorkItemType>("tarefa");
@@ -267,6 +278,40 @@ function BoardCardDrawerContent({
   const [attRetryMap, setAttRetryMap] = useState<Record<string, number>>({});
   const [attBrokenIds, setAttBrokenIds] = useState<Record<string, boolean>>({});
   const backdropMouseDownRef = useRef(false);
+  const initialSnapshotRef = useRef<string>("");
+
+  const buildSnapshot = (vals: {
+    title: string;
+    description: string;
+    workItemType: QaBoardWorkItemType;
+    columnId: string;
+    screenKey: string;
+    developerId: string;
+    qaResponsibleName: string;
+    qaResponsibleEmail: string;
+    dueDate: string;
+    dueDateOwner: QaDueDateOwner | null;
+    tagsText: string;
+  }) => JSON.stringify(vals);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    fetch("/api/users", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; users?: QaUserListItem[] } | null) => {
+        if (cancelled || !data?.ok || !Array.isArray(data.users)) return;
+        const filtered = data.users.filter(
+          (u) => u.active && u.approval_status === "approved" && isQaRoleUser(u)
+        );
+        cachedQaOnlyUsers = filtered;
+        setQaUsers(filtered);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   const azureCanPush = Boolean(
     azureConfig?.enabled && azureConfig?.has_token
@@ -412,6 +457,56 @@ function BoardCardDrawerContent({
     }
     setUploadingInline(false);
     setHistoryNote("");
+    setTitleError(null);
+    setDiscardDialogOpen(false);
+    setAttRetryMap({});
+    setAttBrokenIds({});
+    if (card) {
+      initialSnapshotRef.current = buildSnapshot({
+        title: card.title,
+        description: card.description,
+        workItemType: card.work_item_type,
+        columnId: card.column_id,
+        screenKey: card.screen_key ?? "",
+        developerId: card.developer_id ?? "",
+        qaResponsibleName: card.qa_responsible_name ?? "",
+        qaResponsibleEmail: card.qa_responsible_email ?? "",
+        dueDate: card.due_date ? card.due_date.slice(0, 10) : "",
+        dueDateOwner: card.due_date_owner ?? null,
+        tagsText: (card.tags ?? []).join(", "),
+      });
+    } else if (parentCardForBug) {
+      initialSnapshotRef.current = buildSnapshot({
+        title: buildDefaultBugTitle(parentCardForBug),
+        description: "",
+        workItemType: "bug",
+        columnId:
+          parentCardForBug.column_id || defaultColumnId || columns[0]?.id || "",
+        screenKey: parentCardForBug.screen_key ?? defaultScreenKey,
+        developerId: parentCardForBug.developer_id ?? "",
+        qaResponsibleName: parentCardForBug.qa_responsible_name ?? "",
+        qaResponsibleEmail: parentCardForBug.qa_responsible_email ?? "",
+        dueDate: "",
+        dueDateOwner: null,
+        tagsText: (parentCardForBug.tags ?? [])
+          .filter((t) => t !== "Azure DevOps" && t !== "QualityMax QA")
+          .join(", "),
+      });
+    } else {
+      initialSnapshotRef.current = buildSnapshot({
+        title: "",
+        description: "",
+        workItemType: "tarefa",
+        columnId: defaultColumnId || columns[0]?.id || "",
+        screenKey: defaultScreenKey,
+        developerId: "",
+        qaResponsibleName: "",
+        qaResponsibleEmail: "",
+        dueDate: "",
+        dueDateOwner: null,
+        tagsText: "",
+      });
+    }
   }, [
     open,
     card,
@@ -423,6 +518,32 @@ function BoardCardDrawerContent({
     defaultProgressionStatus,
     getScreenProgressionStatus,
   ]);
+
+  const requestClose = () => {
+    if (saving || uploadingInline || uploadingFiles || pushingToAzure) return;
+    const currentSnapshot = buildSnapshot({
+      title,
+      description,
+      workItemType,
+      columnId,
+      screenKey,
+      developerId,
+      qaResponsibleName,
+      qaResponsibleEmail,
+      dueDate,
+      dueDateOwner,
+      tagsText,
+    });
+    const isDirty =
+      pendingFiles.length > 0 ||
+      (Boolean(initialSnapshotRef.current) &&
+        currentSnapshot !== initialSnapshotRef.current);
+    if (isDirty) {
+      setDiscardDialogOpen(true);
+      return;
+    }
+    onClose();
+  };
 
   // Se colar Ctrl+V com foco fora do textarea da descrição, encaminha direto para dentro da descrição
   useEffect(() => {
@@ -474,8 +595,8 @@ function BoardCardDrawerContent({
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && !lightboxUrl) {
-        onClose();
+      if (e.key === "Escape" && !lightboxUrl && !discardDialogOpen) {
+        requestClose();
       }
     };
 
@@ -485,7 +606,8 @@ function BoardCardDrawerContent({
       window.removeEventListener("paste", onPaste);
       window.removeEventListener("keydown", onKeyDown);
     };
-  }, [open, lightboxUrl, onClose]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [open, lightboxUrl, discardDialogOpen]);
 
   const applyQaFieldsToDescription = (
     nextScreenTypes: string[],
@@ -694,39 +816,22 @@ function BoardCardDrawerContent({
     ];
     const seen = new Set<string>();
 
-    for (const m of azureMembers) {
-      const encoded = encodeQaIdentity(m.displayName, m.uniqueName);
-      const dedupe = (m.uniqueName || m.displayName).toLowerCase();
+    for (const u of qaUsers) {
+      const encoded = encodeQaIdentity(u.full_name, u.email);
+      const dedupe = (u.email || u.full_name).toLowerCase();
       if (seen.has(dedupe)) continue;
       seen.add(dedupe);
       opts.push({
         value: encoded,
-        label: m.displayName,
-        description: m.uniqueName !== m.displayName ? m.uniqueName : "Azure DevOps",
-        avatarText: m.displayName.slice(0, 2).toUpperCase(),
+        label: u.full_name,
+        description: u.email,
+        avatarText: u.full_name.slice(0, 2).toUpperCase(),
         avatarColor: "#059669",
-        badge: "DevOps",
+        badge: u.job_title || "QA",
       });
     }
 
-    for (const d of developers) {
-      if (!/qa|quality|teste/i.test(d.role)) continue;
-      const dedupe = (d.email || d.name).toLowerCase();
-      if (seen.has(dedupe)) continue;
-      seen.add(dedupe);
-      opts.push({
-        value: encodeQaIdentity(d.name, d.email || ""),
-        label: d.name,
-        description: d.email || d.role,
-        avatarText: d.name.slice(0, 2).toUpperCase(),
-        avatarColor: d.avatar_color,
-      });
-    }
-
-    if (
-      qaSelectValue &&
-      !opts.some((o) => o.value === qaSelectValue)
-    ) {
+    if (qaSelectValue && !opts.some((o) => o.value === qaSelectValue)) {
       opts.push({
         value: qaSelectValue,
         label: qaResponsibleName || qaResponsibleEmail,
@@ -739,7 +844,7 @@ function BoardCardDrawerContent({
     }
 
     return opts;
-  }, [azureMembers, developers, qaSelectValue, qaResponsibleName, qaResponsibleEmail]);
+  }, [qaUsers, qaSelectValue, qaResponsibleName, qaResponsibleEmail]);
 
   const severityOptions: SelectOption[] = useMemo(
     () =>
@@ -769,9 +874,17 @@ function BoardCardDrawerContent({
       return null;
     }
     if (!title.trim()) {
-      notify("Informe o título do bug ou alteração.", "error");
+      const msg = "Informe o título do bug ou alteração.";
+      setTitleError(msg);
+      notify(msg, "error");
+      titleInputRef.current?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+      titleInputRef.current?.focus();
       return null;
     }
+    setTitleError(null);
     const targetCol = columns.find((c) => c.id === columnId) ?? columns[0];
     if (!targetCol) {
       notify("Nenhuma coluna disponível no board.", "error");
@@ -1184,22 +1297,25 @@ function BoardCardDrawerContent({
           !e.ctrlKey &&
           !e.metaKey
         ) {
-          onClose();
+          requestClose();
         }
         backdropMouseDownRef.current = false;
       }}
-      className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4 sm:p-6"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-black/55 p-2 sm:p-6"
     >
       <motion.div
+        role="dialog"
+        aria-modal="true"
+        aria-label={card ? `Editar card #${card.code}` : "Novo card no board"}
         initial={{ opacity: 0, scale: 0.97, y: 10 }}
         animate={{ opacity: 1, scale: 1, y: 0 }}
         exit={{ opacity: 0, scale: 0.97, y: 10 }}
         transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
         onClick={(e) => e.stopPropagation()}
-        className="flex max-h-[95vh] w-[96vw] max-w-[1380px] flex-col overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-2xl"
+        className="flex max-h-[96vh] w-full max-w-[1380px] flex-col overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-2xl sm:max-h-[95vh] sm:w-[96vw]"
       >
         {/* Header do Modal */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b px-6 py-4">
+        <div className="flex flex-wrap items-start justify-between gap-2.5 border-b px-4 py-3 sm:items-center sm:gap-3 sm:px-6 sm:py-4">
           <div className="flex items-center gap-3">
             <span
               className="h-9 w-1.5 rounded-full"
@@ -1282,6 +1398,7 @@ function BoardCardDrawerContent({
               <button
                 type="button"
                 onClick={handleDeleteCard}
+                aria-label="Excluir card"
                 title="Excluir card"
                 className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
               >
@@ -1290,7 +1407,9 @@ function BoardCardDrawerContent({
             )}
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
+              aria-label="Fechar modal"
+              title="Fechar (Esc)"
               className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
             >
               <X className="h-5 w-5" />
@@ -1301,8 +1420,9 @@ function BoardCardDrawerContent({
         {/* Corpo em 2 colunas */}
         <form
           id="board-card-form"
+          noValidate
           onSubmit={handleSubmit}
-          className="qa-scroll flex-1 overflow-y-auto p-6"
+          className="qa-scroll flex-1 overflow-y-auto p-4 sm:p-6"
         >
           {isChildBugMode && parentCardForBug && (
             <div className="mb-5 flex flex-wrap items-center justify-between gap-2.5 rounded-xl border border-rose-200 bg-rose-50/75 px-4 py-2.5 text-xs text-rose-900 dark:border-rose-800/70 dark:bg-rose-950/40 dark:text-rose-200">
@@ -1357,9 +1477,9 @@ function BoardCardDrawerContent({
             </div>
           )}
 
-          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-stretch">
+          <div className="grid grid-cols-1 gap-6 lg:grid-cols-12 lg:items-start">
             {/* COLUNA ESQUERDA: Título + Ambiente & Checklists QA + Descrição */}
-            <div className="flex flex-col gap-5 lg:col-span-8">
+            <div className="flex min-w-0 flex-col gap-5 lg:col-span-8">
               <div>
                 <label className="mb-1.5 block text-[13px] font-bold text-[var(--gmax-text)]">
                   {isChildBugMode || isEditingChildBug
@@ -1368,17 +1488,33 @@ function BoardCardDrawerContent({
                   <span className="text-rose-500">*</span>
                 </label>
                 <input
+                  ref={titleInputRef}
                   type="text"
-                  required
                   value={title}
-                  onChange={(e) => setTitle(e.target.value)}
+                  onChange={(e) => {
+                    setTitle(e.target.value);
+                    if (titleError && e.target.value.trim()) {
+                      setTitleError(null);
+                    }
+                  }}
+                  aria-invalid={Boolean(titleError)}
                   placeholder={
                     workItemType === "bug"
                       ? "Ex: RELATÓRIO DE TESTES REFERENTES AO CARD ( 4106 )"
                       : "Ex: Botão salvar não valida placa no cadastro de veículos"
                   }
-                  className="min-h-[44px] w-full rounded-xl border bg-[var(--gmax-bg)] px-4 py-2.5 text-sm font-medium text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+                  className={cn(
+                    "min-h-[44px] w-full rounded-xl border bg-[var(--gmax-bg)] px-4 py-2.5 text-sm font-medium text-[var(--gmax-text)] focus:outline-none",
+                    titleError
+                      ? "border-rose-500 ring-2 ring-rose-500/20"
+                      : "focus:border-[var(--gmax-blue)]"
+                  )}
                 />
+                {titleError && (
+                  <p className="mt-1.5 text-xs font-semibold text-rose-600 dark:text-rose-400">
+                    {titleError}
+                  </p>
+                )}
               </div>
 
               {/* Painel Estruturado: Tipos de Tela, Navegador, Sistema Testado & Checklists (auto-inscrição) */}
@@ -1525,7 +1661,8 @@ function BoardCardDrawerContent({
                                   )
                                 }
                                 title="Remover arquivo da fila"
-                                className="rounded-lg p-1 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600"
+                                aria-label="Remover arquivo da fila"
+                                className="rounded-lg p-1 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
                               >
                                 <X className="h-3.5 w-3.5" />
                               </button>
@@ -1582,7 +1719,8 @@ function BoardCardDrawerContent({
                                       type="button"
                                       onClick={() => handleDeleteExistingAtt(att)}
                                       title="Remover anexo localmente"
-                                      className="rounded-md p-1 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600"
+                                      aria-label="Remover anexo localmente"
+                                      className="rounded-md p-1 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
                                     >
                                       <Trash2 className="h-3.5 w-3.5" />
                                     </button>
@@ -1648,7 +1786,8 @@ function BoardCardDrawerContent({
                                     type="button"
                                     onClick={() => handleDeleteExistingAtt(att)}
                                     title="Remover anexo localmente"
-                                    className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600"
+                                    aria-label="Remover anexo localmente"
+                                    className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
                                   >
                                     <Trash2 className="h-3.5 w-3.5" />
                                   </button>
@@ -1718,8 +1857,9 @@ function BoardCardDrawerContent({
                                 <button
                                   type="button"
                                   onClick={() => setLightboxUrl(imgSrc)}
+                                  aria-label="Ampliar imagem"
                                   title="Ampliar imagem"
-                                  className="rounded-lg bg-black/65 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100"
+                                  className="rounded-lg bg-black/65 p-1 text-white opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100"
                                 >
                                   <Maximize2 className="h-3.5 w-3.5" />
                                 </button>
@@ -1728,14 +1868,16 @@ function BoardCardDrawerContent({
                                     href={downloadUrl}
                                     download={att.file_name}
                                     onClick={(e) => e.stopPropagation()}
+                                    aria-label="Baixar imagem"
                                     title="Baixar imagem"
-                                    className="rounded-lg bg-black/65 p-1 text-white opacity-0 transition-opacity group-hover:opacity-100 hover:bg-[var(--gmax-blue)]"
+                                    className="rounded-lg bg-black/65 p-1 text-white opacity-100 transition-opacity hover:bg-[var(--gmax-blue)] sm:opacity-0 sm:group-hover:opacity-100"
                                   >
                                     <Download className="h-3.5 w-3.5" />
                                   </a>
                                   <button
                                     type="button"
                                     onClick={() => handleDeleteExistingAtt(att)}
+                                    aria-label="Remover anexo localmente"
                                     title="Remover anexo localmente"
                                     className="rounded-lg bg-black/70 p-1 text-white hover:bg-rose-600"
                                   >
@@ -1848,7 +1990,7 @@ function BoardCardDrawerContent({
               <div>
                 <label className="mb-1.5 flex items-center gap-1.5 text-[13px] font-bold text-[var(--gmax-text)]">
                   <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
-                  <span>QA Responsável (DevOps)</span>
+                  <span>QA Responsável</span>
                 </label>
                 <CustomSelect
                   searchable
@@ -2031,13 +2173,12 @@ function BoardCardDrawerContent({
                 />
               </div>
 
-              {/* Resumo dinâmico do Ambiente QA ancorado no rodapé da coluna direita */}
+              {/* Resumo dinâmico do Ambiente QA */}
               <QaEnvironmentSummaryCard
                 screenTypes={screenTypes}
                 browsers={browsers}
                 testedSystem={testedSystem}
                 checklistsCount={cardChecklists.length}
-                className="mt-auto"
               />
             </div>
           </div>
@@ -2107,9 +2248,12 @@ function BoardCardDrawerContent({
             </div>
           )}
 
+          {/* Chat do Card (acima do Histórico de Alterações) */}
+          {card && <CardChatSection cardId={card.id} cardCode={card.code} />}
+
           {/* Histórico do Card (em modo edição) */}
           {card && (
-            <div className="mt-6 rounded-2xl border bg-[var(--gmax-bg)]/40 p-4">
+            <div className="mt-4 rounded-2xl border bg-[var(--gmax-bg)]/40 p-4">
               <button
                 type="button"
                 onClick={() => setHistoryOpen((v) => !v)}
@@ -2131,7 +2275,7 @@ function BoardCardDrawerContent({
 
               <AnimatedCollapse open={historyOpen}>
                 <div className="mt-3 space-y-3">
-                  <div className="flex items-center gap-2">
+                  <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
                     <input
                       type="text"
                       value={historyNote}
@@ -2143,13 +2287,13 @@ function BoardCardDrawerContent({
                         }
                       }}
                       placeholder="Registrar anotação ou alteração no histórico..."
-                      className="min-h-[38px] flex-1 rounded-xl border bg-[var(--gmax-surface)] px-3 py-1.5 text-xs focus:border-[var(--gmax-blue)] focus:outline-none"
+                      className="min-h-[38px] min-w-0 flex-1 rounded-xl border bg-[var(--gmax-surface)] px-3 py-1.5 text-xs focus:border-[var(--gmax-blue)] focus:outline-none"
                     />
                     <button
                       type="button"
                       disabled={addingNote || !historyNote.trim()}
                       onClick={handleAddHistoryNote}
-                      className="inline-flex h-[38px] items-center gap-1.5 rounded-xl bg-[var(--gmax-blue)] px-3.5 text-xs font-semibold text-white hover:bg-[var(--gmax-blue-hover)] disabled:opacity-50"
+                      className="inline-flex h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-xl bg-[var(--gmax-blue)] px-3.5 text-xs font-semibold text-white hover:bg-[var(--gmax-blue-hover)] disabled:opacity-50"
                     >
                       <Send className="h-3.5 w-3.5" />
                       <span>Registrar</span>
@@ -2185,8 +2329,8 @@ function BoardCardDrawerContent({
         </form>
 
         {/* Footer */}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-[var(--gmax-bg)]/60 px-6 py-4">
-          <div>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t bg-[var(--gmax-bg)]/60 px-4 py-3 sm:px-6 sm:py-4">
+          <div className="min-w-0">
             {!card && azureCanPush && (
               <button
                 type="button"
@@ -2212,9 +2356,9 @@ function BoardCardDrawerContent({
               </button>
             )}
             {card?.azure_work_item_id != null && azureCanPush && (
-                <span className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
+                <span className="inline-flex max-w-full items-center gap-1.5 rounded-xl border border-emerald-500/35 bg-emerald-500/12 px-3 py-1.5 text-xs font-semibold text-emerald-700 dark:text-emerald-300">
                   <UploadCloud className="h-3.5 w-3.5 shrink-0" />
-                  <span>
+                  <span className="truncate">
                     Sincroniza alterações automaticamente no DevOps #
                     {card.azure_work_item_id}
                   </span>
@@ -2222,10 +2366,10 @@ function BoardCardDrawerContent({
               )}
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="flex w-full items-center justify-end gap-3 sm:w-auto">
             <button
               type="button"
-              onClick={onClose}
+              onClick={requestClose}
               className="rounded-xl border bg-[var(--gmax-surface)] px-4 py-2.5 text-sm font-semibold text-[var(--gmax-text)] hover:bg-[var(--gmax-surface-muted)]"
             >
               Cancelar
@@ -2252,6 +2396,20 @@ function BoardCardDrawerContent({
           </div>
         </div>
       </motion.div>
+
+      <ConfirmDialog
+        open={discardDialogOpen}
+        variant="warning"
+        title="Descartar alterações?"
+        description="Existem alterações não salvas neste card. Se fechar agora, os dados digitados serão perdidos."
+        confirmLabel="Descartar alterações"
+        cancelLabel="Continuar editando"
+        onConfirm={() => {
+          setDiscardDialogOpen(false);
+          onClose();
+        }}
+        onCancel={() => setDiscardDialogOpen(false)}
+      />
 
       {lightboxUrl && (
         <div

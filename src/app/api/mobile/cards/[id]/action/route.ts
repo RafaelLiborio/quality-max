@@ -12,7 +12,12 @@ import {
 } from "@/lib/azure-devops";
 import { sendExpoPushToUsers } from "@/lib/expo-push";
 import { supabase } from "@/lib/supabase";
-import type { QaBoardCard, QaBoardColumn, QaDeveloper } from "@/lib/types";
+import {
+  isQaRoleUser,
+  type QaBoardCard,
+  type QaBoardColumn,
+  type QaDeveloper,
+} from "@/lib/types";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -46,11 +51,12 @@ async function resolveQaRecipients(card: QaBoardCard): Promise<string[]> {
   const users = (usersData ?? []) as Array<
     Pick<QaUserRow, "id" | "email" | "full_name" | "job_title">
   >;
+  const qaUsers = users.filter((u) => isQaRoleUser(u));
   const qaEmail = (card.qa_responsible_email || "").trim().toLowerCase();
   const qaName = norm(card.qa_responsible_name);
 
   const matched = new Set<string>();
-  for (const u of users) {
+  for (const u of qaUsers) {
     if (qaEmail && u.email.trim().toLowerCase() === qaEmail) {
       matched.add(u.id);
     } else if (qaName && norm(u.full_name) === qaName) {
@@ -59,10 +65,8 @@ async function resolveQaRecipients(card: QaBoardCard): Promise<string[]> {
   }
 
   if (matched.size === 0) {
-    for (const u of users) {
-      if (/\bqa\b|quality/i.test(norm(u.job_title))) {
-        matched.add(u.id);
-      }
+    for (const u of qaUsers) {
+      matched.add(u.id);
     }
   }
   return Array.from(matched);
