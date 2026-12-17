@@ -7,12 +7,15 @@ import {
   Bell,
   Bug,
   CheckCheck,
+  ChevronRight,
   GitCommitHorizontal,
   Layers,
   Loader2,
+  MessageSquare,
   ShieldCheck,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import { useQa } from "@/context/QaContext";
 import type { QaNotification } from "@/lib/types";
@@ -220,178 +223,261 @@ export function NotificationsBell() {
 
       <AnimatePresence>
         {open && (
-          <motion.div
-            role="dialog"
-            aria-label="Central de Notificações"
-            initial={{ opacity: 0, y: 6, scale: 0.98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 6, scale: 0.98 }}
-            transition={{ duration: 0.14 }}
-            className="fixed top-[76px] right-3 z-50 w-[min(390px,calc(100vw-1.5rem))] overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] shadow-2xl ring-1 ring-black/5 sm:absolute sm:top-full sm:right-0 sm:mt-2 dark:ring-white/10"
-          >
-            {/* Header */}
-            <div className="flex items-center justify-between gap-2 border-b bg-[var(--gmax-bg)]/60 px-4 py-3">
-              <div className="flex items-center gap-2">
-                <span className="text-xs font-extrabold text-[var(--gmax-text)]">
-                  Notificações
-                </span>
-                {unreadCount > 0 && (
-                  <span className="rounded-full bg-rose-500/15 px-2 py-0.5 text-[10.5px] font-extrabold text-rose-600 dark:text-rose-400">
-                    {unreadCount} nova(s)
+          <>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.14 }}
+              onClick={() => setOpen(false)}
+              aria-hidden="true"
+              className="fixed inset-0 top-[72px] z-40 bg-slate-950/30 backdrop-blur-[1px] sm:hidden"
+            />
+
+            <motion.div
+              role="dialog"
+              aria-label="Central de Notificações"
+              initial={{ opacity: 0, y: 6, scale: 0.98 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: 6, scale: 0.98 }}
+              transition={{ duration: 0.14 }}
+              className="fixed inset-x-3 top-[80px] z-50 flex max-h-[calc(100dvh-96px)] flex-col overflow-hidden rounded-2xl border border-[var(--gmax-border)] bg-[var(--gmax-surface)] shadow-2xl ring-1 ring-black/5 sm:absolute sm:inset-x-auto sm:top-full sm:right-0 sm:mt-2 sm:w-[min(430px,calc(100vw-2rem))] sm:max-h-[min(560px,calc(100dvh-100px))] dark:ring-white/10"
+            >
+              {/* Header */}
+              <div className="flex items-center justify-between gap-2 border-b border-[var(--gmax-border)] bg-[var(--gmax-bg)]/70 px-4 py-3.5">
+                <div className="flex min-w-0 items-center gap-2.5">
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
+                    <Bell className="h-4 w-4" />
                   </span>
-                )}
+                  <h2 className="truncate text-sm font-extrabold tracking-tight text-[var(--gmax-text)]">
+                    Notificações
+                  </h2>
+                  {unreadCount > 0 && (
+                    <span className="shrink-0 whitespace-nowrap rounded-full bg-rose-500/12 px-2.5 py-0.5 text-[11px] font-bold text-rose-600 ring-1 ring-inset ring-rose-500/20 dark:bg-rose-500/15 dark:text-rose-400">
+                      {unreadCount} {unreadCount === 1 ? "nova" : "novas"}
+                    </span>
+                  )}
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => setOpen(false)}
+                  aria-label="Fechar notificações"
+                  className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-[var(--gmax-text-muted)] transition-colors hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
 
-              <div className="flex items-center gap-1.5">
-                {unreadCount > 0 && (
+              {/* Segmented Tabs + Bulk Actions Toolbar */}
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--gmax-border)] bg-[var(--gmax-surface)] px-4 py-2.5">
+                <div
+                  role="tablist"
+                  aria-label="Filtrar notificações"
+                  className="inline-flex shrink-0 items-center rounded-xl bg-[var(--gmax-bg)] p-1 ring-1 ring-inset ring-[var(--gmax-border)]/70"
+                >
                   <button
                     type="button"
-                    disabled={busyAction}
-                    onClick={() => void handleMarkAllRead()}
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-bold text-[var(--gmax-blue)] hover:bg-[var(--gmax-blue-soft)] disabled:opacity-50"
+                    role="tab"
+                    aria-selected={tab === "all"}
+                    onClick={() => setTab("all")}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11.5px] font-bold transition-all",
+                      tab === "all"
+                        ? "bg-[var(--gmax-surface)] text-[var(--gmax-blue)] shadow-xs ring-1 ring-[var(--gmax-border)]/60"
+                        : "text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+                    )}
                   >
-                    <CheckCheck className="h-3.5 w-3.5" />
-                    <span>Marcar lidas</span>
-                  </button>
-                )}
-                {hasReadItems && (
-                  <button
-                    type="button"
-                    disabled={busyAction}
-                    onClick={() => void handleClearRead()}
-                    title="Limpar notificações já lidas"
-                    className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-rose-600 disabled:opacity-50"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                    <span>Limpar lidas</span>
-                  </button>
-                )}
-              </div>
-            </div>
-
-            {/* Tabs */}
-            <div className="flex items-center gap-1.5 border-b px-4 py-2 text-[11.5px]">
-              <button
-                type="button"
-                onClick={() => setTab("all")}
-                className={cn(
-                  "rounded-lg px-2.5 py-1 font-bold transition-colors",
-                  tab === "all"
-                    ? "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
-                    : "text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
-                )}
-              >
-                Todas ({notifications.length})
-              </button>
-              <button
-                type="button"
-                onClick={() => setTab("unread")}
-                className={cn(
-                  "rounded-lg px-2.5 py-1 font-bold transition-colors",
-                  tab === "unread"
-                    ? "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
-                    : "text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
-                )}
-              >
-                Não lidas ({unreadCount})
-              </button>
-            </div>
-
-            {/* List */}
-            <div className="qa-scroll max-h-[380px] divide-y overflow-y-auto">
-              {loading && notifications.length === 0 ? (
-                <div className="flex items-center justify-center py-10 text-xs text-[var(--gmax-text-muted)]">
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin text-[var(--gmax-blue)]" />
-                  <span>Carregando notificações...</span>
-                </div>
-              ) : visibleItems.length === 0 ? (
-                <div className="px-6 py-10 text-center">
-                  <div className="mx-auto flex h-10 w-10 items-center justify-center rounded-2xl bg-[var(--gmax-bg)] text-[var(--gmax-text-muted)]">
-                    <Sparkles className="h-5 w-5" />
-                  </div>
-                  <p className="mt-2.5 text-xs font-bold text-[var(--gmax-text)]">
-                    {tab === "unread"
-                      ? "Nenhuma notificação não lida"
-                      : "Nenhuma notificação por enquanto"}
-                  </p>
-                  <p className="mt-1 text-[11px] text-[var(--gmax-text-muted)]">
-                    Quando um card for lançado para você ou para o QA, ele aparecerá aqui.
-                  </p>
-                </div>
-              ) : (
-                visibleItems.map((item) => {
-                  const isUnread = !item.read_at;
-                  const TypeIcon =
-                    item.work_item_type === "bug"
-                      ? Bug
-                      : item.work_item_type === "alteracao"
-                      ? GitCommitHorizontal
-                      : Layers;
-                  const typeCls =
-                    item.work_item_type === "bug"
-                      ? "bg-rose-500/12 text-rose-600 dark:text-rose-400"
-                      : item.work_item_type === "alteracao"
-                      ? "bg-amber-500/15 text-amber-700 dark:text-amber-300"
-                      : "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]";
-                  const reasonLabel =
-                    item.reason === "dev_and_qa"
-                      ? "Dev & QA"
-                      : item.reason === "qa_assigned"
-                      ? "QA"
-                      : "Dev vinculado";
-
-                  return (
-                    <button
-                      key={item.id}
-                      type="button"
-                      onClick={() => void handleClickItem(item)}
+                    <span>Todas</span>
+                    <span
                       className={cn(
-                        "flex w-full items-start gap-3 px-4 py-3 text-left transition-colors hover:bg-[var(--gmax-bg)]/70",
-                        isUnread && "bg-[var(--gmax-blue-soft)]/35"
+                        "rounded-full px-1.5 py-0.5 text-[10px] font-extrabold",
+                        tab === "all"
+                          ? "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
+                          : "bg-[var(--gmax-surface-muted)] text-[var(--gmax-text-muted)]"
                       )}
                     >
-                      <div
+                      {notifications.length}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === "unread"}
+                    onClick={() => setTab("unread")}
+                    className={cn(
+                      "inline-flex items-center gap-1.5 whitespace-nowrap rounded-lg px-2.5 py-1 text-[11.5px] font-bold transition-all",
+                      tab === "unread"
+                        ? "bg-[var(--gmax-surface)] text-[var(--gmax-blue)] shadow-xs ring-1 ring-[var(--gmax-border)]/60"
+                        : "text-[var(--gmax-text-muted)] hover:text-[var(--gmax-text)]"
+                    )}
+                  >
+                    <span>Não lidas</span>
+                    <span
+                      className={cn(
+                        "rounded-full px-1.5 py-0.5 text-[10px] font-extrabold",
+                        tab === "unread"
+                          ? "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]"
+                          : "bg-[var(--gmax-surface-muted)] text-[var(--gmax-text-muted)]"
+                      )}
+                    >
+                      {unreadCount}
+                    </span>
+                  </button>
+                </div>
+
+                {(unreadCount > 0 || hasReadItems) && (
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {unreadCount > 0 && (
+                      <button
+                        type="button"
+                        disabled={busyAction}
+                        onClick={() => void handleMarkAllRead()}
+                        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-[var(--gmax-blue-soft)]/70 px-2.5 py-1.5 text-[11px] font-bold text-[var(--gmax-blue)] transition-colors hover:bg-[var(--gmax-blue-soft)] disabled:opacity-50"
+                      >
+                        <CheckCheck className="h-3.5 w-3.5 shrink-0" />
+                        <span>Marcar lidas</span>
+                      </button>
+                    )}
+                    {hasReadItems && (
+                      <button
+                        type="button"
+                        disabled={busyAction}
+                        onClick={() => void handleClearRead()}
+                        title="Limpar notificações já lidas"
+                        className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg border border-transparent px-2.5 py-1.5 text-[11px] font-semibold text-[var(--gmax-text-muted)] transition-colors hover:border-rose-500/20 hover:bg-rose-500/10 hover:text-rose-600 disabled:opacity-50 dark:hover:text-rose-400"
+                      >
+                        <Trash2 className="h-3.5 w-3.5 shrink-0" />
+                        <span>Limpar lidas</span>
+                      </button>
+                    )}
+                  </div>
+                )}
+              </div>
+
+              {/* List */}
+              <div className="qa-scroll min-h-0 flex-1 divide-y divide-[var(--gmax-border)]/70 overflow-y-auto">
+                {loading && notifications.length === 0 ? (
+                  <div className="flex items-center justify-center py-12 text-xs text-[var(--gmax-text-muted)]">
+                    <Loader2 className="mr-2 h-4 w-4 animate-spin text-[var(--gmax-blue)]" />
+                    <span>Carregando notificações...</span>
+                  </div>
+                ) : visibleItems.length === 0 ? (
+                  <div className="px-6 py-12 text-center">
+                    <div className="mx-auto flex h-11 w-11 items-center justify-center rounded-2xl bg-[var(--gmax-bg)] text-[var(--gmax-blue)] ring-1 ring-inset ring-[var(--gmax-border)]">
+                      <Sparkles className="h-5 w-5" />
+                    </div>
+                    <p className="mt-3 text-xs font-extrabold text-[var(--gmax-text)]">
+                      {tab === "unread"
+                        ? "Nenhuma notificação não lida"
+                        : "Nenhuma notificação por enquanto"}
+                    </p>
+                    <p className="mt-1 text-[11.5px] leading-relaxed text-[var(--gmax-text-muted)]">
+                      Quando um card for lançado para você ou para o QA, ele aparecerá aqui.
+                    </p>
+                  </div>
+                ) : (
+                  visibleItems.map((item) => {
+                    const isUnread = !item.read_at;
+                    const TypeIcon =
+                      item.work_item_type === "bug"
+                        ? Bug
+                        : item.work_item_type === "alteracao"
+                        ? GitCommitHorizontal
+                        : item.work_item_type === "chat"
+                        ? MessageSquare
+                        : Layers;
+                    const typeCls =
+                      item.work_item_type === "bug"
+                        ? "bg-rose-500/12 text-rose-600 ring-rose-500/20 dark:bg-rose-500/15 dark:text-rose-400"
+                        : item.work_item_type === "alteracao"
+                        ? "bg-amber-500/15 text-amber-700 ring-amber-500/25 dark:bg-amber-500/15 dark:text-amber-300"
+                        : item.work_item_type === "chat"
+                        ? "bg-sky-500/12 text-sky-600 ring-sky-500/20 dark:bg-sky-500/15 dark:text-sky-400"
+                        : "bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)] ring-[var(--gmax-blue)]/20";
+                    const reasonLabel =
+                      item.reason === "dev_and_qa"
+                        ? "Dev & QA"
+                        : item.reason === "qa_assigned"
+                        ? "QA"
+                        : "Dev vinculado";
+
+                    return (
+                      <button
+                        key={item.id}
+                        type="button"
+                        onClick={() => void handleClickItem(item)}
                         className={cn(
-                          "mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-xl",
-                          typeCls
+                          "group relative flex w-full items-start gap-3 px-4 py-3.5 text-left transition-colors hover:bg-[var(--gmax-bg)]/80",
+                          isUnread &&
+                            "bg-[var(--gmax-blue-soft)]/30 dark:bg-[var(--gmax-blue-soft)]/12"
                         )}
                       >
-                        <TypeIcon className="h-4 w-4" />
-                      </div>
+                        {isUnread && (
+                          <span
+                            aria-hidden="true"
+                            className="absolute inset-y-2.5 left-1 w-[3px] rounded-full bg-[var(--gmax-blue)]"
+                          />
+                        )}
 
-                      <div className="min-w-0 flex-1 space-y-1">
-                        <div className="flex items-center justify-between gap-2">
-                          <span className="truncate text-xs font-extrabold text-[var(--gmax-text)]">
-                            {item.title}
-                          </span>
-                          {isUnread && (
-                            <span className="h-2 w-2 shrink-0 rounded-full bg-rose-500" />
+                        <div
+                          className={cn(
+                            "mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-xl ring-1 ring-inset",
+                            typeCls
                           )}
+                        >
+                          <TypeIcon className="h-4 w-4" />
                         </div>
 
-                        <p className="line-clamp-2 text-[11.5px] leading-snug text-[var(--gmax-text-muted)]">
-                          {item.message}
-                        </p>
-
-                        <div className="flex flex-wrap items-center gap-1.5 pt-0.5 text-[10.5px] text-[var(--gmax-text-muted)]">
-                          <span className="inline-flex items-center gap-1 rounded-md border bg-[var(--gmax-bg)] px-1.5 py-0.5 font-semibold text-[var(--gmax-text)]">
-                            <ShieldCheck className="h-3 w-3 text-[var(--gmax-blue)]" />
-                            <span>{reasonLabel}</span>
-                          </span>
-                          {item.actor_name && (
-                            <span className="truncate">
-                              por {item.actor_name}
+                        <div className="min-w-0 flex-1 space-y-1.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <span
+                              className={cn(
+                                "line-clamp-1 text-[12.5px] leading-snug text-[var(--gmax-text)]",
+                                isUnread ? "font-extrabold" : "font-bold"
+                              )}
+                            >
+                              {item.title}
                             </span>
-                          )}
-                          <span>• {formatShortDateBr(item.created_at)}</span>
+                            <div className="flex shrink-0 items-center gap-1.5 pt-0.5">
+                              <span className="whitespace-nowrap text-[10.5px] font-medium text-[var(--gmax-text-muted)]">
+                                {formatShortDateBr(item.created_at)}
+                              </span>
+                              {isUnread && (
+                                <span
+                                  aria-label="Não lida"
+                                  className="h-2 w-2 shrink-0 rounded-full bg-rose-500 ring-2 ring-rose-500/20"
+                                />
+                              )}
+                            </div>
+                          </div>
+
+                          <p className="line-clamp-2 break-words text-[11.5px] leading-relaxed text-[var(--gmax-text-muted)]">
+                            {item.message}
+                          </p>
+
+                          <div className="flex items-center justify-between gap-2 pt-0.5 text-[10.5px] text-[var(--gmax-text-muted)]">
+                            <div className="flex min-w-0 items-center gap-1.5">
+                              <span className="inline-flex shrink-0 items-center gap-1 rounded-md border border-[var(--gmax-border)] bg-[var(--gmax-bg)] px-1.5 py-0.5 font-semibold text-[var(--gmax-text)]">
+                                <ShieldCheck className="h-3 w-3 text-[var(--gmax-blue)]" />
+                                <span>{reasonLabel}</span>
+                              </span>
+                              {item.actor_name && (
+                                <span className="truncate">
+                                  por {item.actor_name}
+                                </span>
+                              )}
+                            </div>
+                            <ChevronRight className="h-3.5 w-3.5 shrink-0 text-[var(--gmax-text-muted)] opacity-60 transition-transform group-hover:translate-x-0.5 group-hover:opacity-100" />
+                          </div>
                         </div>
-                      </div>
-                    </button>
-                  );
-                })
-              )}
-            </div>
-          </motion.div>
+                      </button>
+                    );
+                  })
+                )}
+              </div>
+            </motion.div>
+          </>
         )}
       </AnimatePresence>
     </div>
