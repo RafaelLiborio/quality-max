@@ -181,6 +181,18 @@ export function UserRegistrationWizard({
   const [confirmTeamsPassword, setConfirmTeamsPassword] = useState("");
   const [showTeamsPassword, setShowTeamsPassword] = useState(false);
 
+  // Evita que o gerenciador de senhas do navegador preencha e-mail/senha do usuário logado
+  const [unlockedFields, setUnlockedFields] = useState<Record<string, boolean>>({});
+
+  const unlockField = (field: string, el?: HTMLInputElement | null) => {
+    if (el && el.readOnly) {
+      el.readOnly = false;
+    }
+    setUnlockedFields((prev) =>
+      prev[field] ? prev : { ...prev, [field]: true }
+    );
+  };
+
   useEffect(() => {
     if (open) {
       setStep(1);
@@ -216,6 +228,7 @@ export function UserRegistrationWizard({
       setTeamsPassword("");
       setConfirmTeamsPassword("");
       setShowTeamsPassword(false);
+      setUnlockedFields({});
     }
   }, [open]);
 
@@ -582,6 +595,7 @@ export function UserRegistrationWizard({
             /* Body: Left Step Content + Right Live Profile Card */
             <form
               onSubmit={(e) => void handleSubmit(e)}
+              autoComplete="off"
               className="flex min-h-0 flex-1 flex-col overflow-hidden"
             >
               <div className="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-12">
@@ -614,6 +628,12 @@ export function UserRegistrationWizard({
                             </label>
                             <input
                               type="text"
+                              name="qa_register_fullname"
+                              autoComplete="off"
+                              data-lpignore="true"
+                              data-1p-ignore="true"
+                              data-bwignore="true"
+                              data-form-type="other"
                               value={fullName}
                               onChange={(e) => setFullName(e.target.value)}
                               placeholder="Ex: Mariana Costa"
@@ -641,7 +661,17 @@ export function UserRegistrationWizard({
                             <span>E-mail *</span>
                           </label>
                           <input
-                            type="email"
+                            type="text"
+                            inputMode="email"
+                            name="qa_register_contact_address"
+                            autoComplete="off"
+                            readOnly={!unlockedFields.email}
+                            onPointerDown={(e) => unlockField("email", e.currentTarget)}
+                            onFocus={(e) => unlockField("email", e.currentTarget)}
+                            data-lpignore="true"
+                            data-1p-ignore="true"
+                            data-bwignore="true"
+                            data-form-type="other"
                             value={email}
                             onChange={(e) => setEmail(e.target.value)}
                             placeholder="nome@empresa.com"
@@ -658,6 +688,19 @@ export function UserRegistrationWizard({
                             <div className="relative">
                               <input
                                 type={showPassword ? "text" : "password"}
+                                name="qa_register_access_secret"
+                                autoComplete="new-password"
+                                readOnly={!unlockedFields.password}
+                                onPointerDown={(e) =>
+                                  unlockField("password", e.currentTarget)
+                                }
+                                onFocus={(e) =>
+                                  unlockField("password", e.currentTarget)
+                                }
+                                data-lpignore="true"
+                                data-1p-ignore="true"
+                                data-bwignore="true"
+                                data-form-type="other"
                                 value={password}
                                 onChange={(e) => setPassword(e.target.value)}
                                 placeholder="Mínimo 6 caracteres"
@@ -704,6 +747,19 @@ export function UserRegistrationWizard({
                             </label>
                             <input
                               type={showPassword ? "text" : "password"}
+                              name="qa_register_access_secret_confirm"
+                              autoComplete="new-password"
+                              readOnly={!unlockedFields.confirmPassword}
+                              onPointerDown={(e) =>
+                                unlockField("confirmPassword", e.currentTarget)
+                              }
+                              onFocus={(e) =>
+                                unlockField("confirmPassword", e.currentTarget)
+                              }
+                              data-lpignore="true"
+                              data-1p-ignore="true"
+                              data-bwignore="true"
+                              data-form-type="other"
                               value={confirmPassword}
                               onChange={(e) => setConfirmPassword(e.target.value)}
                               placeholder="Repita a senha"
@@ -1052,6 +1108,19 @@ export function UserRegistrationWizard({
                                     </label>
                                     <input
                                       type="text"
+                                      name="qa_register_smtp_account"
+                                      autoComplete="off"
+                                      readOnly={!unlockedFields.smtpUser}
+                                      onPointerDown={(e) =>
+                                        unlockField("smtpUser", e.currentTarget)
+                                      }
+                                      onFocus={(e) =>
+                                        unlockField("smtpUser", e.currentTarget)
+                                      }
+                                      data-lpignore="true"
+                                      data-1p-ignore="true"
+                                      data-bwignore="true"
+                                      data-form-type="other"
                                       value={smtpUser}
                                       onChange={(e) => setSmtpUser(e.target.value)}
                                       placeholder="seuemail@gmail.com"
@@ -1064,6 +1133,19 @@ export function UserRegistrationWizard({
                                     </label>
                                     <input
                                       type="password"
+                                      name="qa_register_smtp_secret"
+                                      autoComplete="new-password"
+                                      readOnly={!unlockedFields.smtpPass}
+                                      onPointerDown={(e) =>
+                                        unlockField("smtpPass", e.currentTarget)
+                                      }
+                                      onFocus={(e) =>
+                                        unlockField("smtpPass", e.currentTarget)
+                                      }
+                                      data-lpignore="true"
+                                      data-1p-ignore="true"
+                                      data-bwignore="true"
+                                      data-form-type="other"
                                       value={smtpPass}
                                       onChange={(e) => setSmtpPass(e.target.value)}
                                       placeholder="Senha de aplicativo"
@@ -1193,6 +1275,19 @@ export function UserRegistrationWizard({
                             <div className="relative">
                               <input
                                 type={showTeamsPassword ? "text" : "password"}
+                                name="qa_register_teams_pin"
+                                autoComplete="new-password"
+                                readOnly={!unlockedFields.teamsPassword}
+                                onPointerDown={(e) =>
+                                  unlockField("teamsPassword", e.currentTarget)
+                                }
+                                onFocus={(e) =>
+                                  unlockField("teamsPassword", e.currentTarget)
+                                }
+                                data-lpignore="true"
+                                data-1p-ignore="true"
+                                data-bwignore="true"
+                                data-form-type="other"
                                 value={teamsPassword}
                                 onChange={(e) =>
                                   setTeamsPassword(e.target.value)
@@ -1243,6 +1338,19 @@ export function UserRegistrationWizard({
                             </label>
                             <input
                               type={showTeamsPassword ? "text" : "password"}
+                              name="qa_register_teams_pin_confirm"
+                              autoComplete="new-password"
+                              readOnly={!unlockedFields.confirmTeamsPassword}
+                              onPointerDown={(e) =>
+                                unlockField("confirmTeamsPassword", e.currentTarget)
+                              }
+                              onFocus={(e) =>
+                                unlockField("confirmTeamsPassword", e.currentTarget)
+                              }
+                              data-lpignore="true"
+                              data-1p-ignore="true"
+                              data-bwignore="true"
+                              data-form-type="other"
                               value={confirmTeamsPassword}
                               onChange={(e) =>
                                 setConfirmTeamsPassword(e.target.value)

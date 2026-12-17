@@ -55,6 +55,16 @@ export function UserProfileEditorModal({
 
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [unlockedFields, setUnlockedFields] = useState<Record<string, boolean>>({});
+
+  const unlockField = (field: string, el?: HTMLInputElement | null) => {
+    if (el && el.readOnly) {
+      el.readOnly = false;
+    }
+    setUnlockedFields((prev) =>
+      prev[field] ? prev : { ...prev, [field]: true }
+    );
+  };
 
   useEffect(() => {
     if (open) {
@@ -67,9 +77,14 @@ export function UserProfileEditorModal({
       setCurrentTeamsPassword("");
       setNewTeamsPassword("");
       setShowPasswords(false);
+      setUnlockedFields({});
       setError(null);
     }
   }, [open, user]);
+
+  useEffect(() => {
+    setUnlockedFields({});
+  }, [tab]);
 
   useEffect(() => {
     if (!open) return;
@@ -210,6 +225,7 @@ export function UserProfileEditorModal({
 
             <form
               onSubmit={(e) => void handleSave(e)}
+              autoComplete="off"
               className="flex flex-1 flex-col overflow-hidden"
             >
               <div className="qa-scroll flex-1 space-y-4 overflow-y-auto p-6">
@@ -283,6 +299,19 @@ export function UserProfileEditorModal({
                       </div>
                       <input
                         type={showPasswords ? "text" : "password"}
+                        name="qa_profile_current_secret"
+                        autoComplete="new-password"
+                        readOnly={!unlockedFields.currentPassword}
+                        onPointerDown={(e) =>
+                          unlockField("currentPassword", e.currentTarget)
+                        }
+                        onFocus={(e) =>
+                          unlockField("currentPassword", e.currentTarget)
+                        }
+                        data-lpignore="true"
+                        data-1p-ignore="true"
+                        data-bwignore="true"
+                        data-form-type="other"
                         value={currentPassword}
                         onChange={(e) => setCurrentPassword(e.target.value)}
                         placeholder="Senha atual"
@@ -290,6 +319,19 @@ export function UserProfileEditorModal({
                       />
                       <input
                         type={showPasswords ? "text" : "password"}
+                        name="qa_profile_new_secret"
+                        autoComplete="new-password"
+                        readOnly={!unlockedFields.newPassword}
+                        onPointerDown={(e) =>
+                          unlockField("newPassword", e.currentTarget)
+                        }
+                        onFocus={(e) =>
+                          unlockField("newPassword", e.currentTarget)
+                        }
+                        data-lpignore="true"
+                        data-1p-ignore="true"
+                        data-bwignore="true"
+                        data-form-type="other"
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                         placeholder="Nova senha"
@@ -304,6 +346,19 @@ export function UserProfileEditorModal({
                       </div>
                       <input
                         type={showPasswords ? "text" : "password"}
+                        name="qa_profile_current_teams_pin"
+                        autoComplete="new-password"
+                        readOnly={!unlockedFields.currentTeamsPassword}
+                        onPointerDown={(e) =>
+                          unlockField("currentTeamsPassword", e.currentTarget)
+                        }
+                        onFocus={(e) =>
+                          unlockField("currentTeamsPassword", e.currentTarget)
+                        }
+                        data-lpignore="true"
+                        data-1p-ignore="true"
+                        data-bwignore="true"
+                        data-form-type="other"
                         value={currentTeamsPassword}
                         onChange={(e) => setCurrentTeamsPassword(e.target.value)}
                         placeholder="Senha atual do Teams"
@@ -311,6 +366,19 @@ export function UserProfileEditorModal({
                       />
                       <input
                         type={showPasswords ? "text" : "password"}
+                        name="qa_profile_new_teams_pin"
+                        autoComplete="new-password"
+                        readOnly={!unlockedFields.newTeamsPassword}
+                        onPointerDown={(e) =>
+                          unlockField("newTeamsPassword", e.currentTarget)
+                        }
+                        onFocus={(e) =>
+                          unlockField("newTeamsPassword", e.currentTarget)
+                        }
+                        data-lpignore="true"
+                        data-1p-ignore="true"
+                        data-bwignore="true"
+                        data-form-type="other"
                         value={newTeamsPassword}
                         onChange={(e) => setNewTeamsPassword(e.target.value)}
                         placeholder="Nova senha do Teams"
