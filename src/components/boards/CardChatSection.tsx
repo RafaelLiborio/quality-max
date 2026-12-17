@@ -48,6 +48,7 @@ function InlineAudioPlayer({
   src: string;
   durationHint?: number | null;
 }) {
+  const { notify } = useQa();
   const audioRef = useRef<HTMLAudioElement | null>(null);
   const [playing, setPlaying] = useState(false);
   const [currentTime, setCurrentTime] = useState(0);
@@ -70,7 +71,7 @@ function InlineAudioPlayer({
     try {
       await el.play();
     } catch {
-      // ignore autoplay block
+      notify("Não foi possível reproduzir este áudio no navegador.", "error");
     }
   };
 
@@ -340,9 +341,9 @@ export function CardChatSection({ cardId, cardCode }: CardChatSectionProps) {
       mediaStreamRef.current = stream;
 
       const mimeCandidates = [
+        "audio/mp4",
         "audio/webm;codecs=opus",
         "audio/webm",
-        "audio/mp4",
         "audio/ogg;codecs=opus",
       ];
       const chosenMime =

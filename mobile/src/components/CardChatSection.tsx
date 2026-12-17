@@ -146,6 +146,8 @@ export function CardChatSection({ cardId }: CardChatSectionProps) {
       await Audio.setAudioModeAsync({
         allowsRecordingIOS: false,
         playsInSilentModeIOS: true,
+        playThroughEarpieceAndroid: false,
+        shouldDuckAndroid: true,
       });
       const { sound } = await Audio.Sound.createAsync(
         { uri: resolvedUrl },
@@ -212,6 +214,7 @@ export function CardChatSection({ cardId }: CardChatSectionProps) {
       await Audio.setAudioModeAsync({
         allowsRecordingIOS: true,
         playsInSilentModeIOS: true,
+        playThroughEarpieceAndroid: false,
       });
 
       const { recording } = await Audio.Recording.createAsync(

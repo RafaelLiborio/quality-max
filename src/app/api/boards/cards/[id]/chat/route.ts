@@ -20,6 +20,15 @@ export const maxDuration = 30;
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024;
 const AUDIO_EXT_RE = /\.(webm|m4a|mp4|aac|ogg|opus|mp3|wav)$/i;
 
+function extractErrorMessage(err: unknown, fallback: string): string {
+  if (err instanceof Error && err.message) return err.message;
+  if (err && typeof err === "object" && "message" in err) {
+    const msg = (err as { message?: unknown }).message;
+    if (typeof msg === "string" && msg.trim()) return msg;
+  }
+  return fallback;
+}
+
 function norm(value?: string | null): string {
   return (value || "")
     .normalize("NFD")
@@ -154,10 +163,7 @@ export async function GET(
     return NextResponse.json(
       {
         ok: false,
-        error:
-          err instanceof Error
-            ? err.message
-            : "Erro ao carregar mensagens do chat.",
+        error: extractErrorMessage(err, "Erro ao carregar mensagens do chat."),
       },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
@@ -204,7 +210,7 @@ export async function POST(
       const rawDuration = formData.get("duration_seconds");
       const rawCaption = formData.get("body");
 
-      if (!(audioFile instanceof File) || audioFile.size <= 0) {
+      if (!(audioFile instanceof Blob) || audioFile.size <= 0) {
         return NextResponse.json(
           { ok: false, error: "Arquivo de áudio é obrigatório." },
           { status: 400, headers: { "Cache-Control": "no-store" } }
@@ -219,9 +225,13 @@ export async function POST(
       }
 
       const rawMime = (audioFile.type || "").split(";")[0].trim().toLowerCase();
-      const fileName = audioFile.name || "audio.webm";
+      const fileName =
+        "name" in audioFile && typeof audioFile.name === "string" && audioFile.name
+          ? audioFile.name
+          : "audio.m4a";
       const validAudio =
         rawMime.startsWith("audio/") ||
+        rawMime === "video/mp4" ||
         rawMime === "video/webm" ||
         rawMime === "application/mp4" ||
         ((rawMime === "" || rawMime === "application/octet-stream") &&
@@ -326,29 +336,33 @@ export async function POST(
       notifyBody = `${sessionUser.full_name}: ${textBody.slice(0, 140)}`;
     }
 
-    const recipients = await resolveChatRecipients(card, sessionUser.id);
-    if (recipients.length > 0) {
-      await serverDb.from("qa_notifications").insert(
-        recipients.map((uid) => ({
-          user_id: uid,
-          card_id: card.id,
-          card_code: card.code,
-          card_title: card.title,
-          work_item_type: card.work_item_type,
-          screen_name: card.screen_name,
-          module_name: card.module_name,
-          reason: "card_chat",
+    try {
+      const recipients = await resolveChatRecipients(card, sessionUser.id);
+      if (recipients.length > 0) {
+        await serverDb.from("qa_notifications").insert(
+          recipients.map((uid) => ({
+            user_id: uid,
+            card_id: card.id,
+            card_code: card.code,
+            card_title: card.title,
+            work_item_type: card.work_item_type,
+            screen_name: card.screen_name,
+            module_name: card.module_name,
+            reason: "card_chat",
+            title: notifyTitle,
+            message: notifyBody,
+            actor_name: sessionUser.full_name,
+            actor_user_id: sessionUser.id,
+          }))
+        );
+        await sendExpoPushToUsers(recipients, {
           title: notifyTitle,
-          message: notifyBody,
-          actor_name: sessionUser.full_name,
-          actor_user_id: sessionUser.id,
-        }))
-      );
-      await sendExpoPushToUsers(recipients, {
-        title: notifyTitle,
-        body: `${card.title} — ${notifyBody}`,
-        data: { card_id: card.id, card_code: card.code },
-      }).catch(() => {});
+          body: `${card.title} — ${notifyBody}`,
+          data: { card_id: card.id, card_code: card.code },
+        }).catch(() => {});
+      }
+    } catch {
+      // Best-effort notification: never fail message persistence if notification dispatch errors
     }
 
     return NextResponse.json(
@@ -359,10 +373,7 @@ export async function POST(
     return NextResponse.json(
       {
         ok: false,
-        error:
-          err instanceof Error
-            ? err.message
-            : "Erro ao enviar mensagem no chat.",
+        error: extractErrorMessage(err, "Erro ao enviar mensagem no chat."),
       },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
@@ -439,8 +450,7 @@ export async function DELETE(
     return NextResponse.json(
       {
         ok: false,
-        error:
-          err instanceof Error ? err.message : "Erro ao excluir mensagem.",
+        error: extractErrorMessage(err, "Erro ao excluir mensagem."),
       },
       { status: 500, headers: { "Cache-Control": "no-store" } }
     );
