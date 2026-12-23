@@ -15,7 +15,7 @@ permissions:
 jobs:
   build-ipa:
     name: Build QualityMaxDev.ipa
-    runs-on: macos-15
+    runs-on: macos-15-intel
     env:
       EXPO_PUBLIC_API_URL: https://quality-max.vercel.app
 
