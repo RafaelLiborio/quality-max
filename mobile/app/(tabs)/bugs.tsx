@@ -229,6 +229,7 @@ export default function BugsScreen() {
           >
             <AlertTriangle size={13} color={palette.dangerText} />
             <Text
+              numberOfLines={1}
               style={[styles.summaryText, { color: palette.dangerText }]}
             >
               {stats.rejected} Reprov.
@@ -252,6 +253,7 @@ export default function BugsScreen() {
           >
             <Bug size={13} color={palette.warningText} />
             <Text
+              numberOfLines={1}
               style={[styles.summaryText, { color: palette.warningText }]}
             >
               {stats.pureBugs} Bugs
@@ -278,6 +280,7 @@ export default function BugsScreen() {
               }
             />
             <Text
+              numberOfLines={1}
               style={[
                 styles.summaryText,
                 {
@@ -455,14 +458,16 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 5,
+    gap: 4,
     paddingVertical: 8,
+    paddingHorizontal: 6,
     borderRadius: 10,
     borderWidth: 1,
   },
   summaryText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: "700",
+    flexShrink: 1,
   },
   searchWrap: {
     paddingHorizontal: 16,

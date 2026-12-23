@@ -7,7 +7,9 @@ import React, {
 import { useFocusEffect, useRouter } from "expo-router";
 import {
   FlatList,
+  Modal,
   Platform,
+  Pressable,
   RefreshControl,
   ScrollView,
   StyleSheet,
@@ -16,17 +18,22 @@ import {
   TouchableOpacity,
   View,
 } from "react-native";
-import { SafeAreaView } from "react-native-safe-area-context";
+import {
+  SafeAreaView,
+  useSafeAreaInsets,
+} from "react-native-safe-area-context";
 import {
   ArrowUpDown,
   RotateCcw,
   Search,
   SlidersHorizontal,
+  X,
   XCircle,
 } from "lucide-react-native";
 import { BoardCardItem } from "@/components/BoardCardItem";
 import { GlassSurface } from "@/components/GlassSurface";
 import { LiquidBackground } from "@/components/LiquidBackground";
+import { LiquidButton } from "@/components/LiquidButton";
 import { QuickMoveModal } from "@/components/QuickMoveModal";
 import { SkeletonCardList } from "@/components/SkeletonCard";
 import { useAuth } from "@/context/AuthContext";
@@ -65,6 +72,7 @@ const SORT_OPTIONS: Array<{ id: SortMode; label: string }> = [
 
 export default function BoardScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { palette, user } = useAuth();
   const {
     columns,
@@ -116,7 +124,6 @@ export default function BoardScreen() {
       }
       if (pending.onlyOverdue !== undefined) {
         setOnlyOverdue(pending.onlyOverdue);
-        if (pending.onlyOverdue) setFiltersOpen(true);
       }
       if (pending.onlyHighPriority !== undefined) {
         setOnlyHighPriority(pending.onlyHighPriority);
@@ -253,6 +260,11 @@ export default function BoardScreen() {
     search.trim().length > 0 ||
     onlyMine;
 
+  const activeWorkTypeLabel =
+    TYPE_OPTIONS.find((t) => t.id === workType)?.label ?? workType;
+  const activeSortLabel =
+    SORT_OPTIONS.find((s) => s.id === sortMode)?.label ?? sortMode;
+
   const handleOpenCard = useCallback(
     (cardId: string) => {
       router.push(`/card/${encodeURIComponent(cardId)}`);
@@ -284,7 +296,7 @@ export default function BoardScreen() {
     <LiquidBackground>
       <SafeAreaView style={styles.safe} edges={["top"]}>
         <View style={styles.header}>
-          <View>
+          <View style={styles.headerTitleWrap}>
             <Text style={[styles.title, { color: palette.text }]}>Board</Text>
             <Text style={[styles.subCount, { color: palette.textMuted }]}>
               {filteredCards.length} card(s) exibido(s)
@@ -307,6 +319,7 @@ export default function BoardScreen() {
                 ]}
               >
                 <Text
+                  numberOfLines={1}
                   style={[
                     styles.filterPillText,
                     { color: onlyMine ? "#ffffff" : palette.text },
@@ -319,30 +332,22 @@ export default function BoardScreen() {
 
             <TouchableOpacity
               activeOpacity={0.82}
-              onPress={() => setFiltersOpen((v) => !v)}
+              onPress={() => setFiltersOpen(true)}
               accessibilityRole="button"
               accessibilityLabel="Abrir filtros avançados"
               style={[
                 styles.filterBtn,
                 {
                   backgroundColor:
-                    filtersOpen || activeFilterCount > 0
-                      ? palette.brandSoft
-                      : palette.surface,
+                    activeFilterCount > 0 ? palette.brandSoft : palette.surface,
                   borderColor:
-                    filtersOpen || activeFilterCount > 0
-                      ? palette.brand
-                      : palette.border,
+                    activeFilterCount > 0 ? palette.brand : palette.border,
                 },
               ]}
             >
               <SlidersHorizontal
                 size={15}
-                color={
-                  filtersOpen || activeFilterCount > 0
-                    ? palette.brand
-                    : palette.text
-                }
+                color={activeFilterCount > 0 ? palette.brand : palette.text}
               />
               {activeFilterCount > 0 ? (
                 <View
@@ -391,169 +396,114 @@ export default function BoardScreen() {
           </View>
         </View>
 
-        {/* Expandable Advanced Filter Panel */}
-        {filtersOpen ? (
-          <View style={styles.filterPanelWrap}>
-            <GlassSurface radius={14} contentStyle={styles.filterPanel}>
-              <View style={styles.filterGroup}>
+        {/* Faixa compacta SOMENTE quando há filtros avançados ativos */}
+        {activeFilterCount > 0 ? (
+          <View style={styles.activeChipsWrap}>
+            {workType !== "all" ? (
+              <TouchableOpacity
+                onPress={() => setWorkType("all")}
+                style={[
+                  styles.activeChip,
+                  {
+                    backgroundColor: palette.brandSoft,
+                    borderColor: palette.brand + "45",
+                  },
+                ]}
+              >
                 <Text
-                  style={[styles.filterLabel, { color: palette.textMuted }]}
+                  numberOfLines={1}
+                  style={[styles.activeChipText, { color: palette.brand }]}
                 >
-                  TIPO DE ITEM
+                  {activeWorkTypeLabel}
                 </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.chipRow}
-                >
-                  {TYPE_OPTIONS.map((opt) => {
-                    const active = workType === opt.id;
-                    return (
-                      <TouchableOpacity
-                        key={opt.id}
-                        onPress={() => setWorkType(opt.id)}
-                        style={[
-                          styles.chip,
-                          {
-                            backgroundColor: active
-                              ? palette.brand
-                              : palette.surfaceMuted,
-                            borderColor: active
-                              ? palette.brand
-                              : palette.border,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.chipText,
-                            { color: active ? "#ffffff" : palette.text },
-                          ]}
-                        >
-                          {opt.label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </ScrollView>
-              </View>
+                <X size={12} color={palette.brand} />
+              </TouchableOpacity>
+            ) : null}
 
-              <View style={styles.filterGroup}>
+            {onlyOverdue ? (
+              <TouchableOpacity
+                onPress={() => setOnlyOverdue(false)}
+                style={[
+                  styles.activeChip,
+                  {
+                    backgroundColor: palette.dangerSoft,
+                    borderColor: palette.danger + "45",
+                  },
+                ]}
+              >
                 <Text
-                  style={[styles.filterLabel, { color: palette.textMuted }]}
+                  numberOfLines={1}
+                  style={[
+                    styles.activeChipText,
+                    { color: palette.dangerText },
+                  ]}
                 >
-                  FILTROS RÁPIDOS & ORDENAÇÃO
+                  Atrasados
                 </Text>
-                <View style={styles.quickRow}>
-                  <TouchableOpacity
-                    onPress={() => setOnlyOverdue((v) => !v)}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: onlyOverdue
-                          ? palette.dangerSoft
-                          : palette.surfaceMuted,
-                        borderColor: onlyOverdue
-                          ? palette.danger
-                          : palette.border,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        {
-                          color: onlyOverdue
-                            ? palette.dangerText
-                            : palette.text,
-                        },
-                      ]}
-                    >
-                      Só atrasados
-                    </Text>
-                  </TouchableOpacity>
+                <X size={12} color={palette.dangerText} />
+              </TouchableOpacity>
+            ) : null}
 
-                  <TouchableOpacity
-                    onPress={() => setOnlyHighPriority((v) => !v)}
-                    style={[
-                      styles.chip,
-                      {
-                        backgroundColor: onlyHighPriority
-                          ? palette.warningSoft
-                          : palette.surfaceMuted,
-                        borderColor: onlyHighPriority
-                          ? palette.warning
-                          : palette.border,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        styles.chipText,
-                        {
-                          color: onlyHighPriority
-                            ? palette.warningText
-                            : palette.text,
-                        },
-                      ]}
-                    >
-                      Crítica / Alta
-                    </Text>
-                  </TouchableOpacity>
-                </View>
-
-                <View style={styles.sortRow}>
-                  <ArrowUpDown size={13} color={palette.textMuted} />
-                  {SORT_OPTIONS.map((opt) => {
-                    const active = sortMode === opt.id;
-                    return (
-                      <TouchableOpacity
-                        key={opt.id}
-                        onPress={() => setSortMode(opt.id)}
-                        style={[
-                          styles.sortChip,
-                          {
-                            backgroundColor: active
-                              ? palette.brandSoft
-                              : "transparent",
-                            borderColor: active
-                              ? palette.brand
-                              : palette.border,
-                          },
-                        ]}
-                      >
-                        <Text
-                          style={[
-                            styles.sortChipText,
-                            {
-                              color: active
-                                ? palette.brand
-                                : palette.textMuted,
-                            },
-                          ]}
-                        >
-                          {opt.label}
-                        </Text>
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </View>
-
-              {hasAnyFilter ? (
-                <TouchableOpacity
-                  onPress={clearAllFilters}
-                  style={styles.clearBtn}
+            {onlyHighPriority ? (
+              <TouchableOpacity
+                onPress={() => setOnlyHighPriority(false)}
+                style={[
+                  styles.activeChip,
+                  {
+                    backgroundColor: palette.warningSoft,
+                    borderColor: palette.warning + "45",
+                  },
+                ]}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.activeChipText,
+                    { color: palette.warningText },
+                  ]}
                 >
-                  <RotateCcw size={13} color={palette.brand} />
-                  <Text
-                    style={[styles.clearBtnText, { color: palette.brand }]}
-                  >
-                    Limpar todos os filtros
-                  </Text>
-                </TouchableOpacity>
-              ) : null}
-            </GlassSurface>
+                  Crítica/Alta
+                </Text>
+                <X size={12} color={palette.warningText} />
+              </TouchableOpacity>
+            ) : null}
+
+            {sortMode !== "recent" ? (
+              <TouchableOpacity
+                onPress={() => setSortMode("recent")}
+                style={[
+                  styles.activeChip,
+                  {
+                    backgroundColor: palette.surface,
+                    borderColor: palette.border,
+                  },
+                ]}
+              >
+                <ArrowUpDown size={11} color={palette.textMuted} />
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    styles.activeChipText,
+                    { color: palette.textMuted },
+                  ]}
+                >
+                  {activeSortLabel}
+                </Text>
+                <X size={12} color={palette.textMuted} />
+              </TouchableOpacity>
+            ) : null}
+
+            <TouchableOpacity
+              onPress={clearAllFilters}
+              style={styles.clearInlineBtn}
+            >
+              <RotateCcw size={12} color={palette.brand} />
+              <Text
+                style={[styles.clearInlineText, { color: palette.brand }]}
+              >
+                Limpar
+              </Text>
+            </TouchableOpacity>
           </View>
         ) : null}
 
@@ -582,6 +532,7 @@ export default function BoardScreen() {
               ]}
             >
               <Text
+                numberOfLines={1}
                 style={[
                   styles.colTitle,
                   {
@@ -621,6 +572,7 @@ export default function BoardScreen() {
                     ]}
                   />
                   <Text
+                    numberOfLines={1}
                     style={[
                       styles.colTitle,
                       { color: active ? palette.brand : palette.text },
@@ -682,6 +634,244 @@ export default function BoardScreen() {
           />
         )}
 
+        {/* Bottom Sheet Modal de Filtros (100% responsivo com flexWrap) */}
+        <Modal
+          visible={filtersOpen}
+          transparent
+          animationType="slide"
+          onRequestClose={() => setFiltersOpen(false)}
+        >
+          <View style={styles.modalBackdrop}>
+            <Pressable
+              style={StyleSheet.absoluteFill}
+              onPress={() => setFiltersOpen(false)}
+            />
+            <View
+              style={[
+                styles.sheet,
+                {
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
+                  paddingBottom: Math.max(insets.bottom, 18),
+                },
+              ]}
+            >
+              <View
+                style={[styles.handle, { backgroundColor: palette.border }]}
+              />
+
+              <View style={styles.sheetHeader}>
+                <View style={styles.sheetTitleWrap}>
+                  <Text style={[styles.sheetTitle, { color: palette.text }]}>
+                    Filtros e Ordenação
+                  </Text>
+                  <Text
+                    style={[styles.sheetSub, { color: palette.textMuted }]}
+                  >
+                    {filteredCards.length} card(s) correspondente(s)
+                  </Text>
+                </View>
+                <TouchableOpacity
+                  onPress={() => setFiltersOpen(false)}
+                  hitSlop={10}
+                  accessibilityRole="button"
+                  accessibilityLabel="Fechar filtros"
+                  style={[
+                    styles.sheetCloseBtn,
+                    {
+                      backgroundColor: palette.surfaceMuted,
+                      borderColor: palette.border,
+                    },
+                  ]}
+                >
+                  <X size={18} color={palette.textMuted} />
+                </TouchableOpacity>
+              </View>
+
+              <ScrollView
+                showsVerticalScrollIndicator={false}
+                contentContainerStyle={styles.sheetBody}
+              >
+                <View style={styles.filterGroup}>
+                  <Text
+                    style={[styles.filterLabel, { color: palette.textMuted }]}
+                  >
+                    TIPO DE ITEM
+                  </Text>
+                  <View style={styles.wrapRow}>
+                    {TYPE_OPTIONS.map((opt) => {
+                      const active = workType === opt.id;
+                      return (
+                        <TouchableOpacity
+                          key={opt.id}
+                          activeOpacity={0.82}
+                          onPress={() => setWorkType(opt.id)}
+                          style={[
+                            styles.chip,
+                            {
+                              backgroundColor: active
+                                ? palette.brand
+                                : palette.surfaceMuted,
+                              borderColor: active
+                                ? palette.brand
+                                : palette.border,
+                            },
+                          ]}
+                        >
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.chipText,
+                              { color: active ? "#ffffff" : palette.text },
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+
+                <View style={styles.filterGroup}>
+                  <Text
+                    style={[styles.filterLabel, { color: palette.textMuted }]}
+                  >
+                    FILTROS RÁPIDOS
+                  </Text>
+                  <View style={styles.wrapRow}>
+                    <TouchableOpacity
+                      activeOpacity={0.82}
+                      onPress={() => setOnlyOverdue((v) => !v)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: onlyOverdue
+                            ? palette.dangerSoft
+                            : palette.surfaceMuted,
+                          borderColor: onlyOverdue
+                            ? palette.danger
+                            : palette.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.chipText,
+                          {
+                            color: onlyOverdue
+                              ? palette.dangerText
+                              : palette.text,
+                          },
+                        ]}
+                      >
+                        Só atrasados
+                      </Text>
+                    </TouchableOpacity>
+
+                    <TouchableOpacity
+                      activeOpacity={0.82}
+                      onPress={() => setOnlyHighPriority((v) => !v)}
+                      style={[
+                        styles.chip,
+                        {
+                          backgroundColor: onlyHighPriority
+                            ? palette.warningSoft
+                            : palette.surfaceMuted,
+                          borderColor: onlyHighPriority
+                            ? palette.warning
+                            : palette.border,
+                        },
+                      ]}
+                    >
+                      <Text
+                        numberOfLines={1}
+                        style={[
+                          styles.chipText,
+                          {
+                            color: onlyHighPriority
+                              ? palette.warningText
+                              : palette.text,
+                          },
+                        ]}
+                      >
+                        Crítica / Alta
+                      </Text>
+                    </TouchableOpacity>
+                  </View>
+                </View>
+
+                <View style={styles.filterGroup}>
+                  <Text
+                    style={[styles.filterLabel, { color: palette.textMuted }]}
+                  >
+                    ORDENAÇÃO
+                  </Text>
+                  <View style={styles.wrapRow}>
+                    {SORT_OPTIONS.map((opt) => {
+                      const active = sortMode === opt.id;
+                      return (
+                        <TouchableOpacity
+                          key={opt.id}
+                          activeOpacity={0.82}
+                          onPress={() => setSortMode(opt.id)}
+                          style={[
+                            styles.chip,
+                            {
+                              backgroundColor: active
+                                ? palette.brandSoft
+                                : palette.surfaceMuted,
+                              borderColor: active
+                                ? palette.brand
+                                : palette.border,
+                            },
+                          ]}
+                        >
+                          <ArrowUpDown
+                            size={12}
+                            color={active ? palette.brand : palette.textMuted}
+                          />
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              styles.chipText,
+                              {
+                                color: active ? palette.brand : palette.text,
+                              },
+                            ]}
+                          >
+                            {opt.label}
+                          </Text>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+                </View>
+              </ScrollView>
+
+              <View
+                style={[styles.sheetFooter, { borderTopColor: palette.border }]}
+              >
+                <LiquidButton
+                  label="Limpar"
+                  variant="secondary"
+                  size="sm"
+                  onPress={clearAllFilters}
+                  icon={<RotateCcw size={14} color={palette.text} />}
+                  style={styles.sheetClearBtn}
+                />
+                <LiquidButton
+                  label={`Aplicar (${filteredCards.length})`}
+                  size="sm"
+                  onPress={() => setFiltersOpen(false)}
+                  style={styles.sheetApplyBtn}
+                />
+              </View>
+            </View>
+          </View>
+        </Modal>
+
         <QuickMoveModal
           visible={Boolean(quickMoveCard)}
           card={quickMoveCard}
@@ -701,6 +891,11 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingTop: 10,
     paddingBottom: 10,
+    gap: 10,
+  },
+  headerTitleWrap: {
+    flex: 1,
+    minWidth: 0,
   },
   title: {
     fontSize: 22,
@@ -770,66 +965,36 @@ const styles = StyleSheet.create({
     fontSize: 13.5,
     paddingVertical: 8,
   },
-  filterPanelWrap: {
-    paddingHorizontal: 16,
-    paddingTop: 10,
-  },
-  filterPanel: {
-    padding: 12,
-    gap: 10,
-  },
-  filterGroup: {
-    gap: 6,
-  },
-  filterLabel: {
-    fontSize: 10.5,
-    fontWeight: "700",
-    letterSpacing: 0.5,
-  },
-  chipRow: {
-    gap: 6,
-  },
-  quickRow: {
+  activeChipsWrap: {
     flexDirection: "row",
     flexWrap: "wrap",
+    alignItems: "center",
     gap: 6,
+    paddingHorizontal: 16,
+    paddingTop: 9,
   },
-  chip: {
-    paddingHorizontal: 11,
-    paddingVertical: 6,
+  activeChip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 9,
+    paddingVertical: 5,
     borderRadius: 8,
     borderWidth: 1,
   },
-  chipText: {
-    fontSize: 12,
-    fontWeight: "700",
-  },
-  sortRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    flexWrap: "wrap",
-    gap: 6,
-    marginTop: 2,
-  },
-  sortChip: {
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    borderRadius: 7,
-    borderWidth: 1,
-  },
-  sortChipText: {
+  activeChipText: {
     fontSize: 11.5,
     fontWeight: "700",
   },
-  clearBtn: {
+  clearInlineBtn: {
     flexDirection: "row",
     alignItems: "center",
-    alignSelf: "flex-start",
-    gap: 5,
-    paddingTop: 2,
+    gap: 4,
+    paddingHorizontal: 6,
+    paddingVertical: 5,
   },
-  clearBtnText: {
-    fontSize: 12,
+  clearInlineText: {
+    fontSize: 11.5,
     fontWeight: "700",
   },
   tabsWrapper: {
@@ -837,14 +1002,14 @@ const styles = StyleSheet.create({
   },
   tabsRow: {
     paddingHorizontal: 16,
-    gap: 7,
+    gap: 8,
   },
   colTab: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    paddingHorizontal: 11,
-    paddingVertical: 7,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
     borderRadius: 10,
     borderWidth: 1,
   },
@@ -880,5 +1045,94 @@ const styles = StyleSheet.create({
   emptyResetText: {
     fontSize: 12.5,
     fontWeight: "700",
+  },
+  modalBackdrop: {
+    flex: 1,
+    backgroundColor: "rgba(15, 23, 42, 0.52)",
+    justifyContent: "flex-end",
+  },
+  sheet: {
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    borderTopWidth: 1,
+    paddingHorizontal: 18,
+    paddingTop: 10,
+    maxHeight: "78%",
+    gap: 14,
+  },
+  handle: {
+    alignSelf: "center",
+    width: 38,
+    height: 4,
+    borderRadius: 2,
+    marginBottom: 2,
+  },
+  sheetHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 10,
+  },
+  sheetTitleWrap: {
+    flex: 1,
+    gap: 2,
+  },
+  sheetTitle: {
+    fontSize: 17,
+    fontWeight: "800",
+  },
+  sheetSub: {
+    fontSize: 12,
+    fontWeight: "500",
+  },
+  sheetCloseBtn: {
+    width: 34,
+    height: 34,
+    borderRadius: 10,
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  sheetBody: {
+    gap: 16,
+    paddingBottom: 6,
+  },
+  filterGroup: {
+    gap: 8,
+  },
+  filterLabel: {
+    fontSize: 11,
+    fontWeight: "700",
+    letterSpacing: 0.6,
+  },
+  wrapRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: 8,
+  },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 10,
+    borderWidth: 1,
+  },
+  chipText: {
+    fontSize: 13,
+    fontWeight: "700",
+  },
+  sheetFooter: {
+    flexDirection: "row",
+    gap: 10,
+    paddingTop: 12,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  sheetClearBtn: {
+    flex: 1,
+  },
+  sheetApplyBtn: {
+    flex: 2,
   },
 });

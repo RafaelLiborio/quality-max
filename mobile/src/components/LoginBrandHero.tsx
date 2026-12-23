@@ -2,11 +2,7 @@ import React, { useEffect, useRef } from "react";
 import { Animated, Easing, Image, StyleSheet, Text, View } from "react-native";
 import Svg, { Circle } from "react-native-svg";
 import { useAuth } from "@/context/AuthContext";
-
-const LOGO_LIGHT = require("../../assets/logo-light.png");
-const LOGO_DARK = require("../../assets/logo-dark.png");
-const WORDMARK_LIGHT = require("../../assets/wordmark-light.png");
-const WORDMARK_DARK = require("../../assets/wordmark-dark.png");
+import { getBrandLogoSource } from "@/utils/brandAssets";
 
 interface LoginBrandHeroProps {
   authenticating?: boolean;
@@ -19,9 +15,8 @@ export function LoginBrandHero({
   authenticating = false,
   succeeded = false,
 }: LoginBrandHeroProps) {
-  const { palette, themeMode } = useAuth();
-  const iconSrc = themeMode === "dark" ? LOGO_DARK : LOGO_LIGHT;
-  const wordmarkSrc = themeMode === "dark" ? WORDMARK_DARK : WORDMARK_LIGHT;
+  const { palette, themeMode, accentColor } = useAuth();
+  const iconSrc = getBrandLogoSource(accentColor, themeMode);
 
   const orbitRotate = useRef(new Animated.Value(0)).current;
   const pulseScale = useRef(new Animated.Value(0.92)).current;
@@ -182,11 +177,24 @@ export function LoginBrandHero({
           },
         ]}
       >
-        <Image
-          source={wordmarkSrc}
-          style={styles.wordmark}
-          resizeMode="contain"
-        />
+        <View style={styles.wordmarkTextWrap}>
+          <Text
+            numberOfLines={1}
+            style={[styles.wordmarkTitle, { color: palette.text }]}
+          >
+            Quality
+            <Text style={[styles.italicAccent, { color: ringColor }]}>
+              Max
+            </Text>
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[styles.wordmarkSubtitle, { color: palette.textMuted }]}
+          >
+            QUALITY ASSURANCE
+          </Text>
+        </View>
+
         <View
           style={[
             styles.badge,
@@ -264,11 +272,26 @@ const styles = StyleSheet.create({
   },
   wordmarkGroup: {
     alignItems: "center",
-    gap: 7,
+    gap: 8,
   },
-  wordmark: {
-    width: 210,
-    height: 44,
+  wordmarkTextWrap: {
+    alignItems: "center",
+    gap: 2,
+  },
+  wordmarkTitle: {
+    fontSize: 30,
+    fontWeight: "800",
+    letterSpacing: -0.6,
+    lineHeight: 34,
+  },
+  italicAccent: {
+    fontStyle: "italic",
+    fontWeight: "800",
+  },
+  wordmarkSubtitle: {
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 2.3,
   },
   badge: {
     paddingHorizontal: 11,

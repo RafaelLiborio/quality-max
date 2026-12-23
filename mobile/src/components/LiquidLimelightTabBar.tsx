@@ -21,7 +21,7 @@ export const LiquidLimelightTabBar = memo(function LiquidLimelightTabBar({
 }: TabBarProps) {
   const { palette, themeMode } = useAuth();
   const insets = useSafeAreaInsets();
-  const bottomPad = Math.max(insets.bottom, Platform.OS === "ios" ? 12 : 8);
+  const bottomPad = Math.max(insets.bottom, Platform.OS === "ios" ? 12 : 10);
 
   const visibleRoutes = state.routes.filter((route) => {
     const opts = descriptors[route.key]?.options as
@@ -91,25 +91,20 @@ export const LiquidLimelightTabBar = memo(function LiquidLimelightTabBar({
                 pressed && styles.tabPressed,
               ]}
             >
-              <View
-                style={[
-                  styles.activeTopLine,
-                  {
-                    backgroundColor: isFocused ? palette.brand : "transparent",
-                  },
-                ]}
-              />
+              <View style={styles.iconSlot}>
+                {isFocused ? (
+                  <View
+                    pointerEvents="none"
+                    style={[
+                      styles.activePill,
+                      {
+                        backgroundColor: palette.brandSoft,
+                        borderColor: palette.brand + "33",
+                      },
+                    ]}
+                  />
+                ) : null}
 
-              <View
-                style={[
-                  styles.iconPill,
-                  {
-                    backgroundColor: isFocused
-                      ? palette.brandSoft
-                      : "transparent",
-                  },
-                ]}
-              >
                 {options.tabBarIcon?.({
                   focused: isFocused,
                   color,
@@ -154,7 +149,7 @@ export const LiquidLimelightTabBar = memo(function LiquidLimelightTabBar({
 const styles = StyleSheet.create({
   barOuter: {
     borderTopWidth: 1,
-    paddingTop: 0,
+    paddingTop: 6,
     shadowOffset: { width: 0, height: -2 },
     shadowRadius: 8,
     elevation: 6,
@@ -162,37 +157,40 @@ const styles = StyleSheet.create({
   tabsRow: {
     flexDirection: "row",
     alignItems: "center",
-    height: 58,
-    paddingHorizontal: 4,
+    height: 56,
+    paddingHorizontal: 6,
   },
   tabButton: {
     flex: 1,
     height: "100%",
     alignItems: "center",
-    justifyContent: "flex-start",
-    paddingTop: 0,
+    justifyContent: "center",
+    gap: 3,
   },
   tabPressed: {
     opacity: 0.72,
   },
-  activeTopLine: {
-    width: 28,
-    height: 2.5,
-    borderBottomLeftRadius: 3,
-    borderBottomRightRadius: 3,
-    marginBottom: 6,
-  },
-  iconPill: {
-    width: 44,
-    height: 28,
-    borderRadius: 14,
+  iconSlot: {
+    width: 54,
+    height: 30,
     alignItems: "center",
     justifyContent: "center",
+    position: "relative",
+  },
+  activePill: {
+    position: "absolute",
+    top: 0,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    borderRadius: 15,
+    borderWidth: 1,
+    overflow: "hidden",
   },
   badge: {
     position: "absolute",
     top: -3,
-    right: 2,
+    right: 6,
     minWidth: 17,
     height: 17,
     borderRadius: 9,
@@ -209,6 +207,6 @@ const styles = StyleSheet.create({
   },
   tabLabel: {
     fontSize: 10.5,
-    marginTop: 2,
+    lineHeight: 13,
   },
 });

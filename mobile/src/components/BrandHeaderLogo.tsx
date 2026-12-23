@@ -1,30 +1,37 @@
 import React from "react";
 import { Image, StyleSheet, Text, View } from "react-native";
 import { useAuth } from "@/context/AuthContext";
-
-const LOGO_LIGHT = require("../../assets/logo-light.png");
-const LOGO_DARK = require("../../assets/logo-dark.png");
-const WORDMARK_LIGHT = require("../../assets/wordmark-light.png");
-const WORDMARK_DARK = require("../../assets/wordmark-dark.png");
+import { getBrandLogoSource } from "@/utils/brandAssets";
 
 export function BrandHeaderLogo({
   compact = false,
 }: {
   compact?: boolean;
 }) {
-  const { palette, themeMode } = useAuth();
-  const iconSrc = themeMode === "dark" ? LOGO_DARK : LOGO_LIGHT;
-  const wordmarkSrc = themeMode === "dark" ? WORDMARK_DARK : WORDMARK_LIGHT;
+  const { palette, themeMode, accentColor } = useAuth();
+  const iconSrc = getBrandLogoSource(accentColor, themeMode);
 
   if (compact) {
     return (
       <View style={styles.compactRow}>
         <Image source={iconSrc} style={styles.compactIcon} resizeMode="contain" />
-        <Image
-          source={wordmarkSrc}
-          style={styles.compactWordmark}
-          resizeMode="contain"
-        />
+        <View style={styles.wordmarkTextCol}>
+          <Text
+            numberOfLines={1}
+            style={[styles.compactWordmarkTitle, { color: palette.text }]}
+          >
+            Quality
+            <Text style={[styles.italicAccent, { color: palette.brand }]}>
+              Max
+            </Text>
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[styles.compactSubtitle, { color: palette.textMuted }]}
+          >
+            QUALITY ASSURANCE
+          </Text>
+        </View>
       </View>
     );
   }
@@ -32,11 +39,23 @@ export function BrandHeaderLogo({
   return (
     <View style={styles.fullContainer}>
       <Image source={iconSrc} style={styles.fullIcon} resizeMode="contain" />
-      <Image
-        source={wordmarkSrc}
-        style={styles.fullWordmark}
-        resizeMode="contain"
-      />
+      <View style={styles.fullWordmarkWrap}>
+        <Text
+          numberOfLines={1}
+          style={[styles.fullWordmarkTitle, { color: palette.text }]}
+        >
+          Quality
+          <Text style={[styles.italicAccent, { color: palette.brand }]}>
+            Max
+          </Text>
+        </Text>
+        <Text
+          numberOfLines={1}
+          style={[styles.fullSubtitle, { color: palette.textMuted }]}
+        >
+          QUALITY ASSURANCE
+        </Text>
+      </View>
       <View
         style={[
           styles.devBadge,
@@ -44,7 +63,7 @@ export function BrandHeaderLogo({
         ]}
       >
         <Text style={[styles.devBadgeText, { color: palette.brand }]}>
-          MOBILE DEV
+          MOBILE
         </Text>
       </View>
     </View>
@@ -58,12 +77,24 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   compactIcon: {
-    width: 30,
-    height: 30,
+    width: 34,
+    height: 34,
   },
-  compactWordmark: {
-    width: 112,
-    height: 26,
+  wordmarkTextCol: {
+    justifyContent: "center",
+    gap: 1,
+  },
+  compactWordmarkTitle: {
+    fontSize: 18,
+    fontWeight: "800",
+    letterSpacing: -0.4,
+    lineHeight: 20,
+  },
+  compactSubtitle: {
+    fontSize: 7.5,
+    fontWeight: "700",
+    letterSpacing: 1.5,
+    lineHeight: 9,
   },
   fullContainer: {
     alignItems: "center",
@@ -73,9 +104,24 @@ const styles = StyleSheet.create({
     width: 72,
     height: 72,
   },
-  fullWordmark: {
-    width: 210,
-    height: 46,
+  fullWordmarkWrap: {
+    alignItems: "center",
+    gap: 2,
+  },
+  fullWordmarkTitle: {
+    fontSize: 28,
+    fontWeight: "800",
+    letterSpacing: -0.6,
+    lineHeight: 32,
+  },
+  fullSubtitle: {
+    fontSize: 10,
+    fontWeight: "700",
+    letterSpacing: 2.2,
+  },
+  italicAccent: {
+    fontStyle: "italic",
+    fontWeight: "800",
   },
   devBadge: {
     marginTop: 2,
@@ -85,8 +131,8 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   devBadgeText: {
-    fontSize: 11,
+    fontSize: 10.5,
     fontWeight: "700",
-    letterSpacing: 0.8,
+    letterSpacing: 0.9,
   },
 });
