@@ -117,6 +117,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
     retentionSettings,
     pinnedKeys,
     togglePin,
+    darkMode,
   } = useQa();
 
   const canAccessQaDashboard = isQaRoleUser(currentUser);
@@ -137,6 +138,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
   );
 
   const [panelOpen, setPanelOpen] = useState(true);
+  const [mobileDrawerOpen, setMobileDrawerOpen] = useState(false);
   const [selectedRailId, setSelectedRailId] = useState<string>("todo");
   const [crumbs, setCrumbs] = useState<PanelCrumb[]>([]);
   const [searchQuery, setSearchQuery] = useState("");
@@ -148,15 +150,38 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
       if (window.innerWidth < 1024) {
         setPanelOpen(false);
       }
+      if (window.innerWidth >= 768) {
+        setMobileDrawerOpen(false);
+      }
     };
     syncBreakpoint();
+    const onToggleMobileRail = () => {
+      setMobileDrawerOpen((prev) => {
+        const next = !prev;
+        if (next) setPanelOpen(true);
+        return next;
+      });
+    };
+    const onCloseMobileRail = () => {
+      setMobileDrawerOpen(false);
+      setPanelOpen(false);
+    };
     window.addEventListener("resize", syncBreakpoint);
-    return () => window.removeEventListener("resize", syncBreakpoint);
+    window.addEventListener("qa:toggle-mobile-rail", onToggleMobileRail);
+    window.addEventListener("qa:close-mobile-rail", onCloseMobileRail);
+    return () => {
+      window.removeEventListener("resize", syncBreakpoint);
+      window.removeEventListener("qa:toggle-mobile-rail", onToggleMobileRail);
+      window.removeEventListener("qa:close-mobile-rail", onCloseMobileRail);
+    };
   }, []);
 
   const closePanelOnMobile = () => {
     if (typeof window !== "undefined" && window.innerWidth < 1024) {
       setPanelOpen(false);
+    }
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setMobileDrawerOpen(false);
     }
   };
 
@@ -426,6 +451,7 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
               togglePin(screenKey);
             }}
             title={isPinned ? "Remover dos atalhos" : "Fixar nos atalhos"}
+            aria-label={isPinned ? "Remover dos atalhos" : "Fixar nos atalhos"}
             className={cn(
               "rounded p-0.5 transition-opacity",
               isPinned
@@ -443,88 +469,113 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
   };
 
   return (
-    <aside className="no-print relative flex h-screen shrink-0 select-none">
-      {/* Rail azul fixo (64px mobile / 84px desktop) no padrão GerenteMax */}
-      <div className="relative z-40 flex h-full w-[64px] flex-col items-center bg-[var(--gmax-rail-bg)] py-3 text-white shadow-inner sm:w-[84px]">
-        <motion.button
-          whileHover={{ scale: 1.04 }}
-          whileTap={{ scale: 0.94 }}
-          type="button"
-          onClick={handleToggleAllSystem}
-          aria-controls="sidebar-panel"
-          aria-expanded={panelOpen}
-          title={panelOpen ? "Fechar menu" : "Abrir menu"}
-          className="mb-3 flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl bg-white p-1 shadow-md transition-opacity hover:opacity-100 focus:outline-none sm:h-16 sm:w-16"
-        >
-          <QualityMaxMark variant="color" className="h-full w-full" />
-        </motion.button>
-
-        <div className="qa-rail-scroll flex w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto px-1.5 pb-4">
-          {topRailItems.map((mod) => {
-            const active = panelOpen && selectedRailId === mod.id;
-            return (
-              <motion.button
-                key={mod.id}
-                whileTap={{ scale: 0.95 }}
-                type="button"
-                onClick={() => handleSelectRail(mod)}
-                className={cn(
-                  "relative flex w-full flex-col items-center justify-center gap-1 rounded-xl px-1 py-2.5 text-center transition-colors",
-                  active
-                    ? "bg-[var(--gmax-rail-active-bg)] text-[var(--gmax-rail-active-fg)] shadow-sm"
-                    : "text-white/90 hover:bg-white/12 hover:text-white"
-                )}
-              >
-                <span className="flex flex-col items-center gap-1">
-                  <ErpIcon name={mod.icon} className="h-5 w-5" />
-                  <span className="text-[11.5px] font-medium leading-tight tracking-tight">
-                    {mod.label}
-                  </span>
-                </span>
-              </motion.button>
-            );
-          })}
-
-          <div className="my-1.5 h-px w-10 bg-white/20" />
-
-          {moduleRailItems.map((mod) => {
-            const active = panelOpen && selectedRailId === mod.id;
-            return (
-              <motion.button
-                key={mod.id}
-                whileTap={{ scale: 0.95 }}
-                type="button"
-                onClick={() => handleSelectRail(mod)}
-                className={cn(
-                  "relative flex w-full flex-col items-center justify-center gap-1 rounded-xl px-1 py-2.5 text-center transition-colors",
-                  active
-                    ? "bg-[var(--gmax-rail-active-bg)] text-[var(--gmax-rail-active-fg)] shadow-sm"
-                    : "text-white/90 hover:bg-white/12 hover:text-white"
-                )}
-              >
-                <span className="flex flex-col items-center gap-1">
-                  <ErpIcon name={mod.icon} className="h-5 w-5" />
-                  <span className="text-[11.5px] font-medium leading-tight tracking-tight">
-                    {mod.label}
-                  </span>
-                </span>
-              </motion.button>
-            );
-          })}
-        </div>
-      </div>
-
-      {panelOpen && (
-        <>
-          <div
-            onClick={() => setPanelOpen(false)}
-            className="fixed inset-0 z-30 bg-black/35 lg:hidden"
-            aria-hidden="true"
-          />
-          <div
-            id="sidebar-panel"
-            className="fixed top-0 bottom-0 left-[64px] z-40 flex h-full w-[min(304px,calc(100vw-64px))] flex-col overflow-hidden border-r bg-[var(--gmax-surface)] shadow-2xl sm:left-[84px] sm:w-[304px] lg:static lg:z-auto lg:w-[304px] lg:shadow-none"
+    <>
+      {mobileDrawerOpen && (
+        <div
+          onClick={() => {
+            setMobileDrawerOpen(false);
+            setPanelOpen(false);
+          }}
+          className="fixed inset-0 z-40 bg-black/45 backdrop-blur-[1px] md:hidden"
+          aria-hidden="true"
+        />
+      )}
+      <aside
+        className={cn(
+          "no-print relative flex h-screen shrink-0 select-none",
+          mobileDrawerOpen ? "fixed inset-y-0 left-0 z-50" : "hidden md:flex"
+        )}
+      >
+        {/* Rail azul fixo (64px mobile drawer / 84px desktop) no padrão GerenteMax */}
+        <div className="relative z-40 flex h-full w-[64px] flex-col items-center bg-[var(--gmax-rail-bg)] py-3 text-white shadow-inner sm:w-[84px]">
+          <motion.button
+            whileHover={{ scale: 1.04 }}
+            whileTap={{ scale: 0.94 }}
+            type="button"
+            onClick={handleToggleAllSystem}
+            aria-controls="sidebar-panel"
+            aria-expanded={panelOpen}
+            aria-label={panelOpen ? "Fechar menu" : "Abrir menu"}
+            title={panelOpen ? "Fechar menu" : "Abrir menu"}
+            className="mb-3 flex h-14 w-14 items-center justify-center overflow-hidden rounded-2xl bg-white/95 p-1 shadow-md transition-opacity hover:opacity-100 sm:h-16 sm:w-16 dark:bg-white/12 dark:ring-1 dark:ring-white/20"
           >
+            <QualityMaxMark
+              variant={darkMode ? "dark" : "color"}
+              className="h-full w-full"
+            />
+          </motion.button>
+
+          <div className="qa-rail-scroll flex w-full flex-1 flex-col items-center gap-1.5 overflow-y-auto px-1.5 pb-16">
+            {topRailItems.map((mod) => {
+              const active = panelOpen && selectedRailId === mod.id;
+              return (
+                <motion.button
+                  key={mod.id}
+                  whileTap={{ scale: 0.95 }}
+                  type="button"
+                  onClick={() => handleSelectRail(mod)}
+                  className={cn(
+                    "relative flex w-full flex-col items-center justify-center gap-1 rounded-xl px-1 py-2.5 text-center transition-colors",
+                    active
+                      ? "bg-[var(--gmax-rail-active-bg)] text-[var(--gmax-rail-active-fg)] shadow-sm"
+                      : "text-white/90 hover:bg-white/12 hover:text-white"
+                  )}
+                >
+                  <span className="flex w-full min-w-0 flex-col items-center gap-1">
+                    <ErpIcon name={mod.icon} className="h-5 w-5" />
+                    <span className="max-w-full truncate text-[9.5px] font-medium leading-tight tracking-tight sm:text-[10.5px]">
+                      {mod.label}
+                    </span>
+                  </span>
+                </motion.button>
+              );
+            })}
+
+            <div className="my-1.5 h-px w-10 bg-white/20" />
+
+            {moduleRailItems.map((mod) => {
+              const active = panelOpen && selectedRailId === mod.id;
+              return (
+                <motion.button
+                  key={mod.id}
+                  whileTap={{ scale: 0.95 }}
+                  type="button"
+                  onClick={() => handleSelectRail(mod)}
+                  className={cn(
+                    "relative flex w-full flex-col items-center justify-center gap-1 rounded-xl px-1 py-2.5 text-center transition-colors",
+                    active
+                      ? "bg-[var(--gmax-rail-active-bg)] text-[var(--gmax-rail-active-fg)] shadow-sm"
+                      : "text-white/90 hover:bg-white/12 hover:text-white"
+                  )}
+                >
+                  <span className="flex w-full min-w-0 flex-col items-center gap-1">
+                    <ErpIcon name={mod.icon} className="h-5 w-5" />
+                    <span className="max-w-full truncate text-[9.5px] font-medium leading-tight tracking-tight sm:text-[10.5px]">
+                      {mod.label}
+                    </span>
+                  </span>
+                </motion.button>
+              );
+            })}
+          </div>
+        </div>
+
+        {panelOpen && (
+          <>
+            <div
+              onClick={() => {
+                setPanelOpen(false);
+                if (typeof window !== "undefined" && window.innerWidth < 768) {
+                  setMobileDrawerOpen(false);
+                }
+              }}
+              className="fixed inset-0 z-30 bg-black/35 md:block lg:hidden"
+              aria-hidden="true"
+            />
+            <div
+              id="sidebar-panel"
+              className="fixed top-0 bottom-0 left-[64px] z-40 flex h-full w-[min(304px,calc(100vw-64px))] flex-col overflow-hidden border-r bg-[var(--gmax-surface)] shadow-2xl sm:left-[84px] sm:w-[304px] lg:static lg:z-auto lg:w-[304px] lg:shadow-none"
+            >
             {/* Cabeçalho do painel */}
             <div className="flex items-center justify-between border-b px-4 py-3.5">
               <div className="min-w-0 flex-1">
@@ -569,7 +620,13 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
                 whileHover={{ scale: 1.08 }}
                 whileTap={{ scale: 0.9 }}
                 type="button"
-                onClick={() => setPanelOpen(false)}
+                onClick={() => {
+                  setPanelOpen(false);
+                  if (typeof window !== "undefined" && window.innerWidth < 768) {
+                    setMobileDrawerOpen(false);
+                  }
+                }}
+                aria-label="Recolher painel de módulos"
                 title="Recolher painel"
                 className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
               >
@@ -1010,5 +1067,6 @@ export const ErpSidebar = React.memo(function ErpSidebar() {
         </>
       )}
     </aside>
+    </>
   );
 });

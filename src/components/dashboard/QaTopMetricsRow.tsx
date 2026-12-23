@@ -63,13 +63,14 @@ export function QaTopMetricsRow({
         onClick={() => onOpenDrilldown("to_test")}
         role="button"
         tabIndex={0}
+        aria-label={`Para Testar: ${toTest.count} cards na fila. Ver cards`}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             onOpenDrilldown("to_test");
           }
         }}
-        className="@container group relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-all hover:border-amber-400/70 hover:shadow-md"
+        className="@container group relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-[transform,border-color,box-shadow] duration-150 hover:border-amber-400/70 hover:shadow-md"
       >
         <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-amber-500 via-orange-500 to-amber-400" />
 
@@ -159,7 +160,8 @@ export function QaTopMetricsRow({
 
             <div className="flex flex-wrap gap-1.5 pt-0.5 text-[10.5px] font-semibold text-[var(--gmax-text-muted)]">
               <span className="rounded-md bg-[var(--gmax-surface-muted)] px-2 py-0.5">
-                {toTest.byType.tarefa} Tarefas
+                {toTest.byType.tarefa}{" "}
+                {toTest.byType.tarefa === 1 ? "Tarefa" : "Tarefas"}
               </span>
               {toTest.byType.alteracao > 0 && (
                 <span className="rounded-md bg-amber-500/12 px-2 py-0.5 text-amber-700 dark:text-amber-300">
@@ -168,7 +170,8 @@ export function QaTopMetricsRow({
               )}
               {toTest.byType.bug > 0 && (
                 <span className="rounded-md bg-rose-500/12 px-2 py-0.5 text-rose-700 dark:text-rose-300">
-                  {toTest.byType.bug} Bugs
+                  {toTest.byType.bug}{" "}
+                  {toTest.byType.bug === 1 ? "Bug" : "Bugs"}
                 </span>
               )}
             </div>
@@ -190,13 +193,14 @@ export function QaTopMetricsRow({
         onClick={() => onOpenDrilldown("tested_day")}
         role="button"
         tabIndex={0}
+        aria-label={`Testado: ${testedDay.totalTested} cards no dia. Ver cards`}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
             onOpenDrilldown("tested_day");
           }
         }}
-        className="@container group relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-all hover:border-emerald-400/70 hover:shadow-md"
+        className="@container group relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-[transform,border-color,box-shadow] duration-150 hover:border-emerald-400/70 hover:shadow-md"
       >
         <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-emerald-500 via-teal-500 to-cyan-500" />
 
@@ -319,6 +323,7 @@ export function QaTopMetricsRow({
         onClick={() => onOpenDrilldown("critical")}
         role="button"
         tabIndex={0}
+        aria-label={`Crítico: ${critical.count} prazos QA em atraso. Ver cards`}
         onKeyDown={(e) => {
           if (e.key === "Enter" || e.key === " ") {
             e.preventDefault();
@@ -326,7 +331,7 @@ export function QaTopMetricsRow({
           }
         }}
         className={cn(
-          "@container group relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-all hover:shadow-md @2xl:col-span-2 @4xl:col-span-1",
+          "@container group relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-[transform,border-color,box-shadow] duration-150 hover:shadow-md @2xl:col-span-2 @4xl:col-span-1",
           critical.count > 0
             ? "border-rose-300/80 hover:border-rose-500 dark:border-rose-900/70"
             : "hover:border-emerald-400/70"
@@ -384,7 +389,7 @@ export function QaTopMetricsRow({
               {critical.count}
             </span>
             <span className="mt-1.5 text-[10px] font-extrabold tracking-wide uppercase">
-              {critical.count === 1 ? "em atraso" : "em atraso"}
+              em atraso
             </span>
           </div>
 
@@ -443,7 +448,9 @@ export function QaTopMetricsRow({
                 : "text-[var(--gmax-text)]"
             )}
           >
-            {critical.dueTodayCards.length} vence(m) hoje
+            {critical.dueTodayCards.length === 1
+              ? "1 vence hoje"
+              : `${critical.dueTodayCards.length} vencem hoje`}
           </span>
         </div>
       </motion.div>

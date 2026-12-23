@@ -17,6 +17,7 @@ import {
   Sun,
   UserPlus,
   Users,
+  X,
 } from "lucide-react";
 import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { getInitials } from "@/components/users/AvatarUploader";
@@ -366,8 +367,19 @@ export default function UsersPage() {
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 placeholder="Buscar usuário..."
-                className="min-h-[38px] w-full rounded-xl border bg-[var(--gmax-surface)] py-1.5 pr-3 pl-9 text-xs focus:border-[var(--gmax-blue)] focus:outline-none"
+                className="min-h-[38px] w-full rounded-xl border bg-[var(--gmax-surface)] py-1.5 pr-8 pl-9 text-xs focus:border-[var(--gmax-blue)] focus:outline-none"
               />
+              {searchQuery && (
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  aria-label="Limpar busca"
+                  title="Limpar busca"
+                  className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-0.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                </button>
+              )}
             </div>
 
             <div
@@ -414,7 +426,23 @@ export default function UsersPage() {
           </div>
         ) : filteredUsers.length === 0 ? (
           <div className="rounded-2xl border border-dashed bg-[var(--gmax-surface)] py-12 text-center text-sm text-[var(--gmax-text-muted)]">
-            Nenhum usuário encontrado para &ldquo;{searchQuery}&rdquo;.
+            {searchQuery.trim() ? (
+              <div className="space-y-2.5">
+                <p>
+                  Nenhum usuário encontrado para &ldquo;{searchQuery.trim()}&rdquo;.
+                </p>
+                <button
+                  type="button"
+                  onClick={() => setSearchQuery("")}
+                  className="inline-flex items-center gap-1.5 rounded-xl border bg-[var(--gmax-bg)] px-3 py-1.5 text-xs font-bold text-[var(--gmax-text)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span>Limpar busca</span>
+                </button>
+              </div>
+            ) : (
+              "Nenhum usuário cadastrado ainda."
+            )}
           </div>
         ) : viewMode === "list" ? (
           <UserListView

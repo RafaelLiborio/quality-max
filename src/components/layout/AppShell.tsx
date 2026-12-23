@@ -216,6 +216,7 @@ function CommandPalette() {
   const canAccessQaDashboard = isQaRoleUser(currentUser);
   const [cmdOpen, setCmdOpen] = useState(false);
   const [cmdQuery, setCmdQuery] = useState("");
+  const [activeIndex, setActiveIndex] = useState(0);
   const backdropMouseDownRef = useRef(false);
 
   const availableSystemPages = useMemo(
@@ -235,6 +236,7 @@ function CommandPalette() {
   const closePalette = () => {
     setCmdOpen(false);
     setCmdQuery("");
+    setActiveIndex(0);
   };
 
   useEffect(() => {
@@ -285,6 +287,21 @@ function CommandPalette() {
 
   const totalCmdResults = cmdResults.screens.length + cmdResults.pages.length;
 
+  useEffect(() => {
+    setActiveIndex(0);
+  }, [cmdQuery, cmdOpen]);
+
+  const cmdFlatItems = useMemo(() => {
+    const items: Array<{ href: string }> = [];
+    for (const s of cmdResults.screens) {
+      items.push({ href: `/tela?key=${encodeURIComponent(s.screenKey)}` });
+    }
+    for (const p of cmdResults.pages) {
+      items.push({ href: p.href });
+    }
+    return items;
+  }, [cmdResults]);
+
   return (
     <AnimatePresence>
       {cmdOpen && (
@@ -314,6 +331,9 @@ function CommandPalette() {
           className="fixed inset-0 z-50 flex items-start justify-center bg-black/45 p-4 pt-20"
         >
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Busca rápida de telas"
             initial={{ opacity: 0, y: -10, scale: 0.98 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: -8, scale: 0.98 }}
@@ -329,24 +349,29 @@ function CommandPalette() {
                 value={cmdQuery}
                 onChange={(e) => setCmdQuery(e.target.value)}
                 onKeyDown={(e) => {
-                  if (e.key === "Enter") {
-                    const firstScreen = cmdResults.screens[0];
-                    const firstPage = cmdResults.pages[0];
-                    if (firstScreen) {
-                      e.preventDefault();
-                      closePalette();
-                      router.push(
-                        `/tela?key=${encodeURIComponent(firstScreen.screenKey)}`
+                  if (e.key === "ArrowDown") {
+                    e.preventDefault();
+                    if (cmdFlatItems.length > 0) {
+                      setActiveIndex((prev) => (prev + 1) % cmdFlatItems.length);
+                    }
+                  } else if (e.key === "ArrowUp") {
+                    e.preventDefault();
+                    if (cmdFlatItems.length > 0) {
+                      setActiveIndex(
+                        (prev) => (prev - 1 + cmdFlatItems.length) % cmdFlatItems.length
                       );
-                    } else if (firstPage) {
+                    }
+                  } else if (e.key === "Enter") {
+                    const target = cmdFlatItems[activeIndex] ?? cmdFlatItems[0];
+                    if (target) {
                       e.preventDefault();
                       closePalette();
-                      router.push(firstPage.href);
+                      router.push(target.href);
                     }
                   }
                 }}
                 placeholder="Digite o nome da tela, página ou rota (ex: Veículos, Histórico)..."
-                className="flex-1 bg-transparent text-base text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:outline-none"
+                className="min-w-0 flex-1 bg-transparent text-base text-[var(--gmax-text)] placeholder:text-[var(--gmax-text-muted)] focus:outline-none"
               />
               {cmdQuery && (
                 <button
@@ -361,6 +386,7 @@ function CommandPalette() {
               <button
                 type="button"
                 onClick={closePalette}
+                aria-label="Fechar busca"
                 className="rounded-lg p-1.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)]"
               >
                 <X className="h-5 w-5" />
@@ -373,10 +399,11 @@ function CommandPalette() {
                 </div>
               ) : (
                 <>
-                  {cmdResults.screens.map((s) => (
+                  {cmdResults.screens.map((s, idx) => (
                     <Link
                       key={s.screenKey}
                       href={`/tela?key=${encodeURIComponent(s.screenKey)}`}
+                      onMouseEnter={() => setActiveIndex(idx)}
                       onClick={(e) => {
                         if (
                           e.ctrlKey ||
@@ -389,18 +416,23 @@ function CommandPalette() {
                         }
                         closePalette();
                       }}
-                      className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--gmax-surface-muted)]"
+                      className={cn(
+                        "flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left transition-colors",
+                        activeIndex === idx
+                          ? "bg-[var(--gmax-blue-soft)]"
+                          : "hover:bg-[var(--gmax-surface-muted)]"
+                      )}
                     >
-                      <span className="flex items-center gap-3">
+                      <span className="flex min-w-0 flex-1 items-center gap-3">
                         <ErpIcon
                           name={s.icon}
-                          className="h-4.5 w-4.5 text-[var(--gmax-blue)]"
+                          className="h-4.5 w-4.5 shrink-0 text-[var(--gmax-blue)]"
                         />
-                        <span>
-                          <span className="block text-sm font-semibold text-[var(--gmax-text)]">
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-[var(--gmax-text)]">
                             <HighlightText text={s.label} query={cmdQuery} />
                           </span>
-                          <span className="block text-xs text-[var(--gmax-text-muted)]">
+                          <span className="block truncate text-xs text-[var(--gmax-text-muted)]">
                             <HighlightText
                               text={s.breadcrumb.join(" › ")}
                               query={cmdQuery}
@@ -408,48 +440,61 @@ function CommandPalette() {
                           </span>
                         </span>
                       </span>
-                      <code className="rounded-lg bg-[var(--gmax-bg)] px-2 py-1 text-xs text-[var(--gmax-text-muted)]">
+                      <code className="hidden shrink-0 rounded-lg bg-[var(--gmax-bg)] px-2 py-1 text-xs text-[var(--gmax-text-muted)] sm:inline">
                         {s.screenKey}
                       </code>
                     </Link>
                   ))}
 
-                  {cmdResults.pages.map((p) => (
-                    <Link
-                      key={p.href}
-                      href={p.href}
-                      onClick={(e) => {
-                        if (
-                          e.ctrlKey ||
-                          e.metaKey ||
-                          e.shiftKey ||
-                          e.altKey ||
-                          e.button !== 0
-                        ) {
-                          return;
-                        }
-                        closePalette();
-                      }}
-                      className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left transition-colors hover:bg-[var(--gmax-surface-muted)]"
-                    >
-                      <span className="flex items-center gap-3">
-                        <History className="h-4.5 w-4.5 text-[var(--gmax-blue)]" />
-                        <span>
-                          <span className="block text-sm font-semibold text-[var(--gmax-text)]">
-                            <HighlightText text={p.label} query={cmdQuery} />
-                          </span>
-                          <span className="block text-xs text-[var(--gmax-text-muted)]">
-                            <HighlightText text={p.subtitle} query={cmdQuery} />
+                  {cmdResults.pages.map((p, idx) => {
+                    const flatIdx = cmdResults.screens.length + idx;
+                    return (
+                      <Link
+                        key={p.href}
+                        href={p.href}
+                        onMouseEnter={() => setActiveIndex(flatIdx)}
+                        onClick={(e) => {
+                          if (
+                            e.ctrlKey ||
+                            e.metaKey ||
+                            e.shiftKey ||
+                            e.altKey ||
+                            e.button !== 0
+                          ) {
+                            return;
+                          }
+                          closePalette();
+                        }}
+                        className={cn(
+                          "flex w-full items-center justify-between gap-3 rounded-xl px-3.5 py-2.5 text-left transition-colors",
+                          activeIndex === flatIdx
+                            ? "bg-[var(--gmax-blue-soft)]"
+                            : "hover:bg-[var(--gmax-surface-muted)]"
+                        )}
+                      >
+                        <span className="flex min-w-0 flex-1 items-center gap-3">
+                          <History className="h-4.5 w-4.5 shrink-0 text-[var(--gmax-blue)]" />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate text-sm font-semibold text-[var(--gmax-text)]">
+                              <HighlightText text={p.label} query={cmdQuery} />
+                            </span>
+                            <span className="block truncate text-xs text-[var(--gmax-text-muted)]">
+                              <HighlightText text={p.subtitle} query={cmdQuery} />
+                            </span>
                           </span>
                         </span>
-                      </span>
-                      <code className="rounded-lg bg-[var(--gmax-bg)] px-2 py-1 text-xs text-[var(--gmax-text-muted)]">
-                        {p.href}
-                      </code>
-                    </Link>
-                  ))}
+                        <code className="hidden shrink-0 rounded-lg bg-[var(--gmax-bg)] px-2 py-1 text-xs text-[var(--gmax-text-muted)] sm:inline">
+                          {p.href}
+                        </code>
+                      </Link>
+                    );
+                  })}
                 </>
               )}
+            </div>
+            <div className="flex items-center justify-between border-t bg-[var(--gmax-bg)]/60 px-4 py-2 text-[11px] font-medium text-[var(--gmax-text-muted)]">
+              <span>↑↓ navegar • Enter abrir • Esc fechar</span>
+              <span className="hidden sm:inline">{totalCmdResults} resultado(s)</span>
             </div>
           </motion.div>
         </motion.div>
@@ -466,6 +511,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [accentMenuOpen, setAccentMenuOpen] = useState(false);
   const [userMenuOpen, setUserMenuOpen] = useState(false);
   const [compactSearchButton, setCompactSearchButton] = useState(true);
+  const [showInlineNav, setShowInlineNav] = useState(false);
   const accentMenuRef = useRef<HTMLDivElement | null>(null);
   const userMenuRef = useRef<HTMLDivElement | null>(null);
   const headerRef = useRef<HTMLElement | null>(null);
@@ -504,6 +550,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
       const navEl = navRef.current;
       if (!headerEl) return;
       const headerWidth = headerEl.clientWidth;
+      const navFits = headerWidth >= 1220;
+      setShowInlineNav(navFits);
+      if (navFits) {
+        setMobileMenuOpen(false);
+      }
       const navOverflow = navEl ? navEl.scrollWidth > navEl.clientWidth + 4 : false;
       // Colapsa para ícone de lupa quando a largura do header é apertada ou quando o nav precisaria rolar
       setCompactSearchButton(headerWidth < 1560 || navOverflow);
@@ -517,7 +568,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     if (headerRef.current) ro.observe(headerRef.current);
     if (navRef.current) ro.observe(navRef.current);
     return () => ro.disconnect();
-  }, []);
+  }, [authLoading, currentUser]);
 
   useEffect(() => {
     if (!accentMenuOpen && !userMenuOpen) return;
@@ -602,19 +653,32 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         {/* Topbar responsiva sem sobreposição entre navegação e ações */}
         <header
           ref={headerRef}
-          className="no-print relative flex h-[72px] shrink-0 items-center justify-between gap-2 border-b bg-[var(--gmax-surface)] px-3 sm:gap-3 sm:px-5"
+          className="no-print relative flex h-[68px] shrink-0 items-center justify-between gap-2 border-b bg-[var(--gmax-surface)] px-3 sm:h-[72px] sm:gap-3 sm:px-5"
         >
           <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden xl:gap-2">
+            <button
+              type="button"
+              onClick={() =>
+                window.dispatchEvent(new CustomEvent("qa:toggle-mobile-rail"))
+              }
+              aria-label="Abrir módulos do ERP"
+              title="Módulos do ERP"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border bg-[var(--gmax-bg)] text-[var(--gmax-blue)] transition-colors hover:border-[var(--gmax-blue)] md:hidden"
+            >
+              <Layers className="h-4 w-4" />
+            </button>
+
             <Link href="/" className="flex shrink-0 items-center py-1">
-              <QualityMaxWordmark
-                size="sm"
-                className="origin-left scale-[0.82] sm:scale-[0.9] xl:scale-95 2xl:scale-100"
-              />
+              <QualityMaxWordmark size="sm" compactMobile />
             </Link>
 
             <nav
               ref={navRef}
-              className="qa-rail-scroll hidden min-w-0 flex-1 items-center gap-0.5 overflow-x-auto md:flex"
+              aria-label="Navegação principal"
+              className={cn(
+                "qa-rail-scroll min-w-0 flex-1 items-center gap-0.5 overflow-x-auto",
+                showInlineNav ? "flex" : "hidden"
+              )}
             >
               {TOP_NAV_LINKS.map((item) => {
                 const active = pathname === item.href;
@@ -663,8 +727,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={refreshAll}
+              aria-label="Sincronizar dados"
               title="Sincronizar com Supabase"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] active:scale-90"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] active:scale-90 sm:flex"
             >
               <RefreshCw className={cn("h-4 w-4", loading && "animate-spin")} />
             </button>
@@ -672,6 +737,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={toggleFullscreen}
+              aria-label="Alternar tela cheia"
               title="Alternar tela cheia"
               className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] active:scale-90 lg:flex"
             >
@@ -679,12 +745,13 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
 
             {/* Seletor de Cor do Sistema */}
-            <div ref={accentMenuRef} className="relative">
+            <div ref={accentMenuRef} className="relative hidden sm:block">
               <button
                 type="button"
                 onClick={() => setAccentMenuOpen((v) => !v)}
                 aria-expanded={accentMenuOpen}
                 aria-haspopup="menu"
+                aria-label={`Cor do sistema: ${activeAccentMeta.label}`}
                 title={`Cor do sistema: ${activeAccentMeta.label}`}
                 className={cn(
                   "flex h-9 items-center gap-1.5 rounded-xl px-2 text-[var(--gmax-text-muted)] transition-colors hover:text-[var(--gmax-text)] focus:outline-none active:scale-95",
@@ -759,8 +826,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={toggleDarkMode}
+              aria-label={darkMode ? "Ativar tema claro" : "Ativar tema escuro"}
               title={darkMode ? "Ativar tema claro" : "Ativar tema escuro"}
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] active:scale-90"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)] active:scale-90 sm:flex"
             >
               {darkMode ? (
                 <Sun className="h-4 w-4 text-amber-400" />
@@ -774,8 +842,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             <button
               type="button"
               onClick={() => setMobileMenuOpen((v) => !v)}
+              aria-label="Menu de navegação"
               title="Menu de navegação"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border bg-[var(--gmax-bg)] text-[var(--gmax-text)] hover:border-[var(--gmax-blue)] md:hidden"
+              className={cn(
+                "h-9 w-9 shrink-0 items-center justify-center rounded-xl border bg-[var(--gmax-bg)] text-[var(--gmax-text)] hover:border-[var(--gmax-blue)]",
+                showInlineNav ? "hidden" : "flex"
+              )}
               aria-expanded={mobileMenuOpen}
             >
               {mobileMenuOpen ? (
@@ -785,14 +857,15 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               )}
             </button>
 
-            <div ref={userMenuRef} className="relative ml-1 border-l pl-2 sm:pl-3">
+            <div ref={userMenuRef} className="relative ml-0.5 border-l pl-1.5 sm:ml-1 sm:pl-3">
               <button
                 type="button"
                 onClick={() => setUserMenuOpen((v) => !v)}
                 aria-expanded={userMenuOpen}
                 aria-haspopup="menu"
+                aria-label={`Menu do usuário ${currentUser.full_name}`}
                 title={currentUser.full_name}
-                className="flex items-center gap-2.5 rounded-xl p-1 pr-2 transition-colors hover:bg-[var(--gmax-surface-muted)]"
+                className="flex items-center gap-2 rounded-xl p-1 pr-1 transition-colors hover:bg-[var(--gmax-surface-muted)] sm:gap-2.5 sm:pr-2"
               >
                 <div
                   className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full border border-[var(--gmax-border)] text-xs font-bold text-white"
@@ -870,9 +943,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </div>
           </div>
 
-          {mobileMenuOpen && (
-            <div className="absolute top-full right-0 left-0 z-40 border-b bg-[var(--gmax-surface)] p-3 shadow-xl md:hidden">
-              <nav className="grid grid-cols-2 gap-1.5">
+          {mobileMenuOpen && !showInlineNav && (
+            <div className="absolute top-full right-0 left-0 z-40 border-b bg-[var(--gmax-surface)] p-3 shadow-xl">
+              <nav
+                aria-label="Navegação do menu"
+                className="grid grid-cols-2 gap-1.5 sm:grid-cols-3"
+              >
                 {MOBILE_NAV_LINKS.map((item) => {
                   const active = pathname === item.href;
                   const Icon = item.icon;
@@ -894,6 +970,60 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                   );
                 })}
               </nav>
+
+              <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 border-t pt-2.5 sm:hidden">
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      void refreshAll();
+                      setMobileMenuOpen(false);
+                    }}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border bg-[var(--gmax-bg)] px-3 text-xs font-semibold text-[var(--gmax-text)]"
+                  >
+                    <RefreshCw
+                      className={cn("h-3.5 w-3.5", loading && "animate-spin")}
+                    />
+                    <span>Sincronizar</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={toggleDarkMode}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-xl border bg-[var(--gmax-bg)] px-3 text-xs font-semibold text-[var(--gmax-text)]"
+                  >
+                    {darkMode ? (
+                      <Sun className="h-3.5 w-3.5 text-amber-400" />
+                    ) : (
+                      <Moon className="h-3.5 w-3.5" />
+                    )}
+                    <span>{darkMode ? "Claro" : "Escuro"}</span>
+                  </button>
+                </div>
+
+                <div className="flex items-center gap-1.5">
+                  {QA_ACCENT_THEMES.map((theme) => {
+                    const active = accentColor === theme.id;
+                    const swatch = darkMode ? theme.darkColor : theme.color;
+                    return (
+                      <button
+                        key={theme.id}
+                        type="button"
+                        onClick={() => setAccentColor(theme.id as QaAccentColor)}
+                        aria-label={`Usar cor ${theme.label}`}
+                        title={theme.label}
+                        className={cn(
+                          "h-7 w-7 rounded-full border-2 transition-transform",
+                          active
+                            ? "scale-110 border-[var(--gmax-text)]"
+                            : "border-transparent opacity-80"
+                        )}
+                        style={{ backgroundColor: swatch }}
+                      />
+                    );
+                  })}
+                </div>
+              </div>
+
               <div className="mt-2 border-t pt-2">
                 <button
                   type="button"
@@ -928,7 +1058,10 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         )}
 
         <div className="flex min-h-0 flex-1 overflow-hidden">
-          <main className="qa-scroll min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3.5 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-3">
+          <main
+            id="qa-main-scroll"
+            className="qa-scroll min-w-0 flex-1 overflow-x-hidden overflow-y-auto px-3.5 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-3"
+          >
             <div className="h-full">{children}</div>
           </main>
         </div>

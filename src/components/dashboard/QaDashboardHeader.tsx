@@ -73,6 +73,7 @@ export function QaDashboardHeader({
             <button
               type="button"
               onClick={() => onShiftDay(-1)}
+              aria-label="Dia anterior"
               title="Dia anterior"
               className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface)] hover:text-[var(--gmax-text)]"
             >
@@ -90,6 +91,7 @@ export function QaDashboardHeader({
             <button
               type="button"
               onClick={() => onShiftDay(1)}
+              aria-label="Próximo dia"
               title="Próximo dia"
               className="flex h-8 w-8 items-center justify-center rounded-lg text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface)] hover:text-[var(--gmax-text)]"
             >

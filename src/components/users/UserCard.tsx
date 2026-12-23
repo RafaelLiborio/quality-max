@@ -65,7 +65,7 @@ export function UserCard({
   return (
     <div
       className={cn(
-        "group relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-all hover:shadow-md",
+        "group relative flex flex-col justify-between overflow-hidden rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-[border-color,box-shadow] duration-150 hover:shadow-md",
         isCurrentUser
           ? "border-[var(--gmax-blue)]/50 ring-1 ring-[var(--gmax-blue)]/15"
           : "hover:border-[var(--gmax-blue)]/40",
@@ -200,9 +200,9 @@ export function UserCard({
               <span>Teams:</span>
             </span>
             {user.teams_configured ? (
-              <span className="inline-flex items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
-                <CheckCircle2 className="h-3.5 w-3.5" />
-                <span>
+              <span className="inline-flex min-w-0 items-center gap-1 font-semibold text-emerald-700 dark:text-emerald-300">
+                <CheckCircle2 className="h-3.5 w-3.5 shrink-0" />
+                <span className="truncate">
                   {user.teams_enabled ? teamsModeLabel : `${teamsModeLabel} (Pausado)`}
                 </span>
               </span>

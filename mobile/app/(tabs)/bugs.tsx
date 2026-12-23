@@ -17,11 +17,16 @@ import { LiquidBackground } from "@/components/LiquidBackground";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
 import type { QaBoardCard } from "@/types";
-import { isApprovedColumnTitle, isRejectedColumnTitle } from "@/utils/text";
+import {
+  isApprovedColumnTitle,
+  isCardLinkedToUser,
+  isQaRoleUser,
+  isRejectedColumnTitle,
+} from "@/utils/text";
 
 export default function BugsScreen() {
   const router = useRouter();
-  const { palette } = useAuth();
+  const { palette, user } = useAuth();
   const {
     columns,
     cards,
@@ -31,7 +36,7 @@ export default function BugsScreen() {
     refreshing,
     refreshAll,
   } = useData();
-  const [onlyMine, setOnlyMine] = useState(linkedDeveloperIds.length > 0);
+  const [onlyMine, setOnlyMine] = useState(false);
 
   const colMap = useMemo(
     () => new Map(columns.map((c) => [c.id, c])),
@@ -42,14 +47,23 @@ export default function BugsScreen() {
     [developers]
   );
 
+  const canFilterMine = linkedDeveloperIds.length > 0 || isQaRoleUser(user);
+
   const bugCards = useMemo(() => {
     return cards.filter((c) => {
-      if (onlyMine && linkedDeveloperIds.length > 0) {
-        if (!c.developer_id || !linkedDeveloperIds.includes(c.developer_id)) {
+      const col = colMap.get(c.column_id);
+      if (onlyMine && canFilterMine) {
+        if (
+          !isCardLinkedToUser({
+            card: c,
+            user,
+            linkedDeveloperIds,
+            columnTitle: col?.title,
+          })
+        ) {
           return false;
         }
       }
-      const col = colMap.get(c.column_id);
       if (isApprovedColumnTitle(col?.title) || col?.is_done) return false;
       return (
         c.work_item_type === "bug" ||
@@ -57,7 +71,7 @@ export default function BugsScreen() {
         (c.child_bugs?.length ?? 0) > 0
       );
     });
-  }, [cards, onlyMine, linkedDeveloperIds, colMap]);
+  }, [cards, onlyMine, canFilterMine, user, linkedDeveloperIds, colMap]);
 
   const handleOpenCard = useCallback(
     (cardId: string) => {
@@ -96,7 +110,7 @@ export default function BugsScreen() {
               {bugCards.length} item(ns) aguardando correção
             </Text>
           </View>
-          {linkedDeveloperIds.length > 0 && (
+          {canFilterMine && (
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={() => setOnlyMine((v) => !v)}

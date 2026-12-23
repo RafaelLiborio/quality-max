@@ -9,7 +9,6 @@ import {
   Mail,
   Monitor,
   Moon,
-  Palette,
   Power,
   Shield,
   Sparkles,
@@ -199,7 +198,6 @@ export function UserListView({
                     ) : (
                       <Sun className="h-3 w-3 text-amber-500" />
                     )}
-                    <Palette className="hidden h-3 w-3 text-[var(--gmax-text-muted)] xl:hidden" />
                     <span
                       className="h-2.5 w-2.5 rounded-full"
                       style={{ backgroundColor: accentMeta.color }}

@@ -10,10 +10,13 @@ import {
   Link2,
   Plus,
   Save,
+  Search,
   Trash2,
   UserPlus,
   Users,
+  X,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { CustomSelect, type SelectOption } from "@/components/ui/CustomSelect";
 import { getInitials } from "@/components/users/AvatarUploader";
 import { useQa } from "@/context/QaContext";
@@ -27,7 +30,7 @@ import {
   type QaDeveloper,
   type QaUserListItem,
 } from "@/lib/types";
-import { cn } from "@/lib/utils";
+import { cn, matchesSearchQuery } from "@/lib/utils";
 
 const AVATAR_COLORS = [
   "#0052A5",
@@ -52,6 +55,9 @@ export default function DevelopersPage() {
   const [avatarColor, setAvatarColor] = useState("#0052A5");
   const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [searchQuery, setSearchQuery] = useState("");
+  const [deleteTarget, setDeleteTarget] = useState<QaDeveloper | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   useEffect(() => {
     fetch("/api/users", { cache: "no-store", credentials: "same-origin" })
@@ -117,7 +123,12 @@ export default function DevelopersPage() {
     setUserId(dev.user_id ?? "");
     setAvatarColor(dev.avatar_color);
     setActive(dev.active);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    const scroller = document.getElementById("qa-main-scroll");
+    if (scroller) {
+      scroller.scrollTo({ top: 0, behavior: "smooth" });
+    } else {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   };
 
   const handleSelectLinkedUser = (nextUserId: string) => {
@@ -181,19 +192,31 @@ export default function DevelopersPage() {
     }
   };
 
-  const handleDelete = async (dev: QaDeveloper) => {
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
     try {
-      await deleteDeveloper(dev.id);
+      await deleteDeveloper(deleteTarget.id);
       await refreshAll();
-      if (editingId === dev.id) resetForm();
-      notify(`Desenvolvedor "${dev.name}" removido.`);
+      if (editingId === deleteTarget.id) resetForm();
+      notify(`Desenvolvedor "${deleteTarget.name}" removido.`);
+      setDeleteTarget(null);
     } catch (err) {
       notify(
         err instanceof Error ? err.message : "Erro ao remover desenvolvedor.",
         "error"
       );
+    } finally {
+      setDeleting(false);
     }
   };
+
+  const filteredDevelopers = useMemo(() => {
+    if (!searchQuery.trim()) return developers;
+    return developers.filter((d) =>
+      matchesSearchQuery(searchQuery, d.name, d.role, d.email)
+    );
+  }, [developers, searchQuery]);
 
   const metricsByDev = useMemo(() => {
     const map = new Map<
@@ -212,18 +235,23 @@ export default function DevelopersPage() {
   }, [developers, screenReviews]);
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3.5">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
+    <div className="mx-auto max-w-5xl space-y-6 pb-8">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs sm:p-6">
+        <div className="flex min-w-0 items-start gap-3.5 sm:items-center">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
             <Users className="h-6 w-6" />
           </div>
-          <div>
-            <h1 className="text-2xl font-extrabold text-[var(--gmax-text)]">
-              Cadastro de Desenvolvedores
-            </h1>
-            <p className="text-sm text-[var(--gmax-text-muted)]">
-              Gerencie os Devs responsáveis pelas alterações nas telas do ERP (Alexandre, Felipe, Eduardo, Gil, Vinicius e novos cadastros).
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <h1 className="text-lg font-extrabold text-[var(--gmax-text)] sm:text-xl">
+                Cadastro de Desenvolvedores
+              </h1>
+              <span className="rounded-full bg-[var(--gmax-blue-soft)] px-2.5 py-0.5 text-[11px] font-bold text-[var(--gmax-blue)]">
+                {developers.length} cadastrado(s)
+              </span>
+            </div>
+            <p className="mt-0.5 text-xs text-[var(--gmax-text-muted)] sm:text-sm">
+              Gerencie os Devs responsáveis pelas alterações nas telas do ERP e vincule-os aos usuários do sistema.
             </p>
           </div>
         </div>
@@ -318,6 +346,8 @@ export default function DevelopersPage() {
                   whileTap={{ scale: 0.9 }}
                   key={c}
                   type="button"
+                  aria-label={`Selecionar cor ${c}`}
+                  aria-pressed={avatarColor === c}
                   onClick={() => setAvatarColor(c)}
                   className={cn(
                     "h-7 w-7 rounded-full transition-transform",
@@ -335,6 +365,8 @@ export default function DevelopersPage() {
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
           <button
             type="button"
+            role="switch"
+            aria-checked={active}
             onClick={() => setActive((v) => !v)}
             className="inline-flex items-center gap-3 text-sm font-medium text-[var(--gmax-text)]"
           >
@@ -379,8 +411,35 @@ export default function DevelopersPage() {
       </form>
 
       {/* Lista de Desenvolvedores */}
-      <section className="grid grid-cols-1 gap-4 md:grid-cols-2">
-        {developers.map((dev) => {
+      <section className="space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <h2 className="text-base font-extrabold text-[var(--gmax-text)]">
+            Equipe ({filteredDevelopers.length})
+          </h2>
+          <div className="relative w-full sm:w-72">
+            <Search className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--gmax-text-muted)]" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Buscar desenvolvedor..."
+              className="min-h-[38px] w-full rounded-xl border bg-[var(--gmax-surface)] py-1.5 pr-8 pl-9 text-xs focus:border-[var(--gmax-blue)] focus:outline-none"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Limpar busca"
+                className="absolute top-1/2 right-2 -translate-y-1/2 rounded-md p-0.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+          {filteredDevelopers.map((dev) => {
           const stats = metricsByDev.get(dev.id) ?? {
             total: 0,
             changed: 0,
@@ -441,6 +500,7 @@ export default function DevelopersPage() {
                   <button
                     type="button"
                     onClick={() => startEdit(dev)}
+                    aria-label={`Editar desenvolvedor ${dev.name}`}
                     title="Editar desenvolvedor"
                     className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-blue)]"
                   >
@@ -448,7 +508,8 @@ export default function DevelopersPage() {
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleDelete(dev)}
+                    onClick={() => setDeleteTarget(dev)}
+                    aria-label={`Remover desenvolvedor ${dev.name}`}
                     title="Remover desenvolvedor"
                     className="rounded-xl p-2 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
                   >
@@ -474,7 +535,7 @@ export default function DevelopersPage() {
                     <Link
                       key={s.id}
                       href={`/tela?key=${encodeURIComponent(s.screen_key)}`}
-                      className="rounded-lg border bg-[var(--gmax-bg)] px-2.5 py-1 text-xs font-medium text-[var(--gmax-text)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
+                      className="max-w-full truncate rounded-lg border bg-[var(--gmax-bg)] px-2.5 py-1 text-xs font-medium text-[var(--gmax-text)] hover:border-[var(--gmax-blue)] hover:text-[var(--gmax-blue)]"
                     >
                       {s.screen_name}
                     </Link>
@@ -489,7 +550,40 @@ export default function DevelopersPage() {
             </motion.div>
           );
         })}
+
+          {filteredDevelopers.length === 0 && (
+            <div className="col-span-full rounded-2xl border border-dashed bg-[var(--gmax-surface)] p-10 text-center text-sm text-[var(--gmax-text-muted)]">
+              {searchQuery.trim()
+                ? `Nenhum desenvolvedor encontrado para "${searchQuery.trim()}".`
+                : "Nenhum desenvolvedor cadastrado ainda."}
+            </div>
+          )}
+        </div>
       </section>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        variant="danger"
+        title="Remover desenvolvedor"
+        confirmLabel="Remover"
+        cancelLabel="Cancelar"
+        loading={deleting}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
+        onConfirm={handleConfirmDelete}
+        description={
+          deleteTarget ? (
+            <p>
+              Tem certeza que deseja remover{" "}
+              <strong className="text-[var(--gmax-text)]">
+                {deleteTarget.name}
+              </strong>
+              ? Esta ação não pode ser desfeita.
+            </p>
+          ) : null
+        }
+      />
     </div>
   );
 }

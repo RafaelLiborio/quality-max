@@ -133,7 +133,7 @@ export default function ProgressaoTelasPage() {
 
       {/* Progressão das Telas (Status configuráveis + Modal de filtros) */}
       <section className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-[var(--gmax-surface)] px-5 py-4 shadow-xs">
+        <div className="flex flex-col items-stretch gap-4 rounded-2xl border bg-[var(--gmax-surface)] px-5 py-4 shadow-xs sm:flex-row sm:items-center sm:justify-between">
           <div className="min-w-0 flex-1 space-y-1.5">
             <div className="flex flex-wrap items-center gap-2.5">
               <h2 className="text-base font-extrabold text-[var(--gmax-text)]">
@@ -166,7 +166,7 @@ export default function ProgressaoTelasPage() {
             whileTap={{ scale: 0.97 }}
             type="button"
             onClick={() => setStatusManagerOpen(true)}
-            className="inline-flex items-center gap-2 rounded-xl border border-[var(--gmax-blue)]/30 bg-[var(--gmax-blue-soft)] px-4 py-2.5 text-xs font-bold text-[var(--gmax-blue)] transition-colors hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue)] hover:text-white"
+            className="inline-flex w-full shrink-0 items-center justify-center gap-2 rounded-xl border border-[var(--gmax-blue)]/30 bg-[var(--gmax-blue-soft)] px-4 py-2.5 text-xs font-bold text-[var(--gmax-blue)] transition-colors hover:border-[var(--gmax-blue)] hover:bg-[var(--gmax-blue)] hover:text-white sm:w-auto"
           >
             <SlidersHorizontal className="h-4 w-4" />
             <span>Criar / Gerenciar Status</span>

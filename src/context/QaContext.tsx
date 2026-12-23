@@ -297,6 +297,10 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
   currentUserRef.current = currentUser;
   const azureMembersRef = useRef<QaAzureMember[]>([]);
   azureMembersRef.current = azureMembers;
+  const darkModeRef = useRef(darkMode);
+  darkModeRef.current = darkMode;
+  const pinnedKeysRef = useRef(pinnedKeys);
+  pinnedKeysRef.current = pinnedKeys;
 
   const persistUserPreferences = useCallback(
     async (patch: {
@@ -666,40 +670,46 @@ export function QaProvider({ children }: { children: React.ReactNode }) {
 
   const togglePin = useCallback(
     (screenKey: string) => {
-      setPinnedKeys((prev) => {
-        const exists = prev.includes(screenKey);
-        const next = exists
-          ? prev.filter((k) => k !== screenKey)
-          : [screenKey, ...prev];
-        try {
-          localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(next));
-        } catch {
-          // ignore
-        }
-        void persistUserPreferences({ pinned_screens: next });
-        return next;
-      });
+      const prev = pinnedKeysRef.current;
+      const exists = prev.includes(screenKey);
+      const next = exists
+        ? prev.filter((k) => k !== screenKey)
+        : [screenKey, ...prev];
+      pinnedKeysRef.current = next;
+      setPinnedKeys(next);
+      try {
+        localStorage.setItem(PINNED_STORAGE_KEY, JSON.stringify(next));
+      } catch {
+        // ignore
+      }
+      void persistUserPreferences({ pinned_screens: next });
     },
     [persistUserPreferences]
   );
 
   const toggleDarkMode = useCallback(() => {
-    setDarkMode((prev) => {
-      const next = !prev;
-      if (next) {
-        document.documentElement.classList.add("dark");
-      } else {
-        document.documentElement.classList.remove("dark");
-      }
-      const mode = next ? "dark" : "light";
-      try {
-        localStorage.setItem(THEME_STORAGE_KEY, mode);
-      } catch {
-        // ignore
-      }
-      void persistUserPreferences({ theme_mode: mode });
-      return next;
+    const next = !darkModeRef.current;
+    darkModeRef.current = next;
+    const root = document.documentElement;
+    root.classList.add("theme-switching");
+    if (next) {
+      root.classList.add("dark");
+    } else {
+      root.classList.remove("dark");
+    }
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        root.classList.remove("theme-switching");
+      });
     });
+    const mode = next ? "dark" : "light";
+    setDarkMode(next);
+    try {
+      localStorage.setItem(THEME_STORAGE_KEY, mode);
+    } catch {
+      // ignore
+    }
+    void persistUserPreferences({ theme_mode: mode });
   }, [persistUserPreferences]);
 
   const setAccentColor = useCallback(

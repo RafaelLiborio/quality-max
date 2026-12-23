@@ -15,7 +15,9 @@ import {
   Mail,
   MessageSquare,
   MessageSquareShare,
+  Moon,
   ShieldCheck,
+  Sun,
   UserPlus,
 } from "lucide-react";
 import { QualityMaxWordmark } from "@/components/brand/QualityMaxLogo";
@@ -25,8 +27,15 @@ import { cn } from "@/lib/utils";
 
 export default function LoginPage() {
   const router = useRouter();
-  const { currentUser, authLoading, loginUser, refreshCurrentUser, refreshAll } =
-    useQa();
+  const {
+    currentUser,
+    authLoading,
+    loginUser,
+    refreshCurrentUser,
+    refreshAll,
+    darkMode,
+    toggleDarkMode,
+  } = useQa();
 
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -82,6 +91,20 @@ export default function LoginPage() {
 
   return (
     <div className="qa-scroll relative h-screen w-screen overflow-x-hidden overflow-y-auto bg-gradient-to-br from-[#ece9fc] via-[#f4f7fe] to-[#e2eefb] dark:from-[#070914] dark:via-[#0d1124] dark:to-[#120e28]">
+      <button
+        type="button"
+        onClick={toggleDarkMode}
+        aria-label={darkMode ? "Ativar tema claro" : "Ativar tema escuro"}
+        title={darkMode ? "Ativar tema claro" : "Ativar tema escuro"}
+        className="fixed top-4 right-4 z-30 flex h-10 w-10 items-center justify-center rounded-xl border border-white/60 bg-white/70 text-[var(--gmax-text)] shadow-sm backdrop-blur-md transition-colors hover:bg-white/90 dark:border-white/15 dark:bg-[#131726]/75 dark:hover:bg-[#1b2033]"
+      >
+        {darkMode ? (
+          <Sun className="h-4 w-4 text-amber-400" />
+        ) : (
+          <Moon className="h-4 w-4 text-[var(--gmax-blue)]" />
+        )}
+      </button>
+
       {/* Fundo Aurora Liquid Glass (orbes luminosos + reflexo vítreo suave) */}
       <div
         aria-hidden="true"
@@ -223,7 +246,7 @@ export default function LoginPage() {
                       if (pendingNotice) setPendingNotice(null);
                     }}
                     placeholder="seuemail@empresa.com"
-                    className="min-h-[44px] w-full rounded-xl border border-[var(--gmax-border)] bg-white/75 px-3.5 py-2.5 text-sm text-[var(--gmax-text)] backdrop-blur-sm transition-colors focus:border-[var(--gmax-blue)] focus:bg-[var(--gmax-surface)] focus:outline-none dark:bg-[#1a1f31]/75"
+                    className="min-h-[44px] w-full rounded-xl border border-[var(--gmax-border)] bg-white/75 px-3.5 py-2.5 text-sm text-[var(--gmax-text)] backdrop-blur-sm transition-colors focus:border-[var(--gmax-blue)] focus:bg-[var(--gmax-surface)] focus:ring-2 focus:ring-[var(--gmax-blue)]/20 focus:outline-none dark:bg-[#1a1f31]/75"
                   />
                 </div>
 
@@ -248,7 +271,7 @@ export default function LoginPage() {
                         if (pendingNotice) setPendingNotice(null);
                       }}
                       placeholder="Digite sua senha"
-                      className="min-h-[44px] w-full rounded-xl border border-[var(--gmax-border)] bg-white/75 py-2.5 pr-11 pl-3.5 text-sm text-[var(--gmax-text)] backdrop-blur-sm transition-colors focus:border-[var(--gmax-blue)] focus:bg-[var(--gmax-surface)] focus:outline-none dark:bg-[#1a1f31]/75"
+                      className="min-h-[44px] w-full rounded-xl border border-[var(--gmax-border)] bg-white/75 py-2.5 pr-11 pl-3.5 text-sm text-[var(--gmax-text)] backdrop-blur-sm transition-colors focus:border-[var(--gmax-blue)] focus:bg-[var(--gmax-surface)] focus:ring-2 focus:ring-[var(--gmax-blue)]/20 focus:outline-none dark:bg-[#1a1f31]/75"
                     />
                     <button
                       type="button"
@@ -290,14 +313,20 @@ export default function LoginPage() {
                 </div>
 
                 {pendingNotice && !error && (
-                  <div className="flex items-start gap-2 rounded-xl border border-emerald-300 bg-emerald-50/90 px-3.5 py-2.5 text-xs font-semibold text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200">
+                  <div
+                    role="status"
+                    className="flex items-start gap-2 rounded-xl border border-emerald-300 bg-emerald-50/90 px-3.5 py-2.5 text-xs font-semibold text-emerald-900 dark:border-emerald-800 dark:bg-emerald-950/60 dark:text-emerald-200"
+                  >
                     <Mail className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>{pendingNotice}</span>
                   </div>
                 )}
 
                 {error && (
-                  <div className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50/90 px-3.5 py-2.5 text-xs font-semibold text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200">
+                  <div
+                    role="alert"
+                    className="flex items-start gap-2 rounded-xl border border-rose-300 bg-rose-50/90 px-3.5 py-2.5 text-xs font-semibold text-rose-800 dark:border-rose-800 dark:bg-rose-950/60 dark:text-rose-200"
+                  >
                     <AlertCircle className="mt-0.5 h-4 w-4 shrink-0" />
                     <span>{error}</span>
                   </div>

@@ -943,7 +943,7 @@ function BoardsWorkspaceInner() {
       {/* Cabeçalho do Board Kanban */}
       <div className="flex flex-col gap-4 rounded-2xl border bg-[var(--gmax-surface)] p-4 shadow-xs sm:p-5">
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <div className="flex items-center gap-3.5">
+          <div className="flex items-start gap-3.5 sm:items-center">
             <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
               <Kanban className="h-5.5 w-5.5" />
             </div>
@@ -1114,8 +1114,19 @@ function BoardsWorkspaceInner() {
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
               placeholder="Buscar card, #ID, DevOps #, tag, tela ou dev..."
-              className="min-h-[36px] w-full rounded-xl border bg-[var(--gmax-bg)] py-1.5 pr-3 pl-9 text-[13px] text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
+              className="min-h-[36px] w-full rounded-xl border bg-[var(--gmax-bg)] py-1.5 pr-8 pl-9 text-[13px] text-[var(--gmax-text)] focus:border-[var(--gmax-blue)] focus:outline-none"
             />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Limpar busca"
+                title="Limpar busca"
+                className="absolute right-2 rounded-md p-0.5 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-text)]"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
           </form>
 
           <div className="min-w-0 xl:flex-1">
@@ -1333,8 +1344,8 @@ function BoardsWorkspaceInner() {
           </button>
         </div>
       ) : (
-        <div className="qa-scroll min-h-0 flex-1 overflow-x-auto pb-1">
-          <div className="grid min-h-full min-w-full grid-flow-col auto-cols-[minmax(300px,1fr)] items-stretch gap-5">
+        <div className="qa-scroll min-h-0 flex-1 snap-x snap-mandatory overflow-x-auto pb-1 sm:snap-none">
+          <div className="grid min-h-full min-w-full grid-flow-col auto-cols-[minmax(min(304px,86vw),1fr)] items-stretch gap-5">
             {visibleColumns.map((col) => {
               const colCards = cardsByColumn.get(col.id) ?? [];
               const isDropTarget = dragOverColId === col.id;
@@ -1360,7 +1371,7 @@ function BoardsWorkspaceInner() {
                   }}
                   onDrop={(e) => void handleDropOnColumn(e, col.id)}
                   className={cn(
-                    "group/col flex min-h-[460px] flex-col rounded-3xl border border-[var(--gmax-border)] bg-[var(--gmax-surface)]/85 p-4 transition-colors duration-150 sm:p-5 dark:bg-[var(--gmax-surface)]/75",
+                    "group/col flex min-h-[460px] snap-start flex-col rounded-3xl border border-[var(--gmax-border)] bg-[var(--gmax-surface)]/85 p-4 transition-colors duration-150 sm:p-5 dark:bg-[var(--gmax-surface)]/75",
                     isDropTarget &&
                       "border-[var(--gmax-blue)] bg-[var(--gmax-blue-soft)]/45 ring-2 ring-[var(--gmax-blue)]/25"
                   )}

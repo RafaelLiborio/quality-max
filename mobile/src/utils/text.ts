@@ -1,5 +1,5 @@
 import { API_BASE_URL } from "@/config";
-import type { QaBoardCard } from "@/types";
+import type { QaBoardCard, QaUserPublic } from "@/types";
 
 export function normText(value?: string | null): string {
   return (value || "")
@@ -210,7 +210,7 @@ export function isRejectedColumnTitle(title?: string | null): boolean {
 }
 
 export function isQaColumnTitle(title?: string | null): boolean {
-  return /aguardando\s*test|pronto\s*para\s*test|em\s*test/i.test(
+  return /aguardando\s*test|pronto\s*para\s*test|para\s*test|em\s*test|homolog|\bqa\b/i.test(
     normText(title)
   );
 }
@@ -220,9 +220,56 @@ export function isApprovedColumnTitle(title?: string | null): boolean {
 }
 
 export function isDevColumnTitle(title?: string | null): boolean {
-  return /desenvolv|a\s*fazer|code\s*review|refinamento|doing|todo/i.test(
+  return /desenvolv|a\s*fazer|code\s*review|refinamento|doing|todo|novo|new|active|backlog|em\s*andamento|progresso|correcao|ajuste/i.test(
     normText(title)
   );
+}
+
+export function isQaRoleUser(
+  user?: Pick<QaUserPublic, "job_title"> | null
+): boolean {
+  const title = (user?.job_title || "").trim();
+  if (!title) return false;
+  return /\bqa\b/i.test(title);
+}
+
+export function isCardLinkedToUser(params: {
+  card: QaBoardCard;
+  user: QaUserPublic | null;
+  linkedDeveloperIds: string[];
+  columnTitle?: string | null;
+}): boolean {
+  const { card, user, linkedDeveloperIds, columnTitle } = params;
+  if (card.developer_id && linkedDeveloperIds.includes(card.developer_id)) {
+    return true;
+  }
+  if (!user) return false;
+
+  const userEmail = (user.email || "").trim().toLowerCase();
+  const userNormName = normText(user.full_name);
+  const qaEmail = (card.qa_responsible_email || "").trim().toLowerCase();
+  const qaNormName = normText(card.qa_responsible_name);
+
+  if (userEmail && qaEmail && qaEmail === userEmail) {
+    return true;
+  }
+  if (userNormName && qaNormName && qaNormName === userNormName) {
+    return true;
+  }
+
+  // Fila livre do time de QA: cards em colunas de QA sem responsável QA atribuído
+  if (
+    isQaRoleUser(user) &&
+    !isApprovedColumnTitle(columnTitle) &&
+    !isRejectedColumnTitle(columnTitle) &&
+    isQaColumnTitle(columnTitle) &&
+    !qaEmail &&
+    !qaNormName
+  ) {
+    return true;
+  }
+
+  return false;
 }
 
 export function getInitials(name?: string | null): string {

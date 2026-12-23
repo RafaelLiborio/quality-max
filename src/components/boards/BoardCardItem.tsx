@@ -210,7 +210,7 @@ export const BoardCardItem = React.memo(function BoardCardItem({
         }
       }}
       className={cn(
-        "group cursor-grab bg-[var(--gmax-surface)] transition-all duration-200 select-none active:cursor-grabbing",
+        "group cursor-grab bg-[var(--gmax-surface)] transition-[transform,border-color,box-shadow,opacity] duration-200 select-none active:cursor-grabbing",
         "[content-visibility:auto] [contain-intrinsic-size:auto_220px]",
         "hover:-translate-y-0.5 hover:border-[var(--gmax-blue)]/65 hover:shadow-md",
         isDragging && "scale-[0.97] opacity-45"
@@ -287,11 +287,11 @@ export const BoardCardItem = React.memo(function BoardCardItem({
 
           {/* Title & concise description */}
           <div className="space-y-1.5">
-            <h4 className="line-clamp-2 text-[13.5px] font-semibold leading-snug text-[var(--gmax-text)] transition-colors group-hover:text-[var(--gmax-blue)]">
+            <h4 className="line-clamp-2 break-words text-[13.5px] font-semibold leading-snug text-[var(--gmax-text)] transition-colors group-hover:text-[var(--gmax-blue)]">
               {card.title}
             </h4>
             {plainDescription && (
-              <p className="line-clamp-2 text-xs leading-relaxed text-[var(--gmax-text-muted)]">
+              <p className="line-clamp-2 break-words text-xs leading-relaxed text-[var(--gmax-text-muted)]">
                 {plainDescription}
               </p>
             )}

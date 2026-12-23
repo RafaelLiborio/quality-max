@@ -24,6 +24,7 @@ import {
   Trash2,
   Tv,
 } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/ConfirmDialog";
 import { useQa } from "@/context/QaContext";
 import { createDevice, deleteDevice, updateDevice } from "@/lib/qa-api";
 import type { QaDevice, QaDeviceCategory } from "@/lib/types";
@@ -105,6 +106,8 @@ export default function DispositivosPage() {
   const [icon, setIcon] = useState("monitor");
   const [active, setActive] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [deleteTarget, setDeleteTarget] = useState<QaDevice | null>(null);
+  const [deleting, setDeleting] = useState(false);
 
   const activeTabMeta =
     CATEGORY_TABS.find((t) => t.id === activeCategory) ?? CATEGORY_TABS[0];
@@ -148,7 +151,12 @@ export default function DispositivosPage() {
     setDescription(item.description || "");
     setIcon(item.icon || "monitor");
     setActive(item.active);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    const scroller = document.getElementById("qa-main-scroll");
+    if (scroller) {
+      scroller.scrollTo({ top: 0, behavior: "smooth" });
+    } else {
+      window.scrollTo({ top: 0, behavior: "smooth" });
+    }
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -209,33 +217,38 @@ export default function DispositivosPage() {
     }
   };
 
-  const handleDelete = async (item: QaDevice) => {
+  const handleConfirmDelete = async () => {
+    if (!deleteTarget || deleting) return;
+    setDeleting(true);
     try {
-      await deleteDevice(item.id);
+      await deleteDevice(deleteTarget.id);
       await refreshDevices();
-      if (editingId === item.id) resetForm();
-      notify(`"${item.name}" removido.`);
+      if (editingId === deleteTarget.id) resetForm();
+      notify(`"${deleteTarget.name}" removido.`);
+      setDeleteTarget(null);
     } catch (err) {
       notify(
         err instanceof Error ? err.message : "Erro ao excluir item.",
         "error"
       );
+    } finally {
+      setDeleting(false);
     }
   };
 
   return (
-    <div className="mx-auto max-w-5xl space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
-        <div className="flex items-center gap-3.5">
-          <div className="flex h-12 w-12 items-center justify-center rounded-2xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
+    <div className="mx-auto max-w-5xl space-y-6 pb-8">
+      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs sm:p-6">
+        <div className="flex min-w-0 items-start gap-3.5 sm:items-center">
+          <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
             <MonitorSmartphone className="h-6 w-6" />
           </div>
-          <div>
-            <h1 className="text-2xl font-extrabold text-[var(--gmax-text)]">
+          <div className="min-w-0">
+            <h1 className="text-lg font-extrabold text-[var(--gmax-text)] sm:text-xl">
               Cadastro de Dispositivos &amp; Ambiente QA
             </h1>
-            <p className="text-sm text-[var(--gmax-text-muted)]">
-              Cadastre dispositivos (tipos de tela), navegadores e sistemas que aparecem automaticamente nos campos select do{" "}
+            <p className="mt-0.5 text-xs text-[var(--gmax-text-muted)] sm:text-sm">
+              Cadastre dispositivos (tipos de tela), navegadores e sistemas exibidos nos selects de{" "}
               <strong>Ambiente de Teste &amp; Checklists</strong> dos cards e das telas.
             </p>
           </div>
@@ -367,6 +380,8 @@ export default function DispositivosPage() {
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t pt-4">
           <button
             type="button"
+            role="switch"
+            aria-checked={active}
             onClick={() => setActive((v) => !v)}
             className="inline-flex items-center gap-3 text-sm font-medium text-[var(--gmax-text)]"
           >
@@ -457,6 +472,7 @@ export default function DispositivosPage() {
               <button
                 type="button"
                 onClick={() => startEdit(item)}
+                aria-label={`Editar ${item.name}`}
                 title="Editar"
                 className="rounded-lg p-2 text-[var(--gmax-text-muted)] hover:bg-[var(--gmax-surface-muted)] hover:text-[var(--gmax-blue)]"
               >
@@ -464,7 +480,8 @@ export default function DispositivosPage() {
               </button>
               <button
                 type="button"
-                onClick={() => void handleDelete(item)}
+                onClick={() => setDeleteTarget(item)}
+                aria-label={`Excluir ${item.name}`}
                 title="Excluir"
                 className="rounded-lg p-2 text-[var(--gmax-text-muted)] hover:bg-rose-50 hover:text-rose-600 dark:hover:bg-rose-950/60"
               >
@@ -480,6 +497,30 @@ export default function DispositivosPage() {
           </div>
         )}
       </section>
+
+      <ConfirmDialog
+        open={Boolean(deleteTarget)}
+        variant="danger"
+        title="Excluir item"
+        confirmLabel="Excluir"
+        cancelLabel="Cancelar"
+        loading={deleting}
+        onCancel={() => {
+          if (!deleting) setDeleteTarget(null);
+        }}
+        onConfirm={handleConfirmDelete}
+        description={
+          deleteTarget ? (
+            <p>
+              Tem certeza que deseja excluir{" "}
+              <strong className="text-[var(--gmax-text)]">
+                {deleteTarget.name}
+              </strong>
+              ? Esta ação não pode ser desfeita.
+            </p>
+          ) : null
+        }
+      />
     </div>
   );
 }

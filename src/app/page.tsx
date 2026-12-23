@@ -1,6 +1,14 @@
 "use client";
 
 import React, { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
+import {
+  ArrowUpRight,
+  History,
+  SquareKanban,
+  TrendingUp,
+  UserCheck,
+} from "lucide-react";
 import { QualityMaxWordmark } from "@/components/brand/QualityMaxLogo";
 import {
   DashboardCardsDrilldownModal,
@@ -31,12 +39,73 @@ import {
 import { isQaRoleUser, type QaBoardCard, type QaBoardColumn } from "@/lib/types";
 
 function StandardHomeView() {
+  const { currentUser } = useQa();
+  const firstName = currentUser?.full_name?.trim().split(/\s+/)[0] || "usuário";
+  const shortcuts = [
+    {
+      href: "/boards",
+      title: "Boards QA & Bugs",
+      description: "Acompanhe cards, bugs vinculados e atualizações da equipe.",
+      icon: SquareKanban,
+    },
+    {
+      href: "/progressao",
+      title: "Progressão de telas",
+      description: "Consulte o estágio de prontidão dos módulos do ERP.",
+      icon: TrendingUp,
+    },
+    {
+      href: "/historico",
+      title: "Histórico Geral",
+      description: "Revise entregas anteriores, registros e cards arquivados.",
+      icon: History,
+    },
+    {
+      href: "/users",
+      title: "Meu Perfil & Users",
+      description: "Ajuste tema, cor, foto de perfil e preferências da conta.",
+      icon: UserCheck,
+    },
+  ];
+
   return (
-    <div className="flex min-h-full w-full items-center justify-center px-4 py-12">
-      <QualityMaxWordmark
-        size="xl"
-        className="max-w-full justify-center"
-      />
+    <div className="mx-auto flex min-h-full w-full max-w-3xl flex-col items-center justify-center gap-7 px-4 py-10">
+      <div className="flex flex-col items-center gap-3 text-center">
+        <QualityMaxWordmark size="lg" className="max-w-full justify-center" />
+        <p className="text-sm text-[var(--gmax-text-muted)]">
+          Bem-vindo,{" "}
+          <strong className="text-[var(--gmax-text)]">{firstName}</strong>.
+          Escolha um atalho abaixo para começar.
+        </p>
+      </div>
+
+      <div className="grid w-full grid-cols-1 gap-4 sm:grid-cols-2">
+        {shortcuts.map((item) => {
+          const Icon = item.icon;
+          return (
+            <Link
+              key={item.href}
+              href={item.href}
+              className="group flex flex-col justify-between gap-4 rounded-2xl border bg-[var(--gmax-surface)] p-5 shadow-xs transition-[transform,border-color,box-shadow] duration-150 hover:-translate-y-0.5 hover:border-[var(--gmax-blue)]/60 hover:shadow-md"
+            >
+              <div className="flex items-start justify-between gap-3">
+                <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[var(--gmax-blue-soft)] text-[var(--gmax-blue)]">
+                  <Icon className="h-5 w-5" />
+                </span>
+                <ArrowUpRight className="h-4 w-4 shrink-0 text-[var(--gmax-text-muted)] transition-transform group-hover:translate-x-0.5 group-hover:-translate-y-0.5 group-hover:text-[var(--gmax-blue)]" />
+              </div>
+              <div>
+                <h2 className="text-sm font-extrabold text-[var(--gmax-text)] group-hover:text-[var(--gmax-blue)]">
+                  {item.title}
+                </h2>
+                <p className="mt-1 text-xs leading-relaxed text-[var(--gmax-text-muted)]">
+                  {item.description}
+                </p>
+              </div>
+            </Link>
+          );
+        })}
+      </div>
     </div>
   );
 }

@@ -139,6 +139,11 @@ html.dark[data-accent="slate"] {
     border-color: color-mix(in oklab, var(--gmax-blue) 45%, var(--gmax-border));
   }
 
+  :where(button, a, input, textarea, select, [tabindex]):focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--gmax-blue) 70%, transparent);
+    outline-offset: 2px;
+  }
+
   input:-webkit-autofill,
   input:-webkit-autofill:hover,
   input:-webkit-autofill:focus,
@@ -151,6 +156,11 @@ html.dark[data-accent="slate"] {
 }
 
 /* Custom thin scrollbars */
+.qa-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(100, 110, 130, 0.3) transparent;
+}
+
 .qa-scroll::-webkit-scrollbar {
   width: 6px;
   height: 6px;
@@ -170,6 +180,10 @@ html.dark[data-accent="slate"] {
 }
 
 /* Rail scrollbar hidden */
+.qa-rail-scroll {
+  scrollbar-width: none;
+}
+
 .qa-rail-scroll::-webkit-scrollbar {
   width: 0px;
   height: 0px;
@@ -351,6 +365,12 @@ html.dark[data-accent="slate"] {
 .qa-aurora-orb-slow {
   animation: qa-aurora-float-slow 22s ease-in-out infinite;
   will-change: transform;
+}
+
+html.theme-switching *,
+html.theme-switching *::before,
+html.theme-switching *::after {
+  transition: none !important;
 }
 
 @media (prefers-reduced-motion: reduce) {

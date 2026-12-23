@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useEffect, useRef } from "react";
+import React, { useEffect, useId, useRef } from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { AlertTriangle, Loader2, Trash2, X } from "lucide-react";
 import { cn } from "@/lib/utils";
@@ -29,14 +29,28 @@ export function ConfirmDialog({
   onCancel,
 }: ConfirmDialogProps) {
   const backdropMouseDownRef = useRef(false);
+  const cancelBtnRef = useRef<HTMLButtonElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
+  const titleId = useId();
 
   useEffect(() => {
     if (!open) return;
+    previousFocusRef.current =
+      document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+    const focusTimer = window.setTimeout(() => {
+      cancelBtnRef.current?.focus();
+    }, 10);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && !loading) onCancel();
     };
     window.addEventListener("keydown", onKeyDown);
-    return () => window.removeEventListener("keydown", onKeyDown);
+    return () => {
+      window.clearTimeout(focusTimer);
+      window.removeEventListener("keydown", onKeyDown);
+      previousFocusRef.current?.focus?.();
+    };
   }, [open, loading, onCancel]);
 
   const accentBar =
@@ -92,6 +106,7 @@ export function ConfirmDialog({
           <motion.div
             role="alertdialog"
             aria-modal="true"
+            aria-labelledby={titleId}
             initial={{ opacity: 0, scale: 0.95, y: 10 }}
             animate={{ opacity: 1, scale: 1, y: 0 }}
             exit={{ opacity: 0, scale: 0.95, y: 10 }}
@@ -117,7 +132,10 @@ export function ConfirmDialog({
                     )}
                   </div>
                   <div className="min-w-0">
-                    <h3 className="text-base font-extrabold text-[var(--gmax-text)]">
+                    <h3
+                      id={titleId}
+                      className="text-base font-extrabold text-[var(--gmax-text)]"
+                    >
                       {title}
                     </h3>
                     <div className="mt-1.5 text-xs leading-relaxed text-[var(--gmax-text-muted)] sm:text-[13px]">
@@ -127,6 +145,7 @@ export function ConfirmDialog({
                 </div>
 
                 <button
+                  ref={cancelBtnRef}
                   type="button"
                   disabled={loading}
                   onClick={onCancel}
@@ -139,6 +158,7 @@ export function ConfirmDialog({
 
               <div className="mt-6 flex flex-wrap items-center justify-end gap-2.5 border-t pt-4">
                 <button
+                  ref={cancelBtnRef}
                   type="button"
                   disabled={loading}
                   onClick={onCancel}

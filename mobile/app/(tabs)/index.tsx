@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from "react";
+import React, { useCallback, useMemo, useState } from "react";
 import { useRouter } from "expo-router";
 import {
   RefreshControl,
@@ -18,10 +18,14 @@ import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
 import {
   isApprovedColumnTitle,
+  isCardLinkedToUser,
   isDevColumnTitle,
   isQaColumnTitle,
+  isQaRoleUser,
   isRejectedColumnTitle,
 } from "@/utils/text";
+
+type ScopeMode = "auto" | "mine" | "all";
 
 export default function HomeScreen() {
   const router = useRouter();
@@ -37,6 +41,7 @@ export default function HomeScreen() {
     error,
     refreshAll,
   } = useData();
+  const [scopeMode, setScopeMode] = useState<ScopeMode>("auto");
 
   const handleOpenCard = useCallback(
     (cardId: string) => {
@@ -54,12 +59,29 @@ export default function HomeScreen() {
     [developers]
   );
 
-  const myCards = useMemo(() => {
-    if (linkedDeveloperIds.length === 0) return cards;
-    return cards.filter(
-      (c) => c.developer_id && linkedDeveloperIds.includes(c.developer_id)
+  const isQaUser = isQaRoleUser(user);
+
+  const linkedCards = useMemo(() => {
+    return cards.filter((c) =>
+      isCardLinkedToUser({
+        card: c,
+        user,
+        linkedDeveloperIds,
+        columnTitle: colMap.get(c.column_id)?.title,
+      })
     );
-  }, [cards, linkedDeveloperIds]);
+  }, [cards, user, linkedDeveloperIds, colMap]);
+
+  const effectiveScope: "mine" | "all" =
+    scopeMode === "all"
+      ? "all"
+      : scopeMode === "mine"
+        ? "mine"
+        : linkedCards.length > 0
+          ? "mine"
+          : "all";
+
+  const myCards = effectiveScope === "mine" ? linkedCards : cards;
 
   const metrics = useMemo(() => {
     let bugs = 0;
@@ -72,7 +94,7 @@ export default function HomeScreen() {
         bugs += 1;
       } else if (isQaColumnTitle(col?.title)) {
         inQa += 1;
-      } else if (isDevColumnTitle(col?.title)) {
+      } else {
         inDev += 1;
       }
     }
@@ -86,8 +108,18 @@ export default function HomeScreen() {
         if (isApprovedColumnTitle(col?.title) || col?.is_done) return false;
         const isRej = isRejectedColumnTitle(col?.title);
         const hasBugs = (c.child_bugs?.length ?? 0) > 0;
+        const isHighQa =
+          isQaUser &&
+          isQaColumnTitle(col?.title) &&
+          (Boolean(c.due_date) ||
+            c.priority === "critica" ||
+            c.priority === "alta");
         return (
-          c.work_item_type === "bug" || isRej || hasBugs || Boolean(c.due_date)
+          c.work_item_type === "bug" ||
+          isRej ||
+          hasBugs ||
+          Boolean(c.due_date) ||
+          isHighQa
         );
       })
       .sort((a, b) => {
@@ -103,7 +135,55 @@ export default function HomeScreen() {
         );
       })
       .slice(0, 8);
-  }, [myCards, colMap]);
+  }, [myCards, colMap, isQaUser]);
+
+  const activeDemandCards = useMemo(() => {
+    const urgentIds = new Set(urgentCards.map((c) => c.id));
+    return myCards
+      .filter((c) => {
+        if (urgentIds.has(c.id)) return false;
+        const col = colMap.get(c.column_id);
+        return !isApprovedColumnTitle(col?.title) && !col?.is_done;
+      })
+      .sort((a, b) => {
+        const aTitle = colMap.get(a.column_id)?.title;
+        const bTitle = colMap.get(b.column_id)?.title;
+        const aRank = isQaUser
+          ? isQaColumnTitle(aTitle)
+            ? 0
+            : isDevColumnTitle(aTitle)
+              ? 1
+              : 2
+          : isDevColumnTitle(aTitle)
+            ? 0
+            : isQaColumnTitle(aTitle)
+              ? 1
+              : 2;
+        const bRank = isQaUser
+          ? isQaColumnTitle(bTitle)
+            ? 0
+            : isDevColumnTitle(bTitle)
+              ? 1
+              : 2
+          : isDevColumnTitle(bTitle)
+            ? 0
+            : isQaColumnTitle(bTitle)
+              ? 1
+              : 2;
+        if (aRank !== bRank) return aRank - bRank;
+        return (
+          new Date(b.updated_at).getTime() - new Date(a.updated_at).getTime()
+        );
+      })
+      .slice(0, 8);
+  }, [myCards, urgentCards, colMap, isQaUser]);
+
+  const scopeSubtitle =
+    effectiveScope === "all"
+      ? "Visão geral do board"
+      : isQaUser
+        ? "Suas demandas QA & Dev"
+        : "Suas demandas vinculadas";
 
   const firstName = (user?.full_name || "Dev").trim().split(/\s+/)[0];
 
@@ -146,11 +226,71 @@ export default function HomeScreen() {
               Olá, {firstName}
             </Text>
             <Text style={[styles.roleText, { color: palette.textMuted }]}>
-              {user?.job_title || "Desenvolvedor"}
-              {linkedDeveloperIds.length === 0
-                ? " • Exibindo todos os cards (vincule seu usuário em Desenvolvedores para filtrar os seus)"
-                : " • Suas demandas vinculadas"}
+              {user?.job_title || "Desenvolvedor"} • {scopeSubtitle}
             </Text>
+            {cards.length > 0 && (
+              <View style={styles.scopeRow}>
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => setScopeMode("mine")}
+                  style={[
+                    styles.scopePill,
+                    {
+                      backgroundColor:
+                        effectiveScope === "mine"
+                          ? palette.brand
+                          : palette.glassFill,
+                      borderColor:
+                        effectiveScope === "mine"
+                          ? palette.brand
+                          : palette.glassBorder,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.scopePillText,
+                      {
+                        color:
+                          effectiveScope === "mine" ? "#ffffff" : palette.text,
+                      },
+                    ]}
+                  >
+                    Minhas ({linkedCards.length})
+                  </Text>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  activeOpacity={0.85}
+                  onPress={() => setScopeMode("all")}
+                  style={[
+                    styles.scopePill,
+                    {
+                      backgroundColor:
+                        effectiveScope === "all"
+                          ? palette.brand
+                          : palette.glassFill,
+                      borderColor:
+                        effectiveScope === "all"
+                          ? palette.brand
+                          : palette.glassBorder,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.scopePillText,
+                      {
+                        color:
+                          effectiveScope === "all" ? "#ffffff" : palette.text,
+                      },
+                    ]}
+                  >
+                    Todas ({cards.length})
+                  </Text>
+                </TouchableOpacity>
+              </View>
+            )}
           </View>
 
           {error ? (
@@ -246,7 +386,9 @@ export default function HomeScreen() {
                 Tudo em dia por aqui
               </Text>
               <Text style={[styles.emptySubtitle, { color: palette.textMuted }]}>
-                Nenhum bug aberto ou reprovação pendente no momento.
+                {activeDemandCards.length > 0
+                  ? "Nenhum bug ou reprovação urgente. Veja suas demandas ativas abaixo."
+                  : "Nenhum bug aberto ou reprovação pendente no momento."}
               </Text>
             </GlassSurface>
           ) : (
@@ -265,6 +407,36 @@ export default function HomeScreen() {
                 />
               ))}
             </View>
+          )}
+
+          {activeDemandCards.length > 0 && (
+            <>
+              <View style={styles.sectionHeader}>
+                <Text style={[styles.sectionTitle, { color: palette.text }]}>
+                  Demandas Ativas
+                </Text>
+                <TouchableOpacity onPress={() => router.push("/(tabs)/board")}>
+                  <Text style={[styles.sectionAction, { color: palette.brand }]}>
+                    Ver todas
+                  </Text>
+                </TouchableOpacity>
+              </View>
+              <View style={styles.list}>
+                {activeDemandCards.map((card) => (
+                  <BoardCardItem
+                    key={card.id}
+                    card={card}
+                    meta={cardMetaMap.get(card.id)}
+                    column={colMap.get(card.column_id)}
+                    developer={
+                      card.developer_id ? devMap.get(card.developer_id) : undefined
+                    }
+                    showColumnPill
+                    onPressCard={handleOpenCard}
+                  />
+                ))}
+              </View>
+            </>
           )}
         </ScrollView>
       </SafeAreaView>
@@ -319,6 +491,21 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "500",
     lineHeight: 18,
+  },
+  scopeRow: {
+    flexDirection: "row",
+    gap: 8,
+    marginTop: 6,
+  },
+  scopePill: {
+    borderRadius: 999,
+    borderWidth: 1,
+    paddingHorizontal: 13,
+    paddingVertical: 6,
+  },
+  scopePillText: {
+    fontSize: 12.5,
+    fontWeight: "700",
   },
   errorBanner: {
     padding: 12,

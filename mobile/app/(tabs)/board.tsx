@@ -24,13 +24,13 @@ import { LiquidBackground } from "@/components/LiquidBackground";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
 import type { QaBoardCard } from "@/types";
-import { normText } from "@/utils/text";
+import { isCardLinkedToUser, isQaRoleUser, normText } from "@/utils/text";
 
 const ALL_COLUMNS_ID = "__ALL__";
 
 export default function BoardScreen() {
   const router = useRouter();
-  const { palette } = useAuth();
+  const { palette, user } = useAuth();
   const {
     columns,
     cards,
@@ -57,12 +57,19 @@ export default function BoardScreen() {
     [columns]
   );
 
+  const canFilterMine = linkedDeveloperIds.length > 0 || isQaRoleUser(user);
+
   const scopeCards = useMemo(() => {
-    if (!onlyMine || linkedDeveloperIds.length === 0) return cards;
-    return cards.filter(
-      (c) => c.developer_id && linkedDeveloperIds.includes(c.developer_id)
+    if (!onlyMine || !canFilterMine) return cards;
+    return cards.filter((c) =>
+      isCardLinkedToUser({
+        card: c,
+        user,
+        linkedDeveloperIds,
+        columnTitle: colMap.get(c.column_id)?.title,
+      })
     );
-  }, [cards, onlyMine, linkedDeveloperIds]);
+  }, [cards, onlyMine, canFilterMine, user, linkedDeveloperIds, colMap]);
 
   const countByCol = useMemo(() => {
     const map = new Map<string, number>();
@@ -134,7 +141,7 @@ export default function BoardScreen() {
               {filteredCards.length} card(s) exibido(s)
             </Text>
           </View>
-          {linkedDeveloperIds.length > 0 && (
+          {canFilterMine && (
             <TouchableOpacity
               activeOpacity={0.85}
               onPress={() => setOnlyMine((v) => !v)}
