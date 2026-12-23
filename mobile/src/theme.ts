@@ -1,8 +1,114 @@
-import { Platform } from "react-native";
-import type { QaUserThemeMode } from "@/types";
+import type { QaUserAccentColor, QaUserThemeMode } from "@/types";
+
+export interface AccentPreset {
+  id: QaUserAccentColor;
+  label: string;
+  swatch: string;
+  light: {
+    brand: string;
+    brandHover: string;
+    brandSoft: string;
+    railBg: string;
+    brandGradient: [string, string];
+  };
+  dark: {
+    brand: string;
+    brandHover: string;
+    brandSoft: string;
+    railBg: string;
+    brandGradient: [string, string];
+  };
+}
+
+export const ACCENT_PRESETS: AccentPreset[] = [
+  {
+    id: "purple",
+    label: "Roxo GMax",
+    swatch: "#4c38ab",
+    light: {
+      brand: "#4c38ab",
+      brandHover: "#3d2b8f",
+      brandSoft: "rgba(76, 56, 171, 0.11)",
+      railBg: "#4c38ab",
+      brandGradient: ["#5b45c7", "#4c38ab"],
+    },
+    dark: {
+      brand: "#8b78f6",
+      brandHover: "#a293f9",
+      brandSoft: "rgba(139, 120, 246, 0.18)",
+      railBg: "#271d54",
+      brandGradient: ["#8b78f6", "#6b57e0"],
+    },
+  },
+  {
+    id: "blue",
+    label: "Azul GerenteMax",
+    swatch: "#0052a5",
+    light: {
+      brand: "#0052a5",
+      brandHover: "#003f82",
+      brandSoft: "rgba(0, 82, 165, 0.11)",
+      railBg: "#0052a5",
+      brandGradient: ["#0066cc", "#0052a5"],
+    },
+    dark: {
+      brand: "#3b93ec",
+      brandHover: "#60a5fa",
+      brandSoft: "rgba(59, 147, 236, 0.18)",
+      railBg: "#123458",
+      brandGradient: ["#3b93ec", "#1d74d1"],
+    },
+  },
+  {
+    id: "emerald",
+    label: "Esmeralda",
+    swatch: "#059669",
+    light: {
+      brand: "#059669",
+      brandHover: "#047857",
+      brandSoft: "rgba(5, 150, 105, 0.11)",
+      railBg: "#059669",
+      brandGradient: ["#10b981", "#059669"],
+    },
+    dark: {
+      brand: "#34d399",
+      brandHover: "#6ee7b7",
+      brandSoft: "rgba(52, 211, 153, 0.18)",
+      railBg: "#0e3c2f",
+      brandGradient: ["#34d399", "#10b981"],
+    },
+  },
+  {
+    id: "slate",
+    label: "Grafite",
+    swatch: "#334155",
+    light: {
+      brand: "#334155",
+      brandHover: "#1e293b",
+      brandSoft: "rgba(51, 65, 85, 0.11)",
+      railBg: "#334155",
+      brandGradient: ["#475569", "#334155"],
+    },
+    dark: {
+      brand: "#94a3b8",
+      brandHover: "#cbd5e1",
+      brandSoft: "rgba(148, 163, 184, 0.18)",
+      railBg: "#27303f",
+      brandGradient: ["#94a3b8", "#64748b"],
+    },
+  },
+];
+
+export function normalizeAccentColor(value?: string | null): QaUserAccentColor {
+  if (value === "blue" || value === "emerald" || value === "slate") {
+    return value;
+  }
+  return "purple";
+}
 
 export interface ThemePalette {
   mode: QaUserThemeMode;
+  accent: QaUserAccentColor;
   bg: string;
   surface: string;
   surfaceMuted: string;
@@ -25,7 +131,7 @@ export interface ThemePalette {
   sky: string;
   skySoft: string;
   skyText: string;
-  // Liquid Glass aesthetic tokens
+  // Backward-compatible visual tokens mapped to crisp Quality Max Web surfaces
   bgGradient: [string, string, string];
   orbPrimary: string;
   orbSecondary: string;
@@ -39,100 +145,93 @@ export interface ThemePalette {
   brandGradient: [string, string];
 }
 
-export const LIGHT_THEME: ThemePalette = {
-  mode: "light",
-  bg: "#f0f2fb",
-  surface: "rgba(255, 255, 255, 0.72)",
-  surfaceMuted: "rgba(241, 244, 252, 0.68)",
-  border: "rgba(255, 255, 255, 0.85)",
-  text: "#151722",
-  textMuted: "#5a647a",
-  brand: "#4c38ab",
-  brandHover: "#3d2b8f",
-  brandSoft: "rgba(76, 56, 171, 0.13)",
-  railBg: "#4c38ab",
+const LIGHT_BASE = {
+  mode: "light" as const,
+  bg: "#f6f7f9",
+  surface: "#ffffff",
+  surfaceMuted: "#f1f4f9",
+  border: "#e2e7f0",
+  text: "#181a20",
+  textMuted: "#646e82",
   danger: "#e11d48",
-  dangerSoft: "rgba(225, 29, 72, 0.12)",
+  dangerSoft: "rgba(225, 29, 72, 0.10)",
   dangerText: "#be123c",
   warning: "#d97706",
-  warningSoft: "rgba(217, 119, 6, 0.13)",
+  warningSoft: "rgba(217, 119, 6, 0.11)",
   warningText: "#b45309",
   success: "#059669",
-  successSoft: "rgba(5, 150, 105, 0.12)",
+  successSoft: "rgba(5, 150, 105, 0.10)",
   successText: "#047857",
   sky: "#0284c7",
-  skySoft: "rgba(2, 132, 199, 0.12)",
+  skySoft: "rgba(2, 132, 199, 0.10)",
   skyText: "#0369a1",
-  bgGradient: ["#ece9fc", "#f4f6fc", "#e6eefb"],
-  orbPrimary: "rgba(108, 86, 224, 0.24)",
-  orbSecondary: "rgba(56, 189, 248, 0.22)",
-  orbAccent: "rgba(192, 132, 252, 0.20)",
-  glassFill:
-    Platform.OS === "android"
-      ? "rgba(255, 255, 255, 0.78)"
-      : "rgba(255, 255, 255, 0.64)",
-  glassFillStrong:
-    Platform.OS === "android"
-      ? "rgba(255, 255, 255, 0.92)"
-      : "rgba(255, 255, 255, 0.84)",
-  glassBorder: "rgba(255, 255, 255, 0.88)",
-  glassHighlight: "rgba(255, 255, 255, 0.96)",
-  glassSheen: [
-    "rgba(255, 255, 255, 0.65)",
-    "rgba(255, 255, 255, 0.12)",
-    "rgba(255, 255, 255, 0.34)",
+  bgGradient: ["#f6f7f9", "#f6f7f9", "#f6f7f9"] as [string, string, string],
+  orbPrimary: "transparent",
+  orbSecondary: "transparent",
+  orbAccent: "transparent",
+  glassFill: "#ffffff",
+  glassFillStrong: "#ffffff",
+  glassBorder: "#e2e7f0",
+  glassHighlight: "transparent",
+  glassSheen: ["transparent", "transparent", "transparent"] as [
+    string,
+    string,
+    string,
   ],
-  glassShadow: "rgba(38, 30, 96, 0.10)",
-  brandGradient: ["#5d47cb", "#3e2b9b"],
+  glassShadow: "rgba(15, 23, 42, 0.06)",
 };
 
-export const DARK_THEME: ThemePalette = {
-  mode: "dark",
-  bg: "#0d0f17",
-  surface: "rgba(27, 31, 45, 0.66)",
-  surfaceMuted: "rgba(38, 44, 62, 0.64)",
-  border: "rgba(255, 255, 255, 0.14)",
-  text: "#f4f6fb",
-  textMuted: "#a4aec2",
-  brand: "#8b78f6",
-  brandHover: "#a293f9",
-  brandSoft: "rgba(139, 120, 246, 0.20)",
-  railBg: "#271d54",
+const DARK_BASE = {
+  mode: "dark" as const,
+  bg: "#12141a",
+  surface: "#1b1e27",
+  surfaceMuted: "#242834",
+  border: "#2e3445",
+  text: "#f3f5f9",
+  textMuted: "#98a2b3",
   danger: "#fb7185",
-  dangerSoft: "rgba(251, 113, 133, 0.18)",
+  dangerSoft: "rgba(251, 113, 133, 0.16)",
   dangerText: "#fda4af",
   warning: "#fbbf24",
-  warningSoft: "rgba(251, 191, 36, 0.18)",
+  warningSoft: "rgba(251, 191, 36, 0.16)",
   warningText: "#fcd34d",
   success: "#34d399",
-  successSoft: "rgba(52, 211, 153, 0.18)",
+  successSoft: "rgba(52, 211, 153, 0.16)",
   successText: "#6ee7b7",
   sky: "#38bdf8",
-  skySoft: "rgba(56, 189, 248, 0.18)",
+  skySoft: "rgba(56, 189, 248, 0.16)",
   skyText: "#7dd3fc",
-  bgGradient: ["#121024", "#0e131f", "#141827"],
-  orbPrimary: "rgba(139, 120, 246, 0.26)",
-  orbSecondary: "rgba(56, 189, 248, 0.18)",
-  orbAccent: "rgba(168, 85, 247, 0.18)",
-  glassFill:
-    Platform.OS === "android"
-      ? "rgba(27, 32, 48, 0.78)"
-      : "rgba(27, 32, 46, 0.62)",
-  glassFillStrong:
-    Platform.OS === "android"
-      ? "rgba(22, 26, 40, 0.92)"
-      : "rgba(24, 28, 42, 0.84)",
-  glassBorder: "rgba(255, 255, 255, 0.16)",
-  glassHighlight: "rgba(255, 255, 255, 0.28)",
-  glassSheen: [
-    "rgba(255, 255, 255, 0.14)",
-    "rgba(255, 255, 255, 0.02)",
-    "rgba(255, 255, 255, 0.07)",
+  bgGradient: ["#12141a", "#12141a", "#12141a"] as [string, string, string],
+  orbPrimary: "transparent",
+  orbSecondary: "transparent",
+  orbAccent: "transparent",
+  glassFill: "#1b1e27",
+  glassFillStrong: "#1f2330",
+  glassBorder: "#2e3445",
+  glassHighlight: "transparent",
+  glassSheen: ["transparent", "transparent", "transparent"] as [
+    string,
+    string,
+    string,
   ],
-  glassShadow: "rgba(0, 0, 0, 0.45)",
-  brandGradient: ["#9583fb", "#5e48d2"],
+  glassShadow: "rgba(0, 0, 0, 0.40)",
 };
 
-export function getThemePalette(mode: QaUserThemeMode): ThemePalette {
-  return mode === "dark" ? DARK_THEME : LIGHT_THEME;
+export function getThemePalette(
+  mode: QaUserThemeMode,
+  accent: QaUserAccentColor = "purple"
+): ThemePalette {
+  const safeAccent = normalizeAccentColor(accent);
+  const preset =
+    ACCENT_PRESETS.find((p) => p.id === safeAccent) ?? ACCENT_PRESETS[0];
+  const base = mode === "dark" ? DARK_BASE : LIGHT_BASE;
+  const accentTokens = mode === "dark" ? preset.dark : preset.light;
+  return {
+    ...base,
+    accent: safeAccent,
+    ...accentTokens,
+  };
 }
+
+export const LIGHT_THEME: ThemePalette = getThemePalette("light", "purple");
+export const DARK_THEME: ThemePalette = getThemePalette("dark", "purple");

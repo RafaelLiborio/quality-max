@@ -4,15 +4,53 @@ import type {
   QaBoardCardMessage,
   QaBoardColumn,
   QaNotification,
+  QaUserAccentColor,
   QaUserPublic,
   QaUserThemeMode,
 } from "@/types";
 
+export class ApiError extends Error {
+  status: number;
+  isNetworkError: boolean;
+  isTimeout: boolean;
+
+  constructor(
+    message: string,
+    opts?: { status?: number; isNetworkError?: boolean; isTimeout?: boolean }
+  ) {
+    super(message);
+    this.name = "ApiError";
+    this.status = opts?.status ?? 0;
+    this.isNetworkError = Boolean(opts?.isNetworkError);
+    this.isTimeout = Boolean(opts?.isTimeout);
+  }
+}
+
+let unauthorizedHandler: (() => void) | null = null;
+
+export function setUnauthorizedHandler(fn: (() => void) | null): void {
+  unauthorizedHandler = fn;
+}
+
+const DEFAULT_TIMEOUT_MS = 20000;
+const UPLOAD_TIMEOUT_MS = 45000;
+
 async function requestJson<T>(
   path: string,
-  options: RequestInit & { token?: string | null } = {}
+  options: RequestInit & {
+    token?: string | null;
+    timeoutMs?: number;
+    skipUnauthorizedHandler?: boolean;
+  } = {}
 ): Promise<T> {
-  const { token, headers, ...rest } = options;
+  const {
+    token,
+    headers,
+    timeoutMs = DEFAULT_TIMEOUT_MS,
+    skipUnauthorizedHandler = false,
+    ...rest
+  } = options;
+
   const mergedHeaders = new Headers(headers);
   if (!mergedHeaders.has("Accept")) {
     mergedHeaders.set("Accept", "application/json");
@@ -28,17 +66,44 @@ async function requestJson<T>(
     mergedHeaders.set("Authorization", `Bearer ${token}`);
   }
 
-  const res = await fetch(`${API_BASE_URL}${path}`, {
-    ...rest,
-    headers: mergedHeaders,
-  });
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
+
+  let res: Response;
+  try {
+    res = await fetch(`${API_BASE_URL}${path}`, {
+      ...rest,
+      headers: mergedHeaders,
+      signal: controller.signal,
+    });
+  } catch (err) {
+    clearTimeout(timeoutId);
+    const isAbort =
+      err instanceof Error &&
+      (err.name === "AbortError" || /abort/i.test(err.message));
+    if (isAbort) {
+      throw new ApiError(
+        "O servidor demorou para responder. Verifique sua conexão e tente novamente.",
+        { isNetworkError: true, isTimeout: true }
+      );
+    }
+    throw new ApiError(
+      "Sem conexão com o servidor. Verifique sua internet e tente novamente.",
+      { isNetworkError: true }
+    );
+  } finally {
+    clearTimeout(timeoutId);
+  }
 
   const raw = await res.text();
   let parsed: Record<string, unknown> = {};
   try {
     parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
   } catch {
-    throw new Error(`Resposta inesperada do servidor (HTTP ${res.status}).`);
+    throw new ApiError(
+      `Resposta inesperada do servidor (HTTP ${res.status}).`,
+      { status: res.status }
+    );
   }
 
   if (!res.ok) {
@@ -46,7 +111,10 @@ async function requestJson<T>(
       typeof parsed.error === "string"
         ? parsed.error
         : `Erro na requisição (HTTP ${res.status}).`;
-    throw new Error(errMsg);
+    if (res.status === 401 && token && !skipUnauthorizedHandler) {
+      unauthorizedHandler?.();
+    }
+    throw new ApiError(errMsg, { status: res.status });
   }
 
   return parsed as T;
@@ -59,6 +127,7 @@ export async function loginMobile(params: {
 }): Promise<{ ok: true; user: QaUserPublic; token: string }> {
   return requestJson("/api/auth/login", {
     method: "POST",
+    skipUnauthorizedHandler: true,
     body: JSON.stringify({
       email: params.email,
       password: params.password,
@@ -74,6 +143,7 @@ export async function fetchMe(
   return requestJson("/api/auth/me", {
     method: "GET",
     token,
+    skipUnauthorizedHandler: true,
   });
 }
 
@@ -133,9 +203,32 @@ export async function markAllNotificationsRead(
   });
 }
 
+export async function clearReadNotificationsApi(
+  token: string
+): Promise<{ ok: true }> {
+  return requestJson("/api/notifications", {
+    method: "DELETE",
+    token,
+  });
+}
+
+export async function deleteNotificationApi(
+  token: string,
+  id: string
+): Promise<{ ok: true }> {
+  return requestJson(`/api/notifications?id=${encodeURIComponent(id)}`, {
+    method: "DELETE",
+    token,
+  });
+}
+
 export async function registerPushTokenApi(
   token: string,
-  payload: { expo_push_token: string; platform: "ios" | "android"; device_name: string }
+  payload: {
+    expo_push_token: string;
+    platform: "ios" | "android";
+    device_name: string;
+  }
 ): Promise<{ ok: true }> {
   return requestJson("/api/mobile/push-token", {
     method: "POST",
@@ -151,21 +244,34 @@ export async function removePushTokenApi(
   await requestJson("/api/mobile/push-token", {
     method: "DELETE",
     token,
+    skipUnauthorizedHandler: true,
     body: JSON.stringify(
       expoPushToken ? { expo_push_token: expoPushToken } : {}
     ),
   }).catch(() => {});
 }
 
-export async function updateThemePreferenceApi(
+export async function updateUserPreferencesApi(
   token: string,
-  themeMode: QaUserThemeMode
+  patch: {
+    theme_mode?: QaUserThemeMode;
+    accent_color?: QaUserAccentColor;
+    full_name?: string;
+    job_title?: string;
+  }
 ): Promise<{ ok: boolean; user?: QaUserPublic }> {
   return requestJson("/api/users/me", {
     method: "PATCH",
     token,
-    body: JSON.stringify({ theme_mode: themeMode }),
+    body: JSON.stringify(patch),
   });
+}
+
+export async function updateThemePreferenceApi(
+  token: string,
+  themeMode: QaUserThemeMode
+): Promise<{ ok: boolean; user?: QaUserPublic }> {
+  return updateUserPreferencesApi(token, { theme_mode: themeMode });
 }
 
 export async function sendTestPushApi(token: string): Promise<{
@@ -234,6 +340,7 @@ export async function sendCardChatAudio(
   return requestJson(`/api/boards/cards/${encodeURIComponent(cardId)}/chat`, {
     method: "POST",
     token,
+    timeoutMs: UPLOAD_TIMEOUT_MS,
     body: formData,
   });
 }

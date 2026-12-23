@@ -4,11 +4,9 @@ import {
   StyleSheet,
   Text,
   TouchableOpacity,
-  View,
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { LinearGradient } from "expo-linear-gradient";
 import { useAuth } from "@/context/AuthContext";
 
 interface LiquidButtonProps {
@@ -17,6 +15,8 @@ interface LiquidButtonProps {
   icon?: React.ReactNode;
   loading?: boolean;
   disabled?: boolean;
+  variant?: "primary" | "secondary" | "danger" | "ghost";
+  size?: "md" | "sm";
   style?: StyleProp<ViewStyle>;
 }
 
@@ -26,77 +26,109 @@ export const LiquidButton = memo(function LiquidButton({
   icon,
   loading = false,
   disabled = false,
+  variant = "primary",
+  size = "md",
   style,
 }: LiquidButtonProps) {
   const { palette } = useAuth();
   const isDisabled = disabled || loading;
 
+  const containerStyle: ViewStyle =
+    variant === "secondary"
+      ? {
+          backgroundColor: palette.surfaceMuted,
+          borderColor: palette.border,
+          borderWidth: 1,
+        }
+      : variant === "danger"
+        ? {
+            backgroundColor: palette.dangerSoft,
+            borderColor: palette.danger + "45",
+            borderWidth: 1,
+          }
+        : variant === "ghost"
+          ? {
+              backgroundColor: "transparent",
+              borderColor: "transparent",
+              borderWidth: 0,
+            }
+          : {
+              backgroundColor: palette.brand,
+              borderColor: palette.brand,
+              borderWidth: 1,
+            };
+
+  const textColor =
+    variant === "secondary"
+      ? palette.text
+      : variant === "danger"
+        ? palette.dangerText
+        : variant === "ghost"
+          ? palette.brand
+          : "#ffffff";
+
   return (
     <TouchableOpacity
-      activeOpacity={0.86}
+      activeOpacity={0.82}
       disabled={isDisabled}
       onPress={onPress}
+      accessibilityRole="button"
+      accessibilityLabel={label}
+      accessibilityState={{ disabled: isDisabled, busy: loading }}
       style={[
-        styles.outer,
-        {
-          shadowColor: palette.brand,
-          opacity: isDisabled ? 0.65 : 1,
-        },
+        styles.base,
+        size === "sm" ? styles.sizeSm : styles.sizeMd,
+        containerStyle,
+        { opacity: isDisabled ? 0.58 : 1 },
         style,
       ]}
     >
-      <LinearGradient
-        colors={palette.brandGradient}
-        start={{ x: 0, y: 0 }}
-        end={{ x: 1, y: 1 }}
-        style={styles.gradient}
-      >
-        <View pointerEvents="none" style={styles.topGloss} />
-        {loading ? (
-          <ActivityIndicator color="#ffffff" />
-        ) : (
-          <>
-            {icon}
-            <Text style={styles.label}>{label}</Text>
-          </>
-        )}
-      </LinearGradient>
+      {loading ? (
+        <ActivityIndicator size="small" color={textColor} />
+      ) : (
+        <>
+          {icon}
+          <Text
+            numberOfLines={1}
+            style={[
+              styles.label,
+              size === "sm" ? styles.labelSm : styles.labelMd,
+              { color: textColor },
+            ]}
+          >
+            {label}
+          </Text>
+        </>
+      )}
     </TouchableOpacity>
   );
 });
 
 const styles = StyleSheet.create({
-  outer: {
-    borderRadius: 16,
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.28,
-    shadowRadius: 14,
-    elevation: 6,
-  },
-  gradient: {
-    minHeight: 50,
-    borderRadius: 16,
-    borderWidth: 1,
-    borderColor: "rgba(255, 255, 255, 0.28)",
+  base: {
+    borderRadius: 12,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
     gap: 8,
-    paddingHorizontal: 18,
-    overflow: "hidden",
+    paddingHorizontal: 16,
   },
-  topGloss: {
-    position: "absolute",
-    top: 0,
-    left: 16,
-    right: 16,
-    height: 1.5,
-    backgroundColor: "rgba(255, 255, 255, 0.55)",
+  sizeMd: {
+    minHeight: 46,
+  },
+  sizeSm: {
+    minHeight: 38,
+    paddingHorizontal: 12,
+    borderRadius: 10,
   },
   label: {
-    color: "#ffffff",
-    fontSize: 15,
-    fontWeight: "800",
-    letterSpacing: 0.2,
+    fontWeight: "700",
+    letterSpacing: 0.1,
+  },
+  labelMd: {
+    fontSize: 14.5,
+  },
+  labelSm: {
+    fontSize: 13,
   },
 });

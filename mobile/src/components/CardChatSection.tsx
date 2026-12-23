@@ -4,6 +4,7 @@ import {
   ActivityIndicator,
   Alert,
   Image,
+  ScrollView,
   StyleSheet,
   Text,
   TextInput,
@@ -29,12 +30,21 @@ import {
 } from "@/api/client";
 import { GlassSurface } from "@/components/GlassSurface";
 import { useAuth } from "@/context/AuthContext";
+import { useToast } from "@/context/ToastContext";
 import type { QaBoardCardMessage } from "@/types";
 import { formatRelativeTime, getInitials, resolveMediaUrl } from "@/utils/text";
 
 interface CardChatSectionProps {
   cardId: string;
+  onCountChange?: (count: number) => void;
 }
+
+const QUICK_REPLIES = [
+  "Corrigido, pode validar!",
+  "Em análise agora",
+  "Preciso de mais detalhes",
+  "Validado em homologação",
+];
 
 function formatDurationClock(sec?: number | null): string {
   const total = Math.max(0, Math.floor(sec || 0));
@@ -43,8 +53,12 @@ function formatDurationClock(sec?: number | null): string {
   return `${String(m).padStart(2, "0")}:${String(s).padStart(2, "0")}`;
 }
 
-export function CardChatSection({ cardId }: CardChatSectionProps) {
+export function CardChatSection({
+  cardId,
+  onCountChange,
+}: CardChatSectionProps) {
   const { token, user, palette } = useAuth();
+  const { showToast } = useToast();
   const [messages, setMessages] = useState<QaBoardCardMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [draft, setDraft] = useState("");
@@ -62,6 +76,10 @@ export function CardChatSection({ cardId }: CardChatSectionProps) {
   const [recordSeconds, setRecordSeconds] = useState(0);
   const recordSecondsRef = useRef(0);
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  useEffect(() => {
+    onCountChange?.(messages.length);
+  }, [messages.length, onCountChange]);
 
   const loadMessages = useCallback(
     async (silent = false) => {
@@ -167,24 +185,24 @@ export function CardChatSection({ cardId }: CardChatSectionProps) {
       soundRef.current = sound;
       setPlayingMsgId(msg.id);
     } catch {
-      Alert.alert("Aviso", "Não foi possível reproduzir este áudio.");
+      showToast("Não foi possível reproduzir este áudio.", "error");
       setPlayingMsgId(null);
     }
   };
 
-  const handleSendText = async () => {
+  const handleSendText = async (overrideText?: string) => {
     if (!token) return;
-    const clean = draft.trim();
+    const clean = (overrideText ?? draft).trim();
     if (!clean || sending) return;
     setSending(true);
     try {
       const res = await sendCardChatText(token, cardId, clean);
       setMessages((prev) => [...prev, res.message]);
-      setDraft("");
+      if (!overrideText) setDraft("");
     } catch (err) {
-      Alert.alert(
-        "Erro",
-        err instanceof Error ? err.message : "Erro ao enviar mensagem."
+      showToast(
+        err instanceof Error ? err.message : "Erro ao enviar mensagem.",
+        "error"
       );
     } finally {
       setSending(false);
@@ -233,7 +251,7 @@ export function CardChatSection({ cardId }: CardChatSectionProps) {
       clearRecordTimer();
       recordingRef.current = null;
       setIsRecording(false);
-      Alert.alert("Erro", "Não foi possível iniciar a gravação de áudio.");
+      showToast("Não foi possível iniciar a gravação de áudio.", "error");
     }
   };
 
@@ -281,10 +299,11 @@ export function CardChatSection({ cardId }: CardChatSectionProps) {
 
       const res = await sendCardChatAudio(token, cardId, uri, durationSec);
       setMessages((prev) => [...prev, res.message]);
+      showToast("Áudio enviado no chat.", "success");
     } catch (err) {
-      Alert.alert(
-        "Erro",
-        err instanceof Error ? err.message : "Não foi possível enviar o áudio."
+      showToast(
+        err instanceof Error ? err.message : "Não foi possível enviar o áudio.",
+        "error"
       );
     } finally {
       setSending(false);
@@ -305,10 +324,11 @@ export function CardChatSection({ cardId }: CardChatSectionProps) {
             }
             await deleteCardChatMessage(token, cardId, msg.id);
             setMessages((prev) => prev.filter((m) => m.id !== msg.id));
+            showToast("Mensagem removida.", "success");
           } catch (err) {
-            Alert.alert(
-              "Erro",
-              err instanceof Error ? err.message : "Erro ao excluir mensagem."
+            showToast(
+              err instanceof Error ? err.message : "Erro ao excluir mensagem.",
+              "error"
             );
           }
         },
@@ -317,10 +337,10 @@ export function CardChatSection({ cardId }: CardChatSectionProps) {
   };
 
   return (
-    <GlassSurface radius={20} contentStyle={styles.sectionBody}>
+    <GlassSurface radius={14} contentStyle={styles.sectionBody}>
       <View style={styles.headerRow}>
         <View style={styles.headerLeft}>
-          <MessageSquare size={17} color={palette.brand} />
+          <MessageSquare size={16} color={palette.brand} />
           <Text style={[styles.sectionTitle, { color: palette.text }]}>
             Chat do Card ({messages.length})
           </Text>
@@ -336,13 +356,25 @@ export function CardChatSection({ cardId }: CardChatSectionProps) {
         <View style={styles.loadingWrap}>
           <ActivityIndicator size="small" color={palette.brand} />
           <Text style={[styles.emptyText, { color: palette.textMuted }]}>
-            Carregando chat...
+            Carregando mensagens...
           </Text>
         </View>
       ) : messages.length === 0 ? (
-        <Text style={[styles.emptyText, { color: palette.textMuted }]}>
-          Nenhuma mensagem no chat ainda. Envie um texto ou grave um áudio.
-        </Text>
+        <View
+          style={[
+            styles.emptyWrap,
+            {
+              backgroundColor: palette.surfaceMuted,
+              borderColor: palette.border,
+            },
+          ]}
+        >
+          <MessageSquare size={20} color={palette.textMuted} />
+          <Text style={[styles.emptyText, { color: palette.textMuted }]}>
+            Nenhuma mensagem ainda. Use uma resposta rápida ou grave um áudio
+            para alinhar com o time.
+          </Text>
+        </View>
       ) : (
         <View style={styles.msgList}>
           {messages.map((msg) => {
@@ -361,164 +393,202 @@ export function CardChatSection({ cardId }: CardChatSectionProps) {
               <View
                 key={msg.id}
                 style={[
-                  styles.msgBubble,
-                  {
-                    backgroundColor: isOwn
-                      ? palette.brandSoft
-                      : palette.surfaceMuted,
-                    borderColor: isOwn
-                      ? palette.brand + "55"
-                      : palette.glassBorder,
-                  },
+                  styles.msgOuter,
+                  isOwn ? styles.msgOuterOwn : styles.msgOuterOther,
                 ]}
               >
-                <View style={styles.msgHead}>
-                  <View style={styles.msgSenderRow}>
-                    {msg.sender_avatar_url ? (
-                      <Image
-                        source={{ uri: resolveMediaUrl(msg.sender_avatar_url) }}
-                        style={styles.avatarImg}
-                      />
-                    ) : (
-                      <View
-                        style={[
-                          styles.avatarFallback,
-                          { backgroundColor: palette.brand },
-                        ]}
-                      >
-                        <Text style={styles.avatarText}>
-                          {getInitials(msg.sender_name)}
-                        </Text>
-                      </View>
-                    )}
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.msgAuthor, { color: palette.text }]}
-                    >
-                      {msg.sender_name || "Equipe"}
-                    </Text>
-                    {!!msg.sender_job_title && (
-                      <View
-                        style={[
-                          styles.roleChip,
-                          { backgroundColor: palette.glassFillStrong },
-                        ]}
-                      >
-                        <Text
+                <View
+                  style={[
+                    styles.msgBubble,
+                    {
+                      backgroundColor: isOwn
+                        ? palette.brandSoft
+                        : palette.surfaceMuted,
+                      borderColor: isOwn
+                        ? palette.brand + "45"
+                        : palette.border,
+                    },
+                  ]}
+                >
+                  <View style={styles.msgHead}>
+                    <View style={styles.msgSenderRow}>
+                      {msg.sender_avatar_url ? (
+                        <Image
+                          source={{ uri: resolveMediaUrl(msg.sender_avatar_url) }}
+                          style={styles.avatarImg}
+                        />
+                      ) : (
+                        <View
                           style={[
-                            styles.roleChipText,
+                            styles.avatarFallback,
+                            { backgroundColor: palette.brand },
+                          ]}
+                        >
+                          <Text style={styles.avatarText}>
+                            {getInitials(msg.sender_name)}
+                          </Text>
+                        </View>
+                      )}
+                      <Text
+                        numberOfLines={1}
+                        style={[styles.msgAuthor, { color: palette.text }]}
+                      >
+                        {isOwn ? "Você" : msg.sender_name || "Equipe"}
+                      </Text>
+                      {!isOwn && !!msg.sender_job_title ? (
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.roleText,
                             { color: palette.textMuted },
                           ]}
                         >
-                          {msg.sender_job_title}
+                          • {msg.sender_job_title}
                         </Text>
-                      </View>
-                    )}
-                  </View>
+                      ) : null}
+                    </View>
 
-                  <View style={styles.msgMetaRight}>
-                    <Text
-                      style={[styles.msgTime, { color: palette.textMuted }]}
-                    >
-                      {formatRelativeTime(msg.created_at)}
-                    </Text>
-                    {canDelete && (
-                      <TouchableOpacity
-                        onPress={() => handleDeleteMessage(msg)}
-                        hitSlop={8}
+                    <View style={styles.msgMetaRight}>
+                      <Text
+                        style={[styles.msgTime, { color: palette.textMuted }]}
                       >
-                        <Trash2 size={14} color={palette.textMuted} />
-                      </TouchableOpacity>
-                    )}
+                        {formatRelativeTime(msg.created_at)}
+                      </Text>
+                      {canDelete ? (
+                        <TouchableOpacity
+                          onPress={() => handleDeleteMessage(msg)}
+                          hitSlop={8}
+                          accessibilityLabel="Excluir mensagem"
+                        >
+                          <Trash2 size={13} color={palette.textMuted} />
+                        </TouchableOpacity>
+                      ) : null}
+                    </View>
                   </View>
-                </View>
 
-                {msg.message_type === "audio" && msg.audio_url ? (
-                  <View style={styles.audioBoxWrap}>
-                    <TouchableOpacity
-                      activeOpacity={0.85}
-                      onPress={() => void handleTogglePlayAudio(msg)}
-                      style={[
-                        styles.audioPlayer,
-                        {
-                          backgroundColor: palette.glassFillStrong,
-                          borderColor: palette.glassBorder,
-                        },
-                      ]}
-                    >
-                      <View
+                  {msg.message_type === "audio" && msg.audio_url ? (
+                    <View style={styles.audioBoxWrap}>
+                      <TouchableOpacity
+                        activeOpacity={0.82}
+                        onPress={() => void handleTogglePlayAudio(msg)}
                         style={[
-                          styles.playBtn,
-                          { backgroundColor: palette.brand },
+                          styles.audioPlayer,
+                          {
+                            backgroundColor: palette.surface,
+                            borderColor: palette.border,
+                          },
                         ]}
                       >
-                        {isPlaying ? (
-                          <Pause size={15} color="#ffffff" />
-                        ) : (
-                          <Play size={15} color="#ffffff" />
-                        )}
-                      </View>
-
-                      <View style={styles.audioTrackWrap}>
                         <View
                           style={[
-                            styles.audioTrackBg,
-                            { backgroundColor: palette.surfaceMuted },
+                            styles.playBtn,
+                            { backgroundColor: palette.brand },
                           ]}
                         >
+                          {isPlaying ? (
+                            <Pause size={14} color="#ffffff" />
+                          ) : (
+                            <Play size={14} color="#ffffff" />
+                          )}
+                        </View>
+
+                        <View style={styles.audioTrackWrap}>
                           <View
                             style={[
-                              styles.audioTrackFill,
-                              {
-                                backgroundColor: palette.brand,
-                                width: `${progressRatio * 100}%`,
-                              },
+                              styles.audioTrackBg,
+                              { backgroundColor: palette.surfaceMuted },
                             ]}
-                          />
-                        </View>
-                        <View style={styles.audioLabelsRow}>
-                          <View style={styles.audioTag}>
-                            <Volume2 size={12} color={palette.brand} />
+                          >
+                            <View
+                              style={[
+                                styles.audioTrackFill,
+                                {
+                                  backgroundColor: palette.brand,
+                                  width: `${progressRatio * 100}%`,
+                                },
+                              ]}
+                            />
+                          </View>
+                          <View style={styles.audioLabelsRow}>
+                            <View style={styles.audioTag}>
+                              <Volume2 size={11} color={palette.brand} />
+                              <Text
+                                style={[
+                                  styles.audioTagText,
+                                  { color: palette.textMuted },
+                                ]}
+                              >
+                                Áudio
+                              </Text>
+                            </View>
                             <Text
                               style={[
-                                styles.audioTagText,
+                                styles.audioTimer,
                                 { color: palette.textMuted },
                               ]}
                             >
-                              Mensagem de voz
+                              {isPlaying
+                                ? `${formatDurationClock(playbackPosMs / 1000)} / `
+                                : ""}
+                              {formatDurationClock(totalSec)}
                             </Text>
                           </View>
-                          <Text
-                            style={[
-                              styles.audioTimer,
-                              { color: palette.textMuted },
-                            ]}
-                          >
-                            {isPlaying
-                              ? `${formatDurationClock(playbackPosMs / 1000)} / `
-                              : ""}
-                            {formatDurationClock(totalSec)}
-                          </Text>
                         </View>
-                      </View>
-                    </TouchableOpacity>
+                      </TouchableOpacity>
 
-                    {!!msg.body && (
-                      <Text style={[styles.msgBody, { color: palette.text }]}>
-                        {msg.body}
-                      </Text>
-                    )}
-                  </View>
-                ) : (
-                  <Text style={[styles.msgBody, { color: palette.text }]}>
-                    {msg.body}
-                  </Text>
-                )}
+                      {!!msg.body ? (
+                        <Text
+                          selectable
+                          style={[styles.msgBody, { color: palette.text }]}
+                        >
+                          {msg.body}
+                        </Text>
+                      ) : null}
+                    </View>
+                  ) : (
+                    <Text
+                      selectable
+                      style={[styles.msgBody, { color: palette.text }]}
+                    >
+                      {msg.body}
+                    </Text>
+                  )}
+                </View>
               </View>
             );
           })}
         </View>
       )}
+
+      {/* Quick Replies */}
+      {!isRecording ? (
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.quickRepliesRow}
+        >
+          {QUICK_REPLIES.map((reply) => (
+            <TouchableOpacity
+              key={reply}
+              disabled={sending}
+              onPress={() => void handleSendText(reply)}
+              style={[
+                styles.quickReplyChip,
+                {
+                  backgroundColor: palette.surfaceMuted,
+                  borderColor: palette.border,
+                },
+              ]}
+            >
+              <Text
+                style={[styles.quickReplyText, { color: palette.text }]}
+              >
+                {reply}
+              </Text>
+            </TouchableOpacity>
+          ))}
+        </ScrollView>
+      ) : null}
 
       {isRecording ? (
         <View
@@ -526,7 +596,7 @@ export function CardChatSection({ cardId }: CardChatSectionProps) {
             styles.recordingBar,
             {
               backgroundColor: palette.dangerSoft,
-              borderColor: palette.danger + "55",
+              borderColor: palette.danger + "45",
             },
           ]}
         >
@@ -542,11 +612,12 @@ export function CardChatSection({ cardId }: CardChatSectionProps) {
           <View style={styles.recordingActions}>
             <TouchableOpacity
               onPress={() => void handleCancelRecording()}
+              accessibilityLabel="Cancelar gravação"
               style={[
                 styles.recordCancelBtn,
                 {
-                  backgroundColor: palette.glassFillStrong,
-                  borderColor: palette.glassBorder,
+                  backgroundColor: palette.surface,
+                  borderColor: palette.border,
                 },
               ]}
             >
@@ -554,9 +625,10 @@ export function CardChatSection({ cardId }: CardChatSectionProps) {
             </TouchableOpacity>
             <TouchableOpacity
               onPress={() => void handleSendRecording()}
+              accessibilityLabel="Enviar áudio"
               style={[styles.recordSendBtn, { backgroundColor: palette.brand }]}
             >
-              <Square size={13} color="#ffffff" fill="#ffffff" />
+              <Square size={12} color="#ffffff" fill="#ffffff" />
               <Text style={styles.recordSendText}>Enviar</Text>
             </TouchableOpacity>
           </View>
@@ -566,14 +638,14 @@ export function CardChatSection({ cardId }: CardChatSectionProps) {
           <TextInput
             value={draft}
             onChangeText={setDraft}
-            placeholder="Escreva uma mensagem sobre este card..."
+            placeholder="Escreva uma mensagem..."
             placeholderTextColor={palette.textMuted}
             multiline
             style={[
               styles.composerInput,
               {
                 backgroundColor: palette.surfaceMuted,
-                borderColor: palette.glassBorder,
+                borderColor: palette.border,
                 color: palette.text,
               },
             ]}
@@ -581,11 +653,12 @@ export function CardChatSection({ cardId }: CardChatSectionProps) {
           <TouchableOpacity
             disabled={sending}
             onPress={() => void handleStartRecording()}
+            accessibilityLabel="Gravar áudio"
             style={[
               styles.micBtn,
               {
                 backgroundColor: palette.surfaceMuted,
-                borderColor: palette.glassBorder,
+                borderColor: palette.border,
                 opacity: sending ? 0.5 : 1,
               },
             ]}
@@ -595,18 +668,19 @@ export function CardChatSection({ cardId }: CardChatSectionProps) {
           <TouchableOpacity
             disabled={sending || !draft.trim()}
             onPress={() => void handleSendText()}
+            accessibilityLabel="Enviar mensagem"
             style={[
               styles.sendBtn,
               {
                 backgroundColor: palette.brand,
-                opacity: sending || !draft.trim() ? 0.5 : 1,
+                opacity: sending || !draft.trim() ? 0.45 : 1,
               },
             ]}
           >
             {sending ? (
               <ActivityIndicator size="small" color="#ffffff" />
             ) : (
-              <Send size={17} color="#ffffff" />
+              <Send size={16} color="#ffffff" />
             )}
           </TouchableOpacity>
         </View>
@@ -616,7 +690,7 @@ export function CardChatSection({ cardId }: CardChatSectionProps) {
 }
 
 const styles = StyleSheet.create({
-  sectionBody: { padding: 15, gap: 10 },
+  sectionBody: { padding: 14, gap: 10 },
   headerRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -628,10 +702,10 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 7,
   },
-  sectionTitle: { fontSize: 15, fontWeight: "800" },
+  sectionTitle: { fontSize: 14.5, fontWeight: "700" },
   badgeChip: {
-    borderRadius: 999,
-    paddingHorizontal: 9,
+    borderRadius: 6,
+    paddingHorizontal: 8,
     paddingVertical: 3,
   },
   badgeChipText: {
@@ -642,19 +716,36 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 8,
-    paddingVertical: 8,
+    paddingVertical: 10,
+  },
+  emptyWrap: {
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 16,
+    alignItems: "center",
+    gap: 6,
   },
   emptyText: {
     fontSize: 13,
-    fontStyle: "italic",
     lineHeight: 18,
+    textAlign: "center",
   },
   msgList: {
     gap: 8,
   },
+  msgOuter: {
+    flexDirection: "row",
+  },
+  msgOuterOwn: {
+    justifyContent: "flex-end",
+  },
+  msgOuterOther: {
+    justifyContent: "flex-start",
+  },
   msgBubble: {
+    width: "92%",
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: 12,
     padding: 10,
     gap: 6,
   },
@@ -672,40 +763,36 @@ const styles = StyleSheet.create({
     minWidth: 0,
   },
   avatarImg: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
   },
   avatarFallback: {
-    width: 22,
-    height: 22,
-    borderRadius: 11,
+    width: 20,
+    height: 20,
+    borderRadius: 10,
     alignItems: "center",
     justifyContent: "center",
   },
   avatarText: {
     color: "#ffffff",
-    fontSize: 9.5,
+    fontSize: 8.5,
     fontWeight: "800",
   },
   msgAuthor: {
-    fontSize: 12.5,
-    fontWeight: "800",
+    fontSize: 12,
+    fontWeight: "700",
     flexShrink: 1,
   },
-  roleChip: {
-    borderRadius: 999,
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-  },
-  roleChipText: {
-    fontSize: 10,
-    fontWeight: "700",
+  roleText: {
+    fontSize: 10.5,
+    fontWeight: "500",
+    flexShrink: 1,
   },
   msgMetaRight: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 8,
+    gap: 7,
   },
   msgTime: {
     fontSize: 10.5,
@@ -721,22 +808,22 @@ const styles = StyleSheet.create({
   audioPlayer: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 10,
+    gap: 9,
     borderWidth: 1,
-    borderRadius: 12,
-    paddingHorizontal: 10,
-    paddingVertical: 8,
+    borderRadius: 10,
+    paddingHorizontal: 9,
+    paddingVertical: 7,
   },
   playBtn: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
+    width: 30,
+    height: 30,
+    borderRadius: 15,
     alignItems: "center",
     justifyContent: "center",
   },
   audioTrackWrap: {
     flex: 1,
-    gap: 5,
+    gap: 4,
   },
   audioTrackBg: {
     height: 5,
@@ -765,14 +852,28 @@ const styles = StyleSheet.create({
     fontSize: 10.5,
     fontWeight: "700",
   },
+  quickRepliesRow: {
+    gap: 6,
+    paddingTop: 2,
+  },
+  quickReplyChip: {
+    borderWidth: 1,
+    borderRadius: 999,
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+  },
+  quickReplyText: {
+    fontSize: 11.5,
+    fontWeight: "600",
+  },
   recordingBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     borderWidth: 1,
-    borderRadius: 14,
+    borderRadius: 11,
     paddingHorizontal: 12,
-    paddingVertical: 9,
+    paddingVertical: 8,
   },
   recordingLeft: {
     flexDirection: "row",
@@ -780,13 +881,13 @@ const styles = StyleSheet.create({
     gap: 8,
   },
   recordDot: {
-    width: 10,
-    height: 10,
+    width: 9,
+    height: 9,
     borderRadius: 5,
   },
   recordLabel: {
     fontSize: 13,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   recordingActions: {
     flexDirection: "row",
@@ -796,36 +897,35 @@ const styles = StyleSheet.create({
   recordCancelBtn: {
     width: 34,
     height: 34,
-    borderRadius: 10,
+    borderRadius: 9,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
   },
   recordSendBtn: {
+    height: 34,
+    borderRadius: 9,
+    paddingHorizontal: 12,
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
-    height: 34,
-    borderRadius: 10,
-    paddingHorizontal: 12,
   },
   recordSendText: {
     color: "#ffffff",
     fontSize: 12.5,
-    fontWeight: "800",
+    fontWeight: "700",
   },
   composerRow: {
     flexDirection: "row",
     alignItems: "flex-end",
     gap: 7,
-    marginTop: 2,
   },
   composerInput: {
     flex: 1,
     minHeight: 42,
     maxHeight: 110,
+    borderRadius: 11,
     borderWidth: 1,
-    borderRadius: 13,
     paddingHorizontal: 12,
     paddingVertical: 9,
     fontSize: 13.5,
@@ -833,7 +933,7 @@ const styles = StyleSheet.create({
   micBtn: {
     width: 42,
     height: 42,
-    borderRadius: 13,
+    borderRadius: 11,
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
@@ -841,7 +941,7 @@ const styles = StyleSheet.create({
   sendBtn: {
     width: 42,
     height: 42,
-    borderRadius: 13,
+    borderRadius: 11,
     alignItems: "center",
     justifyContent: "center",
   },

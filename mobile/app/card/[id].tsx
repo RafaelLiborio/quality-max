@@ -9,8 +9,10 @@ import {
   Modal,
   Platform,
   ScrollView,
+  Share,
   StyleSheet,
   Text,
+  TextInput,
   TouchableOpacity,
   View,
 } from "react-native";
@@ -18,17 +20,28 @@ import { SafeAreaView } from "react-native-safe-area-context";
 import {
   ArrowLeft,
   ArrowRightLeft,
+  ArrowUpRight,
+  Bug,
   CheckCheck,
+  CheckSquare,
+  ChevronLeft,
   ChevronRight,
+  Clock,
   Code2,
   Download,
   ExternalLink,
   FileText,
   Film,
   Globe,
+  Layers,
+  MessageSquare,
   Monitor,
   Paperclip,
+  Send,
+  Share2,
   ShieldCheck,
+  Sparkles,
+  Wrench,
   X,
   ZoomIn,
 } from "lucide-react-native";
@@ -36,39 +49,60 @@ import { CardChatSection } from "@/components/CardChatSection";
 import { GlassSurface } from "@/components/GlassSurface";
 import { LiquidBackground } from "@/components/LiquidBackground";
 import { LiquidButton } from "@/components/LiquidButton";
+import { QuickMoveModal } from "@/components/QuickMoveModal";
 import { useAuth } from "@/context/AuthContext";
 import { useData } from "@/context/DataContext";
+import { useToast } from "@/context/ToastContext";
 import type { QaBoardCardAttachment } from "@/types";
 import {
   extractInlineImageUrls,
   formatFileSize,
   formatRelativeTime,
+  getChecklistProgress,
   getDeadlineBadgeInfo,
+  getPriorityMeta,
+  getWorkItemTypeMeta,
   isImageAttachment,
+  isQaColumnTitle,
   isRejectedColumnTitle,
   parseQaMetadataAndBody,
   resolveMediaUrl,
 } from "@/utils/text";
 
+type DetailTab = "details" | "chat" | "history";
+
 export default function CardDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
   const { palette } = useAuth();
+  const { showToast } = useToast();
   const {
     columns,
     cards,
     developers,
     sendCardToQa,
-    moveCardToColumn,
+    addCardComment,
   } = useData();
 
+  const [activeTab, setActiveTab] = useState<DetailTab>("details");
   const [movingToQa, setMovingToQa] = useState(false);
   const [moveModalOpen, setMoveModalOpen] = useState(false);
   const [zoomIndex, setZoomIndex] = useState<number | null>(null);
+  const [chatCount, setChatCount] = useState<number | null>(null);
+  const [commentDraft, setCommentDraft] = useState("");
+  const [sendingComment, setSendingComment] = useState(false);
 
   const card = useMemo(
     () => cards.find((c) => c.id === id) ?? null,
     [cards, id]
+  );
+
+  const parentCard = useMemo(
+    () =>
+      card?.parent_card_id
+        ? cards.find((c) => c.id === card.parent_card_id) ?? null
+        : null,
+    [cards, card?.parent_card_id]
   );
 
   const column = useMemo(
@@ -89,21 +123,33 @@ export default function CardDetailScreen() {
     [card?.description]
   );
 
-  const checkedItems = useMemo(() => {
-    if (!card) return [];
-    const fromSnapshots: string[] = [];
+  const checklistProgress = useMemo(
+    () => (card ? getChecklistProgress(card) : { checked: 0, total: 0 }),
+    [card]
+  );
+
+  const checklistEntries = useMemo(() => {
+    if (!card) return [] as Array<{ label: string; note?: string }>;
+    const fromSnapshots: Array<{ label: string; note?: string }> = [];
     for (const snap of card.card_checklists ?? []) {
       for (const item of snap.items ?? []) {
         if ((item.checked_options ?? []).length > 0 && item.options?.length) {
           for (const idx of item.checked_options) {
             const label = item.options[idx];
-            if (label) fromSnapshots.push(`[x] ${item.title}: ${label}`);
+            if (label) {
+              fromSnapshots.push({
+                label: `${item.title}: ${label}`,
+                note: item.note?.trim() || undefined,
+              });
+            }
           }
         }
       }
     }
     if (fromSnapshots.length > 0) return fromSnapshots;
-    return parsedMeta.checkedLines;
+    return parsedMeta.checkedLines.map((line): { label: string; note?: string } => ({
+      label: line.replace(/^(\[\s*x\s*\]|x\s)/i, "").trim(),
+    }));
   }, [card, parsedMeta.checkedLines]);
 
   const { allImages, fileAttachments } = useMemo(() => {
@@ -133,7 +179,8 @@ export default function CardDetailScreen() {
       const prev = fileMap.get(key);
       if (
         !prev ||
-        (!prev.public_url.startsWith("http") && att.public_url.startsWith("http"))
+        (!prev.public_url.startsWith("http") &&
+          att.public_url.startsWith("http"))
       ) {
         fileMap.set(key, att);
       }
@@ -145,35 +192,48 @@ export default function CardDetailScreen() {
     };
   }, [card?.attachments, card?.description]);
 
-  const movements = useMemo(
-    () =>
-      (card?.history ?? [])
-        .filter((h) => h.action !== "comentario")
-        .slice(0, 6),
-    [card?.history]
-  );
+  const historyList = useMemo(() => card?.history ?? [], [card?.history]);
 
   if (!card) {
     return (
       <LiquidBackground>
         <SafeAreaView style={styles.safe}>
-          <View style={styles.topBarPad}>
-            <GlassSurface radius={18} strong contentStyle={styles.topBar}>
-              <TouchableOpacity
-                onPress={() => router.back()}
-                style={[
-                  styles.backBtn,
-                  {
-                    backgroundColor: palette.surfaceMuted,
-                    borderColor: palette.glassBorder,
-                  },
-                ]}
-              >
-                <ArrowLeft size={20} color={palette.text} />
-              </TouchableOpacity>
-              <Text style={[styles.topTitle, { color: palette.text }]}>
-                Card não encontrado
+          <View
+            style={[
+              styles.topBar,
+              {
+                backgroundColor: palette.surface,
+                borderBottomColor: palette.border,
+              },
+            ]}
+          >
+            <TouchableOpacity
+              onPress={() => router.back()}
+              accessibilityLabel="Voltar"
+              style={[
+                styles.iconActionBtn,
+                {
+                  backgroundColor: palette.surfaceMuted,
+                  borderColor: palette.border,
+                },
+              ]}
+            >
+              <ArrowLeft size={19} color={palette.text} />
+            </TouchableOpacity>
+            <Text style={[styles.topTitle, { color: palette.text }]}>
+              Card não encontrado
+            </Text>
+          </View>
+          <View style={styles.notFoundWrap}>
+            <GlassSurface radius={14} contentStyle={styles.notFoundCard}>
+              <Text style={[styles.notFoundText, { color: palette.textMuted }]}>
+                Este card pode ter sido removido ou ainda não sincronizou.
               </Text>
+              <LiquidButton
+                label="Voltar"
+                variant="secondary"
+                onPress={() => router.back()}
+              />
             </GlassSurface>
           </View>
         </SafeAreaView>
@@ -182,9 +242,34 @@ export default function CardDetailScreen() {
   }
 
   const isRejected = isRejectedColumnTitle(column?.title);
+  const isInQa = isQaColumnTitle(column?.title);
+  const typeMeta = getWorkItemTypeMeta(card.work_item_type);
+  const priorityMeta = getPriorityMeta(card.priority);
   const deadline = getDeadlineBadgeInfo(card.due_date, card.due_date_owner);
   const activeZoomUrl =
     zoomIndex !== null && allImages[zoomIndex] ? allImages[zoomIndex] : null;
+
+  const heroAccent =
+    isRejected || card.work_item_type === "bug"
+      ? palette.danger
+      : typeMeta.tone === "warning"
+        ? palette.warning
+        : typeMeta.tone === "success"
+          ? palette.success
+          : palette.brand;
+
+  const renderTypeIcon = (color: string) => {
+    switch (card.work_item_type) {
+      case "bug":
+        return <Bug size={12} color={color} />;
+      case "alteracao":
+        return <Wrench size={12} color={color} />;
+      case "melhoria":
+        return <Sparkles size={12} color={color} />;
+      default:
+        return <Layers size={12} color={color} />;
+    }
+  };
 
   const handleOpenExternal = async (rawUrl: string) => {
     const resolved = resolveMediaUrl(rawUrl);
@@ -192,24 +277,24 @@ export default function CardDetailScreen() {
     try {
       await Linking.openURL(resolved);
     } catch {
-      Alert.alert("Aviso", "Não foi possível abrir o arquivo neste aparelho.");
+      showToast("Não foi possível abrir o link neste aparelho.", "error");
     }
   };
 
-  const handleMoveToColumn = async (targetColId: string) => {
-    setMoveModalOpen(false);
-    if (targetColId === card.column_id) return;
-    setMovingToQa(true);
+  const handleShare = async () => {
+    const lines = [
+      `[${typeMeta.label} #${card.code}] ${card.title}`,
+      column ? `Status: ${column.title}` : null,
+      card.azure_work_item_id != null
+        ? `DevOps: #${card.azure_work_item_id}`
+        : null,
+      deadline ? deadline.label : null,
+      card.azure_work_item_url || null,
+    ].filter(Boolean);
     try {
-      await moveCardToColumn(card.id, targetColId);
-      Alert.alert("Sucesso", "Card movido para a coluna selecionada!");
-    } catch (err) {
-      Alert.alert(
-        "Erro",
-        err instanceof Error ? err.message : "Não foi possível mover o card."
-      );
-    } finally {
-      setMovingToQa(false);
+      await Share.share({ message: lines.join("\n") });
+    } catch {
+      // user cancelled share
     }
   };
 
@@ -225,13 +310,13 @@ export default function CardDetailScreen() {
             setMovingToQa(true);
             try {
               await sendCardToQa(card.id);
-              Alert.alert("Sucesso", "Card enviado para validação do QA!");
+              showToast("Card enviado para validação do QA!", "success");
             } catch (err) {
-              Alert.alert(
-                "Erro",
+              showToast(
                 err instanceof Error
                   ? err.message
-                  : "Não foi possível mover o card."
+                  : "Não foi possível mover o card.",
+                "error"
               );
             } finally {
               setMovingToQa(false);
@@ -242,79 +327,189 @@ export default function CardDetailScreen() {
     );
   };
 
+  const handleSendComment = async () => {
+    const clean = commentDraft.trim();
+    if (!clean || sendingComment) return;
+    setSendingComment(true);
+    try {
+      await addCardComment(card.id, clean);
+      setCommentDraft("");
+      showToast("Comentário registrado no histórico.", "success");
+    } catch (err) {
+      showToast(
+        err instanceof Error
+          ? err.message
+          : "Não foi possível enviar o comentário.",
+        "error"
+      );
+    } finally {
+      setSendingComment(false);
+    }
+  };
+
+  const checklistRatio =
+    checklistProgress.total > 0
+      ? Math.min(1, checklistProgress.checked / checklistProgress.total)
+      : 0;
+
   return (
     <LiquidBackground>
-      <SafeAreaView style={styles.safe}>
+      <SafeAreaView style={styles.safe} edges={["top", "bottom"]}>
         <KeyboardAvoidingView
           style={styles.flex}
-          behavior={Platform.OS === "ios" ? "padding" : undefined}
+          behavior={Platform.OS === "ios" ? "padding" : "height"}
         >
-          {/* Floating Liquid Glass Header */}
-          <View style={styles.topBarPad}>
-            <GlassSurface
-              radius={20}
-              strong
-              liveBlur
-              elevated
-              contentStyle={styles.topBar}
+          {/* Clean Anchored Top Bar */}
+          <View
+            style={[
+              styles.topBar,
+              {
+                backgroundColor: palette.surface,
+                borderBottomColor: palette.border,
+              },
+            ]}
+          >
+            <TouchableOpacity
+              onPress={() => router.back()}
+              accessibilityRole="button"
+              accessibilityLabel="Voltar"
+              style={[
+                styles.iconActionBtn,
+                {
+                  backgroundColor: palette.surfaceMuted,
+                  borderColor: palette.border,
+                },
+              ]}
             >
+              <ArrowLeft size={19} color={palette.text} />
+            </TouchableOpacity>
+
+            <View style={styles.topCenter}>
+              <Text
+                numberOfLines={1}
+                style={[styles.codeText, { color: palette.text }]}
+              >
+                #{card.code}
+                {card.azure_work_item_id != null
+                  ? ` • DevOps #${card.azure_work_item_id}`
+                  : ""}
+              </Text>
+              {column ? (
+                <Text
+                  numberOfLines={1}
+                  style={[styles.topSub, { color: palette.textMuted }]}
+                >
+                  {column.title}
+                </Text>
+              ) : null}
+            </View>
+
+            <View style={styles.topActions}>
               <TouchableOpacity
-                onPress={() => router.back()}
+                onPress={() => void handleShare()}
+                accessibilityRole="button"
+                accessibilityLabel="Compartilhar resumo do card"
                 style={[
-                  styles.backBtn,
+                  styles.iconActionBtn,
                   {
                     backgroundColor: palette.surfaceMuted,
-                    borderColor: palette.glassBorder,
+                    borderColor: palette.border,
                   },
                 ]}
               >
-                <ArrowLeft size={20} color={palette.text} />
+                <Share2 size={16} color={palette.text} />
               </TouchableOpacity>
 
-              <View style={styles.topCenter}>
-                <Text
-                  numberOfLines={1}
-                  style={[styles.codeText, { color: palette.text }]}
-                >
-                  #{card.code}
-                  {card.azure_work_item_id != null
-                    ? ` • DevOps #${card.azure_work_item_id}`
-                    : ""}
-                </Text>
-              </View>
+              <TouchableOpacity
+                onPress={() => setMoveModalOpen(true)}
+                accessibilityRole="button"
+                accessibilityLabel="Mover card de coluna"
+                style={[
+                  styles.iconActionBtn,
+                  {
+                    backgroundColor: palette.brandSoft,
+                    borderColor: palette.brand + "40",
+                  },
+                ]}
+              >
+                <ArrowRightLeft size={16} color={palette.brand} />
+              </TouchableOpacity>
 
-              <View style={styles.topActions}>
+              {card.azure_work_item_url ? (
                 <TouchableOpacity
-                  onPress={() => setMoveModalOpen(true)}
+                  onPress={() => void handleOpenExternal(card.azure_work_item_url!)}
+                  accessibilityRole="button"
+                  accessibilityLabel="Abrir no Azure DevOps"
                   style={[
                     styles.iconActionBtn,
-                    { backgroundColor: palette.brandSoft },
+                    {
+                      backgroundColor: palette.skySoft,
+                      borderColor: palette.sky + "40",
+                    },
                   ]}
                 >
-                  <ArrowRightLeft size={17} color={palette.brand} />
+                  <ExternalLink size={16} color={palette.skyText} />
                 </TouchableOpacity>
-
-                {card.azure_work_item_url ? (
-                  <TouchableOpacity
-                    onPress={() =>
-                      void Linking.openURL(card.azure_work_item_url!)
-                    }
-                    style={[
-                      styles.iconActionBtn,
-                      { backgroundColor: palette.skySoft },
-                    ]}
-                  >
-                    <ExternalLink size={17} color={palette.skyText} />
-                  </TouchableOpacity>
-                ) : null}
-              </View>
-            </GlassSurface>
+              ) : null}
+            </View>
           </View>
 
-          <ScrollView contentContainerStyle={styles.scroll}>
-            <GlassSurface radius={22} contentStyle={styles.sectionBody}>
+          <ScrollView
+            contentContainerStyle={styles.scroll}
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+          >
+            {/* Hero Summary Card */}
+            <GlassSurface
+              radius={14}
+              accentTopColor={heroAccent}
+              contentStyle={styles.sectionBody}
+            >
               <View style={styles.badgeRow}>
-                {column && (
+                <View
+                  style={[
+                    styles.statusPill,
+                    {
+                      backgroundColor:
+                        typeMeta.tone === "danger"
+                          ? palette.dangerSoft
+                          : typeMeta.tone === "warning"
+                            ? palette.warningSoft
+                            : typeMeta.tone === "success"
+                              ? palette.successSoft
+                              : palette.skySoft,
+                    },
+                  ]}
+                >
+                  {renderTypeIcon(
+                    typeMeta.tone === "danger"
+                      ? palette.dangerText
+                      : typeMeta.tone === "warning"
+                        ? palette.warningText
+                        : typeMeta.tone === "success"
+                          ? palette.successText
+                          : palette.skyText
+                  )}
+                  <Text
+                    style={[
+                      styles.statusText,
+                      {
+                        color:
+                          typeMeta.tone === "danger"
+                            ? palette.dangerText
+                            : typeMeta.tone === "warning"
+                              ? palette.warningText
+                              : typeMeta.tone === "success"
+                                ? palette.successText
+                                : palette.skyText,
+                      },
+                    ]}
+                  >
+                    {typeMeta.label}
+                  </Text>
+                </View>
+
+                {column ? (
                   <TouchableOpacity
                     onPress={() => setMoveModalOpen(true)}
                     style={[
@@ -326,20 +521,58 @@ export default function CardDetailScreen() {
                       },
                     ]}
                   >
+                    <View
+                      style={[
+                        styles.colDot,
+                        { backgroundColor: column.color || palette.brand },
+                      ]}
+                    />
                     <Text
                       style={[
                         styles.statusText,
                         {
-                          color: isRejected ? palette.dangerText : palette.brand,
+                          color: isRejected
+                            ? palette.dangerText
+                            : palette.brand,
                         },
                       ]}
                     >
                       {column.title}
                     </Text>
                   </TouchableOpacity>
-                )}
+                ) : null}
 
-                {!!card.severity && (
+                <View
+                  style={[
+                    styles.statusPill,
+                    {
+                      backgroundColor:
+                        priorityMeta.tone === "danger"
+                          ? palette.dangerSoft
+                          : priorityMeta.tone === "warning"
+                            ? palette.warningSoft
+                            : palette.surfaceMuted,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      styles.statusText,
+                      {
+                        color:
+                          priorityMeta.tone === "danger"
+                            ? palette.dangerText
+                            : priorityMeta.tone === "warning"
+                              ? palette.warningText
+                              : palette.textMuted,
+                      },
+                    ]}
+                  >
+                    {priorityMeta.label}
+                  </Text>
+                </View>
+
+                {!!card.severity ? (
                   <View
                     style={[
                       styles.statusPill,
@@ -347,14 +580,17 @@ export default function CardDetailScreen() {
                     ]}
                   >
                     <Text
-                      style={[styles.statusText, { color: palette.warningText }]}
+                      style={[
+                        styles.statusText,
+                        { color: palette.warningText },
+                      ]}
                     >
                       {card.severity}
                     </Text>
                   </View>
-                )}
+                ) : null}
 
-                {deadline && (
+                {deadline ? (
                   <View
                     style={[
                       styles.statusPill,
@@ -362,10 +598,22 @@ export default function CardDetailScreen() {
                         backgroundColor:
                           deadline.tone === "danger"
                             ? palette.dangerSoft
-                            : palette.warningSoft,
+                            : deadline.tone === "warning"
+                              ? palette.warningSoft
+                              : palette.surfaceMuted,
                       },
                     ]}
                   >
+                    <Clock
+                      size={11}
+                      color={
+                        deadline.tone === "danger"
+                          ? palette.dangerText
+                          : deadline.tone === "warning"
+                            ? palette.warningText
+                            : palette.textMuted
+                      }
+                    />
                     <Text
                       style={[
                         styles.statusText,
@@ -373,74 +621,91 @@ export default function CardDetailScreen() {
                           color:
                             deadline.tone === "danger"
                               ? palette.dangerText
-                              : palette.warningText,
+                              : deadline.tone === "warning"
+                                ? palette.warningText
+                                : palette.textMuted,
                         },
                       ]}
                     >
                       {deadline.label}
                     </Text>
                   </View>
-                )}
+                ) : null}
               </View>
 
-              <Text style={[styles.cardTitle, { color: palette.text }]}>
+              <Text
+                selectable
+                style={[styles.cardTitle, { color: palette.text }]}
+              >
                 {card.title}
               </Text>
 
               <View style={styles.metaGrid}>
-                {!!card.screen_name && (
+                {!!card.screen_name ? (
                   <View
                     style={[
                       styles.metaChip,
                       { backgroundColor: palette.surfaceMuted },
                     ]}
                   >
-                    <Monitor size={13} color={palette.textMuted} />
+                    <Monitor size={12} color={palette.textMuted} />
                     <Text style={[styles.metaChipText, { color: palette.text }]}>
-                      Tela: {card.screen_name}
+                      {card.screen_name}
                     </Text>
                   </View>
-                )}
-                {!!card.qa_responsible_name && (
+                ) : null}
+                {!!card.module_name ? (
                   <View
                     style={[
                       styles.metaChip,
                       { backgroundColor: palette.surfaceMuted },
                     ]}
                   >
-                    <ShieldCheck size={13} color={palette.textMuted} />
+                    <Text style={[styles.metaChipText, { color: palette.text }]}>
+                      Módulo: {card.module_name}
+                    </Text>
+                  </View>
+                ) : null}
+                {!!developer?.name ? (
+                  <View
+                    style={[
+                      styles.metaChip,
+                      { backgroundColor: palette.surfaceMuted },
+                    ]}
+                  >
+                    <Code2 size={12} color={palette.textMuted} />
+                    <Text style={[styles.metaChipText, { color: palette.text }]}>
+                      {developer.name}
+                    </Text>
+                  </View>
+                ) : null}
+                {!!card.qa_responsible_name ? (
+                  <View
+                    style={[
+                      styles.metaChip,
+                      { backgroundColor: palette.surfaceMuted },
+                    ]}
+                  >
+                    <ShieldCheck size={12} color={palette.textMuted} />
                     <Text style={[styles.metaChipText, { color: palette.text }]}>
                       QA: {card.qa_responsible_name}
                     </Text>
                   </View>
-                )}
-                {!!developer?.name && (
+                ) : null}
+                {!!parsedMeta.browser ? (
                   <View
                     style={[
                       styles.metaChip,
                       { backgroundColor: palette.surfaceMuted },
                     ]}
                   >
-                    <Code2 size={13} color={palette.textMuted} />
-                    <Text style={[styles.metaChipText, { color: palette.text }]}>
-                      Dev: {developer.name}
-                    </Text>
-                  </View>
-                )}
-                {!!parsedMeta.browser && (
-                  <View
-                    style={[
-                      styles.metaChip,
-                      { backgroundColor: palette.surfaceMuted },
-                    ]}
-                  >
-                    <Globe size={13} color={palette.textMuted} />
+                    <Globe size={12} color={palette.textMuted} />
                     <Text style={[styles.metaChipText, { color: palette.text }]}>
                       {parsedMeta.browser}
                     </Text>
                   </View>
-                )}
-                {!!parsedMeta.testedSystem && (
+                ) : null}
+                {!!parsedMeta.testedSystem ? (
                   <View
                     style={[
                       styles.metaChip,
@@ -451,8 +716,8 @@ export default function CardDetailScreen() {
                       Ambiente: {parsedMeta.testedSystem}
                     </Text>
                   </View>
-                )}
-                {!!parsedMeta.screenTypes && (
+                ) : null}
+                {!!parsedMeta.screenTypes ? (
                   <View
                     style={[
                       styles.metaChip,
@@ -460,315 +725,561 @@ export default function CardDetailScreen() {
                     ]}
                   >
                     <Text style={[styles.metaChipText, { color: palette.text }]}>
-                      Dispositivo: {parsedMeta.screenTypes}
+                      {parsedMeta.screenTypes}
                     </Text>
                   </View>
-                )}
+                ) : null}
               </View>
             </GlassSurface>
 
-            {checkedItems.length > 0 && (
-              <GlassSurface
-                radius={20}
-                borderColor={palette.danger + "55"}
-                contentStyle={styles.sectionBody}
-              >
-                <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                  Checklist QA ({checkedItems.length})
-                </Text>
-                {checkedItems.map((line, idx) => (
-                  <View
-                    key={`${idx}-${line.slice(0, 12)}`}
-                    style={styles.checkRow}
-                  >
-                    <Text
-                      style={[styles.checkBold, { color: palette.dangerText }]}
-                    >
-                      [x]
-                    </Text>
-                    <Text style={[styles.checkText, { color: palette.text }]}>
-                      {line.replace(/^(\[\s*x\s*\]|x\s)/i, "").trim()}
-                    </Text>
-                  </View>
-                ))}
-              </GlassSurface>
-            )}
-
-            {!!parsedMeta.bodyText && (
-              <GlassSurface radius={20} contentStyle={styles.sectionBody}>
-                <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                  Descrição / Passos
-                </Text>
-                <Text style={[styles.descText, { color: palette.textMuted }]}>
-                  {parsedMeta.bodyText}
-                </Text>
-              </GlassSurface>
-            )}
-
-            {allImages.length > 0 && (
-              <GlassSurface radius={20} contentStyle={styles.sectionBody}>
-                <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                  Prints e Imagens ({allImages.length})
-                </Text>
-                <ScrollView
-                  horizontal
-                  showsHorizontalScrollIndicator={false}
-                  contentContainerStyle={styles.galleryRow}
-                >
-                  {allImages.map((imgUrl, idx) => (
-                    <TouchableOpacity
-                      key={`${idx}-${imgUrl.slice(0, 40)}`}
-                      activeOpacity={0.85}
-                      onPress={() => setZoomIndex(idx)}
-                      style={[
-                        styles.thumbWrap,
-                        { borderColor: palette.glassBorder },
-                      ]}
-                    >
-                      <Image
-                        source={{ uri: imgUrl }}
-                        style={styles.thumbImg}
-                        resizeMode="cover"
-                      />
-                      <View style={styles.zoomBadge}>
-                        <ZoomIn size={13} color="#ffffff" />
-                      </View>
-                    </TouchableOpacity>
-                  ))}
-                </ScrollView>
-              </GlassSurface>
-            )}
-
-            {fileAttachments.length > 0 && (
-              <GlassSurface radius={20} contentStyle={styles.sectionBody}>
-                <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                  Anexos e Relatórios ({fileAttachments.length})
-                </Text>
-                <View style={styles.fileList}>
-                  {fileAttachments.map((att) => {
-                    const isPdf =
-                      (att.mime_type || "").toLowerCase().includes("pdf") ||
-                      /\.pdf$/i.test(att.file_name || "");
-                    const isVideo =
-                      att.file_type === "video" ||
-                      (att.mime_type || "").toLowerCase().startsWith("video/") ||
-                      /\.(mp4|mov|webm)$/i.test(att.file_name || "");
-                    const sizeStr = formatFileSize(att.file_size);
-
-                    return (
-                      <TouchableOpacity
-                        key={att.id}
-                        activeOpacity={0.8}
-                        onPress={() => void handleOpenExternal(att.public_url)}
-                        style={[
-                          styles.fileRow,
-                          {
-                            backgroundColor: palette.surfaceMuted,
-                            borderColor: palette.glassBorder,
-                          },
-                        ]}
-                      >
-                        <View
-                          style={[
-                            styles.fileIconBox,
-                            {
-                              backgroundColor: isPdf
-                                ? palette.dangerSoft
-                                : isVideo
-                                ? palette.brandSoft
-                                : palette.skySoft,
-                            },
-                          ]}
-                        >
-                          {isPdf ? (
-                            <FileText size={18} color={palette.dangerText} />
-                          ) : isVideo ? (
-                            <Film size={18} color={palette.brand} />
-                          ) : (
-                            <Paperclip size={18} color={palette.skyText} />
-                          )}
-                        </View>
-                        <View style={styles.fileMeta}>
-                          <Text
-                            numberOfLines={1}
-                            style={[styles.fileName, { color: palette.text }]}
-                          >
-                            {att.file_name || "Anexo"}
-                          </Text>
-                          <Text
-                            style={[
-                              styles.fileSub,
-                              { color: palette.textMuted },
-                            ]}
-                          >
-                            {isPdf
-                              ? "Documento PDF"
-                              : isVideo
-                              ? "Vídeo"
-                              : "Arquivo"}
-                            {sizeStr ? ` • ${sizeStr}` : ""} • Toque para abrir
-                          </Text>
-                        </View>
-                        <Download size={17} color={palette.brand} />
-                      </TouchableOpacity>
-                    );
-                  })}
-                </View>
-              </GlassSurface>
-            )}
-
-            {(card.child_bugs?.length ?? 0) > 0 && (
-              <GlassSurface
-                radius={20}
-                borderColor={palette.danger + "55"}
-                contentStyle={styles.sectionBody}
-              >
-                <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                  Bugs Vinculados ({card.child_bugs!.length})
-                </Text>
-                {card.child_bugs!.map((b) => (
+            {/* Segmented Tab Bar */}
+            <View
+              style={[
+                styles.segmented,
+                {
+                  backgroundColor: palette.surfaceMuted,
+                  borderColor: palette.border,
+                },
+              ]}
+            >
+              {(
+                [
+                  { id: "details", label: "Detalhes" },
+                  {
+                    id: "chat",
+                    label: chatCount !== null ? `Chat (${chatCount})` : "Chat",
+                  },
+                  { id: "history", label: `Histórico (${historyList.length})` },
+                ] as const
+              ).map((tab) => {
+                const active = activeTab === tab.id;
+                return (
                   <TouchableOpacity
-                    key={b.id}
-                    onPress={() =>
-                      router.push(`/card/${encodeURIComponent(b.id)}`)
-                    }
+                    key={tab.id}
+                    onPress={() => setActiveTab(tab.id)}
+                    accessibilityRole="tab"
+                    accessibilityState={{ selected: active }}
                     style={[
-                      styles.childBugRow,
-                      {
-                        backgroundColor: palette.dangerSoft,
-                        borderColor: palette.danger + "44",
+                      styles.segBtn,
+                      active && {
+                        backgroundColor: palette.surface,
+                        borderColor: palette.border,
+                        borderWidth: 1,
                       },
                     ]}
                   >
                     <Text
                       style={[
-                        styles.childBugCode,
-                        { color: palette.dangerText },
-                      ]}
-                    >
-                      #{b.azure_work_item_id ?? b.code}
-                    </Text>
-                    <Text
-                      numberOfLines={1}
-                      style={[styles.childBugTitle, { color: palette.text }]}
-                    >
-                      {b.title}
-                    </Text>
-                    <ChevronRight size={16} color={palette.textMuted} />
-                  </TouchableOpacity>
-                ))}
-              </GlassSurface>
-            )}
-
-            <CardChatSection cardId={card.id} />
-
-            {movements.length > 0 && (
-              <GlassSurface radius={20} contentStyle={styles.sectionBody}>
-                <Text style={[styles.sectionTitle, { color: palette.text }]}>
-                  Histórico Recente
-                </Text>
-                {movements.map((h) => (
-                  <View key={h.id} style={styles.histRow}>
-                    <Text
-                      style={[styles.histSummary, { color: palette.textMuted }]}
-                    >
-                      • {h.summary || h.action}{" "}
-                      {h.changed_by ? `(${h.changed_by})` : ""}
-                    </Text>
-                    <Text
-                      style={[styles.histTime, { color: palette.textMuted }]}
-                    >
-                      {formatRelativeTime(h.created_at)}
-                    </Text>
-                  </View>
-                ))}
-              </GlassSurface>
-            )}
-          </ScrollView>
-
-          {/* Floating Liquid Glass Bottom Action Bar */}
-          <View style={styles.bottomBarPad}>
-            <GlassSurface
-              radius={22}
-              strong
-              liveBlur
-              elevated
-              contentStyle={styles.bottomBar}
-            >
-              <LiquidButton
-                label="Corrigido • Enviar para QA"
-                onPress={handleSendToQa}
-                loading={movingToQa}
-                icon={<CheckCheck size={20} color="#ffffff" />}
-              />
-            </GlassSurface>
-          </View>
-        </KeyboardAvoidingView>
-
-        <Modal
-          visible={moveModalOpen}
-          transparent
-          animationType="slide"
-          onRequestClose={() => setMoveModalOpen(false)}
-        >
-          <View style={styles.modalBackdrop}>
-            <GlassSurface radius={26} strong contentStyle={styles.modalSheet}>
-              <View style={styles.modalHeader}>
-                <Text style={[styles.modalTitle, { color: palette.text }]}>
-                  Mover para coluna
-                </Text>
-                <TouchableOpacity onPress={() => setMoveModalOpen(false)}>
-                  <X size={22} color={palette.textMuted} />
-                </TouchableOpacity>
-              </View>
-              <ScrollView contentContainerStyle={styles.modalList}>
-                {columns.map((col) => {
-                  const isCurrent = col.id === card.column_id;
-                  return (
-                    <TouchableOpacity
-                      key={col.id}
-                      onPress={() => void handleMoveToColumn(col.id)}
-                      style={[
-                        styles.modalColRow,
+                        styles.segText,
                         {
-                          backgroundColor: isCurrent
-                            ? palette.brandSoft
-                            : palette.surfaceMuted,
-                          borderColor: isCurrent
-                            ? palette.brand
-                            : palette.glassBorder,
+                          color: active ? palette.brand : palette.textMuted,
                         },
                       ]}
                     >
+                      {tab.label}
+                    </Text>
+                  </TouchableOpacity>
+                );
+              })}
+            </View>
+
+            {/* TAB: DETAILS */}
+            {activeTab === "details" ? (
+              <View style={styles.tabStack}>
+                {parentCard ? (
+                  <TouchableOpacity
+                    activeOpacity={0.82}
+                    onPress={() =>
+                      router.push(`/card/${encodeURIComponent(parentCard.id)}`)
+                    }
+                  >
+                    <GlassSurface
+                      radius={14}
+                      contentStyle={styles.parentRow}
+                    >
+                      <ArrowUpRight size={17} color={palette.brand} />
+                      <View style={styles.flex}>
+                        <Text
+                          style={[
+                            styles.parentLabel,
+                            { color: palette.textMuted },
+                          ]}
+                        >
+                          Card Pai Vinculado
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          style={[styles.parentTitle, { color: palette.text }]}
+                        >
+                          #{parentCard.code} {parentCard.title}
+                        </Text>
+                      </View>
+                      <ChevronRight size={17} color={palette.textMuted} />
+                    </GlassSurface>
+                  </TouchableOpacity>
+                ) : null}
+
+                {checklistEntries.length > 0 ? (
+                  <GlassSurface
+                    radius={14}
+                    borderColor={palette.danger + "45"}
+                    contentStyle={styles.sectionBody}
+                  >
+                    <View style={styles.checkHeader}>
+                      <View style={styles.checkHeaderLeft}>
+                        <CheckSquare size={15} color={palette.dangerText} />
+                        <Text
+                          style={[styles.sectionTitle, { color: palette.text }]}
+                        >
+                          Checklist QA
+                        </Text>
+                      </View>
+                      {checklistProgress.total > 0 ? (
+                        <Text
+                          style={[
+                            styles.checkCount,
+                            { color: palette.dangerText },
+                          ]}
+                        >
+                          {checklistProgress.checked}/{checklistProgress.total}
+                        </Text>
+                      ) : null}
+                    </View>
+
+                    {checklistProgress.total > 0 ? (
                       <View
                         style={[
-                          styles.modalDot,
-                          { backgroundColor: col.color || palette.brand },
-                        ]}
-                      />
-                      <Text
-                        style={[
-                          styles.modalColTitle,
-                          { color: isCurrent ? palette.brand : palette.text },
+                          styles.progressTrack,
+                          { backgroundColor: palette.surfaceMuted },
                         ]}
                       >
-                        {col.title}
-                      </Text>
-                      {isCurrent && (
-                        <Text
-                          style={[styles.currentTag, { color: palette.brand }]}
-                        >
-                          Atual
-                        </Text>
-                      )}
-                    </TouchableOpacity>
-                  );
-                })}
-              </ScrollView>
-            </GlassSurface>
-          </View>
-        </Modal>
+                        <View
+                          style={[
+                            styles.progressFill,
+                            {
+                              backgroundColor: palette.danger,
+                              width: `${checklistRatio * 100}%`,
+                            },
+                          ]}
+                        />
+                      </View>
+                    ) : null}
 
+                    {checklistEntries.map((entry, idx) => (
+                      <View key={`${idx}-${entry.label.slice(0, 12)}`}>
+                        <View style={styles.checkRow}>
+                          <Text
+                            style={[
+                              styles.checkBold,
+                              { color: palette.dangerText },
+                            ]}
+                          >
+                            [x]
+                          </Text>
+                          <Text
+                            style={[styles.checkText, { color: palette.text }]}
+                          >
+                            {entry.label}
+                          </Text>
+                        </View>
+                        {entry.note ? (
+                          <Text
+                            style={[
+                              styles.checkNote,
+                              { color: palette.textMuted },
+                            ]}
+                          >
+                            Obs: {entry.note}
+                          </Text>
+                        ) : null}
+                      </View>
+                    ))}
+                  </GlassSurface>
+                ) : null}
+
+                {!!parsedMeta.bodyText ? (
+                  <GlassSurface radius={14} contentStyle={styles.sectionBody}>
+                    <Text
+                      style={[styles.sectionTitle, { color: palette.text }]}
+                    >
+                      Descrição / Passos
+                    </Text>
+                    <Text
+                      selectable
+                      style={[styles.descText, { color: palette.textMuted }]}
+                    >
+                      {parsedMeta.bodyText}
+                    </Text>
+                  </GlassSurface>
+                ) : null}
+
+                {allImages.length > 0 ? (
+                  <GlassSurface radius={14} contentStyle={styles.sectionBody}>
+                    <Text
+                      style={[styles.sectionTitle, { color: palette.text }]}
+                    >
+                      Prints e Imagens ({allImages.length})
+                    </Text>
+                    <ScrollView
+                      horizontal
+                      showsHorizontalScrollIndicator={false}
+                      contentContainerStyle={styles.galleryRow}
+                    >
+                      {allImages.map((imgUrl, idx) => (
+                        <TouchableOpacity
+                          key={`${idx}-${imgUrl.slice(0, 40)}`}
+                          activeOpacity={0.85}
+                          onPress={() => setZoomIndex(idx)}
+                          style={[
+                            styles.thumbWrap,
+                            { borderColor: palette.border },
+                          ]}
+                        >
+                          <Image
+                            source={{ uri: imgUrl }}
+                            style={styles.thumbImg}
+                            resizeMode="cover"
+                          />
+                          <View style={styles.zoomBadge}>
+                            <ZoomIn size={13} color="#ffffff" />
+                          </View>
+                        </TouchableOpacity>
+                      ))}
+                    </ScrollView>
+                  </GlassSurface>
+                ) : null}
+
+                {fileAttachments.length > 0 ? (
+                  <GlassSurface radius={14} contentStyle={styles.sectionBody}>
+                    <Text
+                      style={[styles.sectionTitle, { color: palette.text }]}
+                    >
+                      Anexos e Relatórios ({fileAttachments.length})
+                    </Text>
+                    <View style={styles.fileList}>
+                      {fileAttachments.map((att) => {
+                        const isPdf =
+                          (att.mime_type || "").toLowerCase().includes("pdf") ||
+                          /\.pdf$/i.test(att.file_name || "");
+                        const isVideo =
+                          att.file_type === "video" ||
+                          (att.mime_type || "")
+                            .toLowerCase()
+                            .startsWith("video/") ||
+                          /\.(mp4|mov|webm)$/i.test(att.file_name || "");
+                        const sizeStr = formatFileSize(att.file_size);
+
+                        return (
+                          <TouchableOpacity
+                            key={att.id}
+                            activeOpacity={0.8}
+                            onPress={() =>
+                              void handleOpenExternal(att.public_url)
+                            }
+                            style={[
+                              styles.fileRow,
+                              {
+                                backgroundColor: palette.surfaceMuted,
+                                borderColor: palette.border,
+                              },
+                            ]}
+                          >
+                            <View
+                              style={[
+                                styles.fileIconBox,
+                                {
+                                  backgroundColor: isPdf
+                                    ? palette.dangerSoft
+                                    : isVideo
+                                      ? palette.brandSoft
+                                      : palette.skySoft,
+                                },
+                              ]}
+                            >
+                              {isPdf ? (
+                                <FileText
+                                  size={17}
+                                  color={palette.dangerText}
+                                />
+                              ) : isVideo ? (
+                                <Film size={17} color={palette.brand} />
+                              ) : (
+                                <Paperclip size={17} color={palette.skyText} />
+                              )}
+                            </View>
+                            <View style={styles.fileMeta}>
+                              <Text
+                                numberOfLines={1}
+                                style={[
+                                  styles.fileName,
+                                  { color: palette.text },
+                                ]}
+                              >
+                                {att.file_name || "Anexo"}
+                              </Text>
+                              <Text
+                                style={[
+                                  styles.fileSub,
+                                  { color: palette.textMuted },
+                                ]}
+                              >
+                                {isPdf
+                                  ? "PDF"
+                                  : isVideo
+                                    ? "Vídeo"
+                                    : "Arquivo"}
+                                {sizeStr ? ` • ${sizeStr}` : ""} • Abrir
+                              </Text>
+                            </View>
+                            <Download size={16} color={palette.brand} />
+                          </TouchableOpacity>
+                        );
+                      })}
+                    </View>
+                  </GlassSurface>
+                ) : null}
+
+                {(card.child_bugs?.length ?? 0) > 0 ? (
+                  <GlassSurface
+                    radius={14}
+                    borderColor={palette.danger + "45"}
+                    contentStyle={styles.sectionBody}
+                  >
+                    <Text
+                      style={[styles.sectionTitle, { color: palette.text }]}
+                    >
+                      Bugs Vinculados ({card.child_bugs!.length})
+                    </Text>
+                    {card.child_bugs!.map((b) => (
+                      <TouchableOpacity
+                        key={b.id}
+                        onPress={() =>
+                          router.push(`/card/${encodeURIComponent(b.id)}`)
+                        }
+                        style={[
+                          styles.childBugRow,
+                          {
+                            backgroundColor: palette.dangerSoft,
+                            borderColor: palette.danger + "35",
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            styles.childBugCode,
+                            { color: palette.dangerText },
+                          ]}
+                        >
+                          #{b.azure_work_item_id ?? b.code}
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            styles.childBugTitle,
+                            { color: palette.text },
+                          ]}
+                        >
+                          {b.title}
+                        </Text>
+                        <ChevronRight size={15} color={palette.textMuted} />
+                      </TouchableOpacity>
+                    ))}
+                  </GlassSurface>
+                ) : null}
+
+                {!parentCard &&
+                checklistEntries.length === 0 &&
+                !parsedMeta.bodyText &&
+                allImages.length === 0 &&
+                fileAttachments.length === 0 &&
+                (card.child_bugs?.length ?? 0) === 0 ? (
+                  <GlassSurface radius={14} contentStyle={styles.sectionBody}>
+                    <Text
+                      style={[
+                        styles.emptyText,
+                        { color: palette.textMuted },
+                      ]}
+                    >
+                      Este card ainda não possui descrição detalhada ou anexos.
+                    </Text>
+                  </GlassSurface>
+                ) : null}
+              </View>
+            ) : null}
+
+            {/* TAB: CHAT */}
+            {activeTab === "chat" ? (
+              <CardChatSection
+                cardId={card.id}
+                onCountChange={setChatCount}
+              />
+            ) : null}
+
+            {/* TAB: HISTORY */}
+            {activeTab === "history" ? (
+              <GlassSurface radius={14} contentStyle={styles.sectionBody}>
+                <Text style={[styles.sectionTitle, { color: palette.text }]}>
+                  Registrar Comentário no Histórico
+                </Text>
+                <View style={styles.replyRow}>
+                  <TextInput
+                    value={commentDraft}
+                    onChangeText={setCommentDraft}
+                    placeholder="Escreva uma atualização formal..."
+                    placeholderTextColor={palette.textMuted}
+                    multiline
+                    style={[
+                      styles.replyInput,
+                      {
+                        backgroundColor: palette.surfaceMuted,
+                        borderColor: palette.border,
+                        color: palette.text,
+                      },
+                    ]}
+                  />
+                  <TouchableOpacity
+                    disabled={sendingComment || !commentDraft.trim()}
+                    onPress={() => void handleSendComment()}
+                    accessibilityLabel="Salvar comentário no histórico"
+                    style={[
+                      styles.replySendBtn,
+                      {
+                        backgroundColor: palette.brand,
+                        opacity:
+                          sendingComment || !commentDraft.trim() ? 0.45 : 1,
+                      },
+                    ]}
+                  >
+                    {sendingComment ? (
+                      <ActivityIndicator size="small" color="#ffffff" />
+                    ) : (
+                      <Send size={16} color="#ffffff" />
+                    )}
+                  </TouchableOpacity>
+                </View>
+
+                <View
+                  style={[styles.divider, { backgroundColor: palette.border }]}
+                />
+
+                <Text style={[styles.sectionTitle, { color: palette.text }]}>
+                  Linha do Tempo ({historyList.length})
+                </Text>
+
+                {historyList.length === 0 ? (
+                  <Text
+                    style={[styles.emptyText, { color: palette.textMuted }]}
+                  >
+                    Nenhuma movimentação registrada ainda.
+                  </Text>
+                ) : (
+                  <View style={styles.histList}>
+                    {historyList.map((h) => {
+                      const isComment = h.action === "comentario";
+                      return (
+                        <View
+                          key={h.id}
+                          style={[
+                            styles.histItem,
+                            {
+                              backgroundColor: isComment
+                                ? palette.brandSoft
+                                : palette.surfaceMuted,
+                              borderColor: isComment
+                                ? palette.brand + "35"
+                                : palette.border,
+                            },
+                          ]}
+                        >
+                          <View style={styles.histHead}>
+                            <View style={styles.histHeadLeft}>
+                              {isComment ? (
+                                <MessageSquare
+                                  size={12}
+                                  color={palette.brand}
+                                />
+                              ) : (
+                                <Clock size={12} color={palette.textMuted} />
+                              )}
+                              <Text
+                                style={[
+                                  styles.histAuthor,
+                                  { color: palette.text },
+                                ]}
+                              >
+                                {h.changed_by || "Sistema"}
+                              </Text>
+                            </View>
+                            <Text
+                              style={[
+                                styles.histTime,
+                                { color: palette.textMuted },
+                              ]}
+                            >
+                              {formatRelativeTime(h.created_at)}
+                            </Text>
+                          </View>
+                          <Text
+                            style={[
+                              styles.histSummary,
+                              { color: isComment ? palette.text : palette.textMuted },
+                            ]}
+                          >
+                            {h.summary || h.action}
+                          </Text>
+                        </View>
+                      );
+                    })}
+                  </View>
+                )}
+              </GlassSurface>
+            ) : null}
+          </ScrollView>
+
+          {/* Anchored Bottom Action Bar */}
+          <View
+            style={[
+              styles.bottomBar,
+              {
+                backgroundColor: palette.surface,
+                borderTopColor: palette.border,
+              },
+            ]}
+          >
+            {isInQa ? (
+              <LiquidButton
+                label="Mover Coluna / Atualizar Status"
+                onPress={() => setMoveModalOpen(true)}
+                icon={<ArrowRightLeft size={18} color="#ffffff" />}
+              />
+            ) : (
+              <View style={styles.bottomRow}>
+                <LiquidButton
+                  label="Mover"
+                  variant="secondary"
+                  onPress={() => setMoveModalOpen(true)}
+                  icon={<ArrowRightLeft size={17} color={palette.text} />}
+                  style={styles.moveSmallBtn}
+                />
+                <LiquidButton
+                  label="Enviar para QA"
+                  onPress={handleSendToQa}
+                  loading={movingToQa}
+                  icon={<CheckCheck size={18} color="#ffffff" />}
+                  style={styles.flex}
+                />
+              </View>
+            )}
+          </View>
+        </KeyboardAvoidingView>
+
+        <QuickMoveModal
+          visible={moveModalOpen}
+          card={card}
+          onClose={() => setMoveModalOpen(false)}
+        />
+
+        {/* Fullscreen Image Gallery Viewer */}
         <Modal
           visible={Boolean(activeZoomUrl)}
           transparent
@@ -781,29 +1292,61 @@ export default function CardDetailScreen() {
                 {(zoomIndex ?? 0) + 1} / {allImages.length}
               </Text>
               <View style={styles.zoomRightActions}>
-                {activeZoomUrl && !activeZoomUrl.startsWith("data:") && (
+                {activeZoomUrl && !activeZoomUrl.startsWith("data:") ? (
                   <TouchableOpacity
                     onPress={() => void handleOpenExternal(activeZoomUrl)}
                     style={styles.zoomActionBtn}
                   >
-                    <ExternalLink size={20} color="#ffffff" />
+                    <ExternalLink size={19} color="#ffffff" />
                   </TouchableOpacity>
-                )}
+                ) : null}
                 <TouchableOpacity
                   onPress={() => setZoomIndex(null)}
                   style={styles.zoomActionBtn}
                 >
-                  <X size={24} color="#ffffff" />
+                  <X size={22} color="#ffffff" />
                 </TouchableOpacity>
               </View>
             </View>
-            {activeZoomUrl && (
+
+            {activeZoomUrl ? (
               <Image
                 source={{ uri: activeZoomUrl }}
                 style={styles.zoomImage}
                 resizeMode="contain"
               />
-            )}
+            ) : null}
+
+            {allImages.length > 1 && zoomIndex !== null ? (
+              <View style={styles.zoomNavRow}>
+                <TouchableOpacity
+                  disabled={zoomIndex <= 0}
+                  onPress={() => setZoomIndex((i) => Math.max(0, (i ?? 0) - 1))}
+                  style={[
+                    styles.zoomNavBtn,
+                    { opacity: zoomIndex <= 0 ? 0.35 : 1 },
+                  ]}
+                >
+                  <ChevronLeft size={24} color="#ffffff" />
+                  <Text style={styles.zoomNavText}>Anterior</Text>
+                </TouchableOpacity>
+                <TouchableOpacity
+                  disabled={zoomIndex >= allImages.length - 1}
+                  onPress={() =>
+                    setZoomIndex((i) =>
+                      Math.min(allImages.length - 1, (i ?? 0) + 1)
+                    )
+                  }
+                  style={[
+                    styles.zoomNavBtn,
+                    { opacity: zoomIndex >= allImages.length - 1 ? 0.35 : 1 },
+                  ]}
+                >
+                  <Text style={styles.zoomNavText}>Próxima</Text>
+                  <ChevronRight size={24} color="#ffffff" />
+                </TouchableOpacity>
+              </View>
+            ) : null}
           </View>
         </Modal>
       </SafeAreaView>
@@ -814,33 +1357,23 @@ export default function CardDetailScreen() {
 const styles = StyleSheet.create({
   safe: { flex: 1 },
   flex: { flex: 1 },
-  topBarPad: {
-    paddingHorizontal: 14,
-    paddingTop: 8,
-  },
   topBar: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    paddingHorizontal: 10,
-    paddingVertical: 9,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
     gap: 8,
-  },
-  backBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
-    borderWidth: 1,
-    alignItems: "center",
-    justifyContent: "center",
   },
   topCenter: {
     flex: 1,
-    alignItems: "center",
+    minWidth: 0,
+    paddingHorizontal: 4,
   },
   topTitle: {
     flex: 1,
-    marginLeft: 12,
+    marginLeft: 10,
     fontSize: 16,
     fontWeight: "700",
   },
@@ -848,25 +1381,46 @@ const styles = StyleSheet.create({
     fontSize: 14.5,
     fontWeight: "800",
   },
+  topSub: {
+    fontSize: 11.5,
+    fontWeight: "500",
+    marginTop: 1,
+  },
   topActions: {
     flexDirection: "row",
     alignItems: "center",
     gap: 6,
   },
   iconActionBtn: {
-    width: 38,
-    height: 38,
-    borderRadius: 12,
+    width: 36,
+    height: 36,
+    borderRadius: 10,
+    borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+  },
+  notFoundWrap: {
+    padding: 20,
+  },
+  notFoundCard: {
+    padding: 20,
+    gap: 14,
+    alignItems: "center",
+  },
+  notFoundText: {
+    fontSize: 14,
+    textAlign: "center",
   },
   scroll: {
     padding: 14,
     gap: 12,
     paddingBottom: 24,
   },
+  tabStack: {
+    gap: 12,
+  },
   sectionBody: {
-    padding: 15,
+    padding: 14,
     gap: 10,
   },
   badgeRow: {
@@ -875,18 +1429,26 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   statusPill: {
-    paddingHorizontal: 10,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 8,
     paddingVertical: 4,
-    borderRadius: 999,
+    borderRadius: 6,
+  },
+  colDot: {
+    width: 6,
+    height: 6,
+    borderRadius: 3,
   },
   statusText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: "700",
   },
   cardTitle: {
-    fontSize: 18,
+    fontSize: 17.5,
     fontWeight: "800",
-    lineHeight: 24,
+    lineHeight: 23,
   },
   metaGrid: {
     flexDirection: "row",
@@ -897,17 +1459,75 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: 5,
-    paddingHorizontal: 9,
+    paddingHorizontal: 8,
     paddingVertical: 5,
-    borderRadius: 9,
+    borderRadius: 7,
   },
   metaChipText: {
-    fontSize: 12,
+    fontSize: 11.5,
     fontWeight: "600",
   },
+  segmented: {
+    flexDirection: "row",
+    padding: 3,
+    borderRadius: 11,
+    borderWidth: 1,
+    gap: 3,
+  },
+  segBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    borderRadius: 8,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  segText: {
+    fontSize: 12.5,
+    fontWeight: "700",
+  },
+  parentRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 10,
+    padding: 12,
+  },
+  parentLabel: {
+    fontSize: 10.5,
+    fontWeight: "700",
+    textTransform: "uppercase",
+    letterSpacing: 0.4,
+  },
+  parentTitle: {
+    fontSize: 13.5,
+    fontWeight: "700",
+    marginTop: 1,
+  },
   sectionTitle: {
-    fontSize: 14.5,
+    fontSize: 14,
+    fontWeight: "700",
+  },
+  checkHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+  },
+  checkHeaderLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 6,
+  },
+  checkCount: {
+    fontSize: 12.5,
     fontWeight: "800",
+  },
+  progressTrack: {
+    height: 6,
+    borderRadius: 3,
+    overflow: "hidden",
+  },
+  progressFill: {
+    height: "100%",
+    borderRadius: 3,
   },
   checkRow: {
     flexDirection: "row",
@@ -915,17 +1535,27 @@ const styles = StyleSheet.create({
     gap: 6,
   },
   checkBold: {
-    fontSize: 13.5,
+    fontSize: 13,
     fontWeight: "800",
   },
   checkText: {
     flex: 1,
-    fontSize: 13.5,
+    fontSize: 13,
     lineHeight: 19,
+  },
+  checkNote: {
+    fontSize: 12,
+    fontStyle: "italic",
+    marginLeft: 24,
+    marginTop: 2,
   },
   descText: {
     fontSize: 13.5,
     lineHeight: 20,
+  },
+  emptyText: {
+    fontSize: 13,
+    lineHeight: 18,
   },
   galleryRow: {
     gap: 10,
@@ -933,7 +1563,7 @@ const styles = StyleSheet.create({
   thumbWrap: {
     width: 164,
     height: 112,
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
     overflow: "hidden",
   },
@@ -960,13 +1590,13 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: 10,
     padding: 10,
-    borderRadius: 12,
+    borderRadius: 10,
     borderWidth: 1,
   },
   fileIconBox: {
-    width: 38,
-    height: 38,
-    borderRadius: 10,
+    width: 36,
+    height: 36,
+    borderRadius: 9,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -975,7 +1605,7 @@ const styles = StyleSheet.create({
     gap: 2,
   },
   fileName: {
-    fontSize: 13.5,
+    fontSize: 13,
     fontWeight: "700",
   },
   fileSub: {
@@ -987,11 +1617,11 @@ const styles = StyleSheet.create({
     gap: 8,
     paddingHorizontal: 10,
     paddingVertical: 9,
-    borderRadius: 11,
+    borderRadius: 9,
     borderWidth: 1,
   },
   childBugCode: {
-    fontSize: 12.5,
+    fontSize: 12,
     fontWeight: "800",
   },
   childBugTitle: {
@@ -999,126 +1629,81 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: "600",
   },
-  emptyComments: {
-    fontSize: 13,
-  },
-  commentList: {
-    gap: 8,
-  },
-  commentBubble: {
-    borderRadius: 12,
-    borderWidth: 1,
-    padding: 10,
-    gap: 4,
-  },
-  commentHead: {
-    flexDirection: "row",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  commentAuthor: {
-    fontSize: 12.5,
-    fontWeight: "800",
-  },
-  commentTime: {
-    fontSize: 11,
-  },
-  commentBody: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
   replyRow: {
     flexDirection: "row",
     alignItems: "flex-end",
     gap: 8,
-    marginTop: 4,
   },
   replyInput: {
     flex: 1,
     minHeight: 42,
     maxHeight: 100,
-    borderRadius: 12,
+    borderRadius: 11,
     borderWidth: 1,
     paddingHorizontal: 12,
-    paddingVertical: 10,
-    fontSize: 14,
+    paddingVertical: 9,
+    fontSize: 13.5,
   },
   replySendBtn: {
     width: 42,
     height: 42,
-    borderRadius: 12,
+    borderRadius: 11,
     alignItems: "center",
     justifyContent: "center",
   },
-  histRow: {
-    flexDirection: "row",
-    justifyContent: "space-between",
+  divider: {
+    height: 1,
+    marginVertical: 2,
+  },
+  histList: {
     gap: 8,
   },
-  histSummary: {
-    flex: 1,
-    fontSize: 12,
-    lineHeight: 17,
-  },
-  histTime: {
-    fontSize: 11,
-  },
-  bottomBarPad: {
-    paddingHorizontal: 14,
-    paddingBottom: 10,
-  },
-  bottomBar: {
-    padding: 8,
-  },
-  modalBackdrop: {
-    flex: 1,
-    backgroundColor: "rgba(0,0,0,0.45)",
-    justifyContent: "flex-end",
-    padding: 12,
-  },
-  modalSheet: {
-    padding: 18,
-    maxHeight: 480,
-    gap: 12,
-  },
-  modalHeader: {
-    flexDirection: "row",
-    alignItems: "center",
-    justifyContent: "space-between",
-  },
-  modalTitle: {
-    fontSize: 17,
-    fontWeight: "800",
-  },
-  modalList: {
-    gap: 8,
-    paddingBottom: 12,
-  },
-  modalColRow: {
-    flexDirection: "row",
-    alignItems: "center",
-    gap: 10,
-    padding: 13,
-    borderRadius: 13,
+  histItem: {
+    borderRadius: 10,
     borderWidth: 1,
+    padding: 10,
+    gap: 4,
   },
-  modalDot: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
+  histHead: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
   },
-  modalColTitle: {
+  histHeadLeft: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 5,
     flex: 1,
-    fontSize: 14.5,
+  },
+  histAuthor: {
+    fontSize: 12,
     fontWeight: "700",
   },
-  currentTag: {
-    fontSize: 12,
-    fontWeight: "800",
+  histSummary: {
+    fontSize: 13,
+    lineHeight: 18,
+  },
+  histTime: {
+    fontSize: 10.5,
+    fontWeight: "600",
+  },
+  bottomBar: {
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderTopWidth: 1,
+  },
+  bottomRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 8,
+  },
+  moveSmallBtn: {
+    minWidth: 104,
   },
   zoomOverlay: {
     flex: 1,
-    backgroundColor: "rgba(0,0,0,0.94)",
+    backgroundColor: "rgba(0,0,0,0.95)",
     justifyContent: "center",
     alignItems: "center",
     padding: 16,
@@ -1141,15 +1726,37 @@ const styles = StyleSheet.create({
   zoomRightActions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: 12,
+    gap: 10,
   },
   zoomActionBtn: {
     padding: 8,
     borderRadius: 20,
-    backgroundColor: "rgba(255,255,255,0.14)",
+    backgroundColor: "rgba(255,255,255,0.16)",
   },
   zoomImage: {
     width: "100%",
-    height: "80%",
+    height: "75%",
+  },
+  zoomNavRow: {
+    position: "absolute",
+    bottom: 40,
+    left: 20,
+    right: 20,
+    flexDirection: "row",
+    justifyContent: "space-between",
+  },
+  zoomNavBtn: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 22,
+    backgroundColor: "rgba(255,255,255,0.16)",
+  },
+  zoomNavText: {
+    color: "#ffffff",
+    fontSize: 13.5,
+    fontWeight: "700",
   },
 });

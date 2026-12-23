@@ -6,8 +6,6 @@ import {
   type StyleProp,
   type ViewStyle,
 } from "react-native";
-import { BlurView } from "expo-blur";
-import { LinearGradient } from "expo-linear-gradient";
 import { useAuth } from "@/context/AuthContext";
 
 interface GlassSurfaceProps {
@@ -16,6 +14,7 @@ interface GlassSurfaceProps {
   intensity?: number;
   tintColor?: string;
   borderColor?: string;
+  accentTopColor?: string;
   strong?: boolean;
   liveBlur?: boolean;
   sheen?: boolean;
@@ -26,30 +25,39 @@ interface GlassSurfaceProps {
 
 export const GlassSurface = memo(function GlassSurface({
   children,
-  radius = 20,
-  intensity,
+  radius = 14,
   tintColor,
   borderColor,
+  accentTopColor,
   strong = false,
-  liveBlur = false,
-  sheen = true,
   elevated = false,
   style,
   contentStyle,
 }: GlassSurfaceProps) {
   const { palette, themeMode } = useAuth();
-  const effectiveIntensity = intensity ?? (themeMode === "dark" ? 42 : 55);
   const fill =
-    tintColor ?? (strong ? palette.glassFillStrong : palette.glassFill);
-  const effectiveBorder = borderColor ?? palette.glassBorder;
-  const shouldUseBlur = Platform.OS === "ios" && liveBlur;
+    tintColor ?? (strong ? palette.glassFillStrong : palette.surface);
+  const effectiveBorder = borderColor ?? palette.border;
 
   return (
     <View
       style={[
         styles.shadowWrap,
-        Platform.OS === "android" && !elevated ? styles.noAndroidElevation : null,
-        Platform.OS === "android" && elevated ? styles.androidElevation : null,
+        elevated
+          ? Platform.OS === "android"
+            ? styles.androidElevated
+            : {
+                shadowOpacity: themeMode === "dark" ? 0.32 : 0.10,
+                shadowRadius: 12,
+                shadowOffset: { width: 0, height: 4 },
+              }
+          : Platform.OS === "android"
+            ? styles.androidFlat
+            : {
+                shadowOpacity: themeMode === "dark" ? 0.18 : 0.05,
+                shadowRadius: 6,
+                shadowOffset: { width: 0, height: 2 },
+              },
         {
           borderRadius: radius,
           shadowColor: palette.glassShadow,
@@ -67,34 +75,12 @@ export const GlassSurface = memo(function GlassSurface({
           },
         ]}
       >
-        {shouldUseBlur ? (
-          <BlurView
-            intensity={effectiveIntensity}
-            tint={themeMode === "dark" ? "dark" : "light"}
-            style={StyleSheet.absoluteFill}
-          />
-        ) : null}
-
-        {/* Diagonal specular liquid refraction sheen */}
-        {sheen ? (
-          <LinearGradient
+        {accentTopColor ? (
+          <View
             pointerEvents="none"
-            colors={palette.glassSheen}
-            start={{ x: 0, y: 0 }}
-            end={{ x: 1, y: 1 }}
-            style={StyleSheet.absoluteFill}
+            style={[styles.accentTopBar, { backgroundColor: accentTopColor }]}
           />
         ) : null}
-
-        {/* Crisp top specular edge */}
-        <View
-          pointerEvents="none"
-          style={[
-            styles.topHighlight,
-            { backgroundColor: palette.glassHighlight },
-          ]}
-        />
-
         <View style={[styles.content, contentStyle]}>{children}</View>
       </View>
     </View>
@@ -103,27 +89,23 @@ export const GlassSurface = memo(function GlassSurface({
 
 const styles = StyleSheet.create({
   shadowWrap: {
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.14,
-    shadowRadius: 20,
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 6,
   },
-  noAndroidElevation: {
-    elevation: 0,
+  androidFlat: {
+    elevation: 1,
   },
-  androidElevation: {
-    elevation: 6,
+  androidElevated: {
+    elevation: 4,
   },
   clipWrap: {
     overflow: "hidden",
     borderWidth: 1,
   },
-  topHighlight: {
-    position: "absolute",
-    top: 0,
-    left: 14,
-    right: 14,
-    height: 1,
-    opacity: 0.75,
+  accentTopBar: {
+    height: 3,
+    width: "100%",
   },
   content: {
     position: "relative",

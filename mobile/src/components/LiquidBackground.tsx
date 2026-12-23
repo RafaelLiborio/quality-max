@@ -8,44 +8,19 @@ export const LiquidBackground = memo(function LiquidBackground({
 }: {
   children: React.ReactNode;
 }) {
-  const { palette } = useAuth();
+  const { palette, themeMode } = useAuth();
+  const topTint =
+    themeMode === "dark" ? "rgba(255,255,255,0.02)" : "rgba(15,23,42,0.015)";
 
   return (
-    <View style={styles.root}>
-      {/* Static backdrop cached in GPU texture layer on Android/iOS */}
-      <View
+    <View style={[styles.root, { backgroundColor: palette.bg }]}>
+      <LinearGradient
         pointerEvents="none"
-        renderToHardwareTextureAndroid
-        shouldRasterizeIOS
-        style={StyleSheet.absoluteFill}
-      >
-        <LinearGradient
-          colors={palette.bgGradient}
-          start={{ x: 0, y: 0 }}
-          end={{ x: 1, y: 1 }}
-          style={StyleSheet.absoluteFill}
-        />
-
-        <View
-          style={[
-            styles.orbTopLeft,
-            { backgroundColor: palette.orbPrimary },
-          ]}
-        />
-        <View
-          style={[
-            styles.orbMidRight,
-            { backgroundColor: palette.orbSecondary },
-          ]}
-        />
-        <View
-          style={[
-            styles.orbBottomLeft,
-            { backgroundColor: palette.orbAccent },
-          ]}
-        />
-      </View>
-
+        colors={[topTint, "transparent"]}
+        start={{ x: 0.5, y: 0 }}
+        end={{ x: 0.5, y: 1 }}
+        style={styles.topWash}
+      />
       {children}
     </View>
   );
@@ -55,28 +30,11 @@ const styles = StyleSheet.create({
   root: {
     flex: 1,
   },
-  orbTopLeft: {
+  topWash: {
     position: "absolute",
-    top: -90,
-    left: -70,
-    width: 280,
-    height: 280,
-    borderRadius: 140,
-  },
-  orbMidRight: {
-    position: "absolute",
-    top: "34%",
-    right: -110,
-    width: 290,
-    height: 290,
-    borderRadius: 145,
-  },
-  orbBottomLeft: {
-    position: "absolute",
-    bottom: -80,
-    left: -40,
-    width: 260,
-    height: 260,
-    borderRadius: 130,
+    top: 0,
+    left: 0,
+    right: 0,
+    height: 160,
   },
 });

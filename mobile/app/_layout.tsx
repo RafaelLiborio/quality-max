@@ -6,9 +6,10 @@ import { ActivityIndicator, View } from "react-native";
 import { SafeAreaProvider } from "react-native-safe-area-context";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { DataProvider } from "@/context/DataContext";
+import { ToastProvider } from "@/context/ToastContext";
 
 function RootNavigator() {
-  const { user, loading, themeMode, palette } = useAuth();
+  const { user, loading, themeMode, palette, loginTransitioning } = useAuth();
   const segments = useSegments();
   const router = useRouter();
 
@@ -17,10 +18,10 @@ function RootNavigator() {
     const inLogin = segments[0] === "login";
     if (!user && !inLogin) {
       router.replace("/login");
-    } else if (user && inLogin) {
+    } else if (user && inLogin && !loginTransitioning) {
       router.replace("/(tabs)");
     }
-  }, [loading, user, segments, router]);
+  }, [loading, user, segments, router, loginTransitioning]);
 
   useEffect(() => {
     const sub = Notifications.addNotificationResponseReceivedListener(
@@ -51,8 +52,16 @@ function RootNavigator() {
 
   return (
     <>
-      <StatusBar style={themeMode === "dark" ? "light" : "dark"} />
-      <Stack screenOptions={{ headerShown: false }}>
+      <StatusBar
+        style={themeMode === "dark" ? "light" : "dark"}
+        backgroundColor={palette.bg}
+      />
+      <Stack
+        screenOptions={{
+          headerShown: false,
+          contentStyle: { backgroundColor: palette.bg },
+        }}
+      >
         <Stack.Screen name="login" />
         <Stack.Screen name="(tabs)" />
         <Stack.Screen name="card/[id]" />
@@ -65,9 +74,11 @@ export default function RootLayout() {
   return (
     <SafeAreaProvider>
       <AuthProvider>
-        <DataProvider>
-          <RootNavigator />
-        </DataProvider>
+        <ToastProvider>
+          <DataProvider>
+            <RootNavigator />
+          </DataProvider>
+        </ToastProvider>
       </AuthProvider>
     </SafeAreaProvider>
   );

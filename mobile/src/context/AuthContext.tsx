@@ -4,21 +4,38 @@ import React, {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
 import * as Device from "expo-device";
 import * as SecureStore from "expo-secure-store";
 import { Platform, useColorScheme } from "react-native";
-import { AUTH_TOKEN_STORAGE_KEY, PUSH_TOKEN_STORAGE_KEY } from "@/config";
 import {
+  ACCENT_STORAGE_KEY,
+  AUTH_TOKEN_STORAGE_KEY,
+  PUSH_TOKEN_STORAGE_KEY,
+  THEME_STORAGE_KEY,
+  USER_CACHE_STORAGE_KEY,
+} from "@/config";
+import {
+  ApiError,
   fetchMe,
   loginMobile,
   registerPushTokenApi,
   removePushTokenApi,
-  updateThemePreferenceApi,
+  setUnauthorizedHandler,
+  updateUserPreferencesApi,
 } from "@/api/client";
-import { getThemePalette, type ThemePalette } from "@/theme";
-import type { QaUserPublic, QaUserThemeMode } from "@/types";
+import {
+  getThemePalette,
+  normalizeAccentColor,
+  type ThemePalette,
+} from "@/theme";
+import type {
+  QaUserAccentColor,
+  QaUserPublic,
+  QaUserThemeMode,
+} from "@/types";
 import { registerForPushNotificationsAsync } from "@/utils/notifications";
 
 interface AuthContextValue {
@@ -26,12 +43,26 @@ interface AuthContextValue {
   user: QaUserPublic | null;
   loading: boolean;
   themeMode: QaUserThemeMode;
+  accentColor: QaUserAccentColor;
   palette: ThemePalette;
   pushToken: string | null;
   pushStatusLabel: string;
-  signIn: (email: string, password: string, rememberMe: boolean) => Promise<void>;
+  sessionNotice: string | null;
+  loginTransitioning: boolean;
+  setLoginTransitioning: (value: boolean) => void;
+  clearSessionNotice: () => void;
+  signIn: (
+    email: string,
+    password: string,
+    rememberMe: boolean
+  ) => Promise<QaUserPublic>;
   signOut: () => Promise<void>;
   setThemeMode: (mode: QaUserThemeMode) => Promise<void>;
+  setAccentColor: (color: QaUserAccentColor) => Promise<void>;
+  updateProfile: (patch: {
+    full_name?: string;
+    job_title?: string;
+  }) => Promise<QaUserPublic>;
   refreshPushRegistration: () => Promise<void>;
 }
 
@@ -45,19 +76,43 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const [themeMode, setThemeModeState] = useState<QaUserThemeMode>(
     systemScheme === "dark" ? "dark" : "light"
   );
+  const [accentColor, setAccentColorState] =
+    useState<QaUserAccentColor>("purple");
   const [pushToken, setPushToken] = useState<string | null>(null);
   const [pushStatusLabel, setPushStatusLabel] = useState<string>(
     "Aguardando verificação"
   );
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [loginTransitioning, setLoginTransitioning] = useState(false);
+
+  const signingOutRef = useRef(false);
+
+  const clearSessionNotice = useCallback(() => setSessionNotice(null), []);
+
+  const persistUserSnapshot = useCallback(async (nextUser: QaUserPublic) => {
+    await SecureStore.setItemAsync(
+      USER_CACHE_STORAGE_KEY,
+      JSON.stringify(nextUser)
+    ).catch(() => {});
+    await SecureStore.setItemAsync(
+      THEME_STORAGE_KEY,
+      nextUser.theme_mode || "light"
+    ).catch(() => {});
+    await SecureStore.setItemAsync(
+      ACCENT_STORAGE_KEY,
+      normalizeAccentColor(nextUser.accent_color)
+    ).catch(() => {});
+  }, []);
 
   const syncPushTokenForUser = useCallback(async (authToken: string) => {
     const result = await registerForPushNotificationsAsync();
     if (result.token) {
       setPushToken(result.token);
       setPushStatusLabel("Ativo neste aparelho");
-      await SecureStore.setItemAsync(PUSH_TOKEN_STORAGE_KEY, result.token).catch(
-        () => {}
-      );
+      await SecureStore.setItemAsync(
+        PUSH_TOKEN_STORAGE_KEY,
+        result.token
+      ).catch(() => {});
       await registerPushTokenApi(authToken, {
         expo_push_token: result.token,
         platform: Platform.OS === "ios" ? "ios" : "android",
@@ -75,22 +130,94 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   useEffect(() => {
+    setUnauthorizedHandler(() => {
+      if (signingOutRef.current) return;
+      signingOutRef.current = true;
+      void (async () => {
+        await SecureStore.deleteItemAsync(AUTH_TOKEN_STORAGE_KEY).catch(
+          () => {}
+        );
+        await SecureStore.deleteItemAsync(USER_CACHE_STORAGE_KEY).catch(
+          () => {}
+        );
+        setToken(null);
+        setUser(null);
+        setPushToken(null);
+        setSessionNotice("Sua sessão expirou. Faça login novamente.");
+        signingOutRef.current = false;
+      })();
+    });
+    return () => setUnauthorizedHandler(null);
+  }, []);
+
+  useEffect(() => {
     let active = true;
     (async () => {
       try {
-        const storedToken = await SecureStore.getItemAsync(AUTH_TOKEN_STORAGE_KEY);
-        if (!storedToken) return;
-        const me = await fetchMe(storedToken);
-        if (active && me.authenticated && me.user) {
-          setToken(storedToken);
-          setUser(me.user);
-          setThemeModeState(me.user.theme_mode || "light");
-          void syncPushTokenForUser(storedToken);
-        } else {
-          await SecureStore.deleteItemAsync(AUTH_TOKEN_STORAGE_KEY);
+        const [storedTheme, storedAccent, storedToken, storedUserRaw] =
+          await Promise.all([
+            SecureStore.getItemAsync(THEME_STORAGE_KEY).catch(() => null),
+            SecureStore.getItemAsync(ACCENT_STORAGE_KEY).catch(() => null),
+            SecureStore.getItemAsync(AUTH_TOKEN_STORAGE_KEY).catch(() => null),
+            SecureStore.getItemAsync(USER_CACHE_STORAGE_KEY).catch(() => null),
+          ]);
+
+        if (active && (storedTheme === "light" || storedTheme === "dark")) {
+          setThemeModeState(storedTheme);
         }
-      } catch {
-        // Ignore stale token
+        if (active && storedAccent) {
+          setAccentColorState(normalizeAccentColor(storedAccent));
+        }
+
+        if (!storedToken) return;
+
+        let cachedUser: QaUserPublic | null = null;
+        if (storedUserRaw) {
+          try {
+            cachedUser = JSON.parse(storedUserRaw) as QaUserPublic;
+          } catch {
+            cachedUser = null;
+          }
+        }
+
+        try {
+          const me = await fetchMe(storedToken);
+          if (!active) return;
+          if (me.authenticated && me.user) {
+            setToken(storedToken);
+            setUser(me.user);
+            setThemeModeState(me.user.theme_mode || "light");
+            setAccentColorState(normalizeAccentColor(me.user.accent_color));
+            void persistUserSnapshot(me.user);
+            void syncPushTokenForUser(storedToken);
+          } else {
+            await SecureStore.deleteItemAsync(AUTH_TOKEN_STORAGE_KEY).catch(
+              () => {}
+            );
+            await SecureStore.deleteItemAsync(USER_CACHE_STORAGE_KEY).catch(
+              () => {}
+            );
+          }
+        } catch (err) {
+          if (!active) return;
+          // Preserva sessão em falhas de rede/timeout quando há snapshot em cache
+          if (err instanceof ApiError && err.isNetworkError && cachedUser) {
+            setToken(storedToken);
+            setUser(cachedUser);
+            setThemeModeState(cachedUser.theme_mode || "light");
+            setAccentColorState(normalizeAccentColor(cachedUser.accent_color));
+          } else if (err instanceof ApiError && err.status === 401) {
+            await SecureStore.deleteItemAsync(AUTH_TOKEN_STORAGE_KEY).catch(
+              () => {}
+            );
+            await SecureStore.deleteItemAsync(USER_CACHE_STORAGE_KEY).catch(
+              () => {}
+            );
+          } else if (cachedUser) {
+            setToken(storedToken);
+            setUser(cachedUser);
+          }
+        }
       } finally {
         if (active) setLoading(false);
       }
@@ -98,10 +225,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return () => {
       active = false;
     };
-  }, [syncPushTokenForUser]);
+  }, [persistUserSnapshot, syncPushTokenForUser]);
 
   const signIn = useCallback(
-    async (email: string, password: string, rememberMe: boolean) => {
+    async (
+      email: string,
+      password: string,
+      rememberMe: boolean
+    ): Promise<QaUserPublic> => {
+      setSessionNotice(null);
       const res = await loginMobile({
         email,
         password,
@@ -110,41 +242,104 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setToken(res.token);
       setUser(res.user);
       setThemeModeState(res.user.theme_mode || "light");
+      setAccentColorState(normalizeAccentColor(res.user.accent_color));
       if (rememberMe) {
         await SecureStore.setItemAsync(AUTH_TOKEN_STORAGE_KEY, res.token);
+        await persistUserSnapshot(res.user);
       } else {
-        await SecureStore.deleteItemAsync(AUTH_TOKEN_STORAGE_KEY).catch(() => {});
+        await SecureStore.deleteItemAsync(AUTH_TOKEN_STORAGE_KEY).catch(
+          () => {}
+        );
+        await SecureStore.deleteItemAsync(USER_CACHE_STORAGE_KEY).catch(
+          () => {}
+        );
       }
       void syncPushTokenForUser(res.token);
+      return res.user;
     },
-    [syncPushTokenForUser]
+    [persistUserSnapshot, syncPushTokenForUser]
   );
 
   const signOut = useCallback(async () => {
-    const activeToken = token;
-    const savedPush =
-      pushToken ||
-      (await SecureStore.getItemAsync(PUSH_TOKEN_STORAGE_KEY).catch(() => null));
-    if (activeToken) {
-      await removePushTokenApi(activeToken, savedPush);
+    signingOutRef.current = true;
+    try {
+      const activeToken = token;
+      const savedPush =
+        pushToken ||
+        (await SecureStore.getItemAsync(PUSH_TOKEN_STORAGE_KEY).catch(
+          () => null
+        ));
+      if (activeToken) {
+        await removePushTokenApi(activeToken, savedPush);
+      }
+      await SecureStore.deleteItemAsync(AUTH_TOKEN_STORAGE_KEY).catch(() => {});
+      await SecureStore.deleteItemAsync(USER_CACHE_STORAGE_KEY).catch(() => {});
+      setToken(null);
+      setUser(null);
+      setPushToken(null);
+      setSessionNotice(null);
+      setLoginTransitioning(false);
+    } finally {
+      signingOutRef.current = false;
     }
-    await SecureStore.deleteItemAsync(AUTH_TOKEN_STORAGE_KEY).catch(() => {});
-    setToken(null);
-    setUser(null);
-    setPushToken(null);
   }, [token, pushToken]);
 
   const setThemeMode = useCallback(
     async (nextMode: QaUserThemeMode) => {
       setThemeModeState(nextMode);
+      await SecureStore.setItemAsync(THEME_STORAGE_KEY, nextMode).catch(
+        () => {}
+      );
       if (user) {
-        setUser({ ...user, theme_mode: nextMode });
+        const nextUser = { ...user, theme_mode: nextMode };
+        setUser(nextUser);
+        void persistUserSnapshot(nextUser);
       }
       if (token) {
-        await updateThemePreferenceApi(token, nextMode).catch(() => {});
+        await updateUserPreferencesApi(token, { theme_mode: nextMode }).catch(
+          () => {}
+        );
       }
     },
-    [token, user]
+    [token, user, persistUserSnapshot]
+  );
+
+  const setAccentColor = useCallback(
+    async (nextAccent: QaUserAccentColor) => {
+      const safe = normalizeAccentColor(nextAccent);
+      setAccentColorState(safe);
+      await SecureStore.setItemAsync(ACCENT_STORAGE_KEY, safe).catch(() => {});
+      if (user) {
+        const nextUser = { ...user, accent_color: safe };
+        setUser(nextUser);
+        void persistUserSnapshot(nextUser);
+      }
+      if (token) {
+        await updateUserPreferencesApi(token, { accent_color: safe }).catch(
+          () => {}
+        );
+      }
+    },
+    [token, user, persistUserSnapshot]
+  );
+
+  const updateProfile = useCallback(
+    async (patch: {
+      full_name?: string;
+      job_title?: string;
+    }): Promise<QaUserPublic> => {
+      if (!token) {
+        throw new Error("Sessão não encontrada.");
+      }
+      const res = await updateUserPreferencesApi(token, patch);
+      if (!res.ok || !res.user) {
+        throw new Error("Não foi possível atualizar o perfil.");
+      }
+      setUser(res.user);
+      void persistUserSnapshot(res.user);
+      return res.user;
+    },
+    [token, persistUserSnapshot]
   );
 
   const refreshPushRegistration = useCallback(async () => {
@@ -152,7 +347,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await syncPushTokenForUser(token);
   }, [token, syncPushTokenForUser]);
 
-  const palette = useMemo(() => getThemePalette(themeMode), [themeMode]);
+  const palette = useMemo(
+    () => getThemePalette(themeMode, accentColor),
+    [themeMode, accentColor]
+  );
 
   const value = useMemo<AuthContextValue>(
     () => ({
@@ -160,12 +358,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user,
       loading,
       themeMode,
+      accentColor,
       palette,
       pushToken,
       pushStatusLabel,
+      sessionNotice,
+      loginTransitioning,
+      setLoginTransitioning,
+      clearSessionNotice,
       signIn,
       signOut,
       setThemeMode,
+      setAccentColor,
+      updateProfile,
       refreshPushRegistration,
     }),
     [
@@ -173,12 +378,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       user,
       loading,
       themeMode,
+      accentColor,
       palette,
       pushToken,
       pushStatusLabel,
+      sessionNotice,
+      loginTransitioning,
+      clearSessionNotice,
       signIn,
       signOut,
       setThemeMode,
+      setAccentColor,
+      updateProfile,
       refreshPushRegistration,
     ]
   );

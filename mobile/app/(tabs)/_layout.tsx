@@ -11,7 +11,12 @@ export default function TabsLayout() {
 
   return (
     <Tabs
-      screenOptions={{ headerShown: false, lazy: true, freezeOnBlur: true }}
+      screenOptions={{
+        headerShown: false,
+        lazy: true,
+        freezeOnBlur: true,
+        sceneStyle: { backgroundColor: palette.bg },
+      }}
       tabBar={(props) => <LiquidLimelightTabBar {...props} />}
     >
       <Tabs.Screen

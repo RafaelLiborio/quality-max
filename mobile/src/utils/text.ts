@@ -1,5 +1,10 @@
 import { API_BASE_URL } from "@/config";
-import type { QaBoardCard, QaUserPublic } from "@/types";
+import type {
+  QaBoardCard,
+  QaBoardPriority,
+  QaBoardWorkItemType,
+  QaUserPublic,
+} from "@/types";
 
 export function normText(value?: string | null): string {
   return (value || "")
@@ -301,6 +306,103 @@ export interface CardPreviewMeta {
   searchText: string;
 }
 
+export function getWorkItemTypeMeta(type?: QaBoardWorkItemType): {
+  label: string;
+  tone: "danger" | "warning" | "success" | "sky";
+} {
+  switch (type) {
+    case "bug":
+      return { label: "Bug", tone: "danger" };
+    case "alteracao":
+      return { label: "Alteração", tone: "warning" };
+    case "melhoria":
+      return { label: "Melhoria", tone: "success" };
+    case "tarefa":
+    default:
+      return { label: "Tarefa", tone: "sky" };
+  }
+}
+
+export function getPriorityMeta(priority?: QaBoardPriority): {
+  label: string;
+  weight: number;
+  tone: "danger" | "warning" | "sky" | "neutral";
+} {
+  switch (priority) {
+    case "critica":
+      return { label: "Crítica", weight: 4, tone: "danger" };
+    case "alta":
+      return { label: "Alta", weight: 3, tone: "warning" };
+    case "media":
+      return { label: "Média", weight: 2, tone: "sky" };
+    case "baixa":
+    default:
+      return { label: "Baixa", weight: 1, tone: "neutral" };
+  }
+}
+
+export function getChecklistProgress(card: QaBoardCard): {
+  checked: number;
+  total: number;
+} {
+  let checked = 0;
+  let total = 0;
+  for (const snap of card.card_checklists ?? []) {
+    for (const item of snap.items ?? []) {
+      const optCount = item.options?.length ?? 0;
+      if (optCount > 0) {
+        total += optCount;
+        checked += Math.min(optCount, item.checked_options?.length ?? 0);
+      }
+    }
+  }
+  if (total > 0) {
+    return { checked, total };
+  }
+  const parsed = parseQaMetadataAndBody(card.description);
+  if (parsed.checkedLines.length > 0) {
+    return {
+      checked: parsed.checkedLines.length,
+      total: parsed.checkedLines.length,
+    };
+  }
+  return { checked: 0, total: 0 };
+}
+
+export function getDueDateDiffDays(dueDate?: string | null): number | null {
+  if (!dueDate) return null;
+  const d = new Date(dueDate.length === 10 ? `${dueDate}T12:00:00` : dueDate);
+  if (Number.isNaN(d.getTime())) return null;
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  const target = new Date(d);
+  target.setHours(0, 0, 0, 0);
+  return Math.round(
+    (target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24)
+  );
+}
+
+export function isCardOverdue(card: QaBoardCard): boolean {
+  const diff = getDueDateDiffDays(card.due_date);
+  return diff !== null && diff < 0;
+}
+
+export function isDueToday(card: QaBoardCard): boolean {
+  const diff = getDueDateDiffDays(card.due_date);
+  return diff !== null && diff === 0;
+}
+
+export function formatSyncTimestamp(iso?: string | null): string {
+  if (!iso) return "Nunca sincronizado";
+  const dt = new Date(iso);
+  if (Number.isNaN(dt.getTime())) return "";
+  const diffSec = Math.floor((Date.now() - dt.getTime()) / 1000);
+  if (diffSec < 30) return "Agora mesmo";
+  const diffMin = Math.floor(diffSec / 60);
+  if (diffMin < 60) return `Há ${diffMin} min`;
+  return dt.toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" });
+}
+
 export function buildCardPreviewData(card: QaBoardCard): CardPreviewMeta {
   const parsed = parseQaMetadataAndBody(card.description);
   const inlineImgs = extractInlineImageUrls(card.description);
@@ -329,7 +431,7 @@ export function buildCardPreviewData(card: QaBoardCard): CardPreviewMeta {
     rawBody.length > 220 ? `${rawBody.slice(0, 217)}...` : rawBody;
 
   const searchText = normText(
-    `${card.code} ${card.azure_work_item_id || ""} ${card.title} ${card.screen_name || ""} ${rawBody}`
+    `${card.code} ${card.azure_work_item_id || ""} ${card.title} ${card.screen_name || ""} ${card.module_name || ""} ${card.qa_responsible_name || ""} ${rawBody}`
   );
 
   return {

@@ -8,7 +8,10 @@ import React, {
   useState,
 } from "react";
 import * as Notifications from "expo-notifications";
+import { AppState, type AppStateStatus } from "react-native";
 import {
+  clearReadNotificationsApi,
+  deleteNotificationApi,
   fetchMobileBootstrap,
   fetchNotifications,
   markAllNotificationsRead,
@@ -19,6 +22,7 @@ import { useAuth } from "@/context/AuthContext";
 import type {
   QaBoardCard,
   QaBoardColumn,
+  QaBoardWorkItemType,
   QaDeveloper,
   QaNotification,
 } from "@/types";
@@ -27,6 +31,16 @@ import {
   isQaColumnTitle,
   type CardPreviewMeta,
 } from "@/utils/text";
+
+export interface BoardNavigationFilter {
+  columnId?: string | null;
+  columnPreset?: "dev" | "qa" | "rejected" | "approved" | null;
+  workType?: QaBoardWorkItemType | "all";
+  onlyOverdue?: boolean;
+  onlyHighPriority?: boolean;
+  onlyMine?: boolean;
+  search?: string;
+}
 
 interface DataContextValue {
   columns: QaBoardColumn[];
@@ -39,13 +53,21 @@ interface DataContextValue {
   refreshing: boolean;
   initialLoaded: boolean;
   error: string | null;
-  refreshAll: () => Promise<void>;
+  syncError: string | null;
+  lastSyncedAt: string | null;
+  pendingBoardFilter: BoardNavigationFilter | null;
+  setPendingBoardFilter: (filter: BoardNavigationFilter | null) => void;
+  consumePendingBoardFilter: () => BoardNavigationFilter | null;
+  refreshAll: (silent?: boolean) => Promise<void>;
   refreshNotificationsOnly: () => Promise<void>;
   sendCardToQa: (cardId: string) => Promise<void>;
   moveCardToColumn: (cardId: string, columnId: string) => Promise<void>;
   addCommentToCard: (cardId: string, text: string) => Promise<void>;
+  addCardComment: (cardId: string, text: string) => Promise<void>;
   markAlertRead: (notificationId: string) => Promise<void>;
   markAllAlertsRead: () => Promise<void>;
+  clearReadAlerts: () => Promise<void>;
+  deleteAlert: (notificationId: string) => Promise<void>;
 }
 
 const DataContext = createContext<DataContextValue | null>(null);
@@ -61,9 +83,33 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
   const [refreshing, setRefreshing] = useState(false);
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [lastSyncedAt, setLastSyncedAt] = useState<string | null>(null);
+
+  const pendingFilterRef = useRef<BoardNavigationFilter | null>(null);
+  const [pendingBoardFilter, setPendingBoardFilterState] =
+    useState<BoardNavigationFilter | null>(null);
 
   const inFlightRefreshRef = useRef<Promise<void> | null>(null);
   const lastPushRefreshRef = useRef(0);
+  const lastAppStateRefreshRef = useRef(0);
+  const appStateRef = useRef<AppStateStatus>(AppState.currentState);
+
+  const setPendingBoardFilter = useCallback(
+    (filter: BoardNavigationFilter | null) => {
+      pendingFilterRef.current = filter;
+      setPendingBoardFilterState(filter);
+    },
+    []
+  );
+
+  const consumePendingBoardFilter = useCallback((): BoardNavigationFilter | null => {
+    const current = pendingFilterRef.current;
+    if (current) {
+      pendingFilterRef.current = null;
+      setPendingBoardFilterState(null);
+    }
+    return current;
+  }, []);
 
   const cardMetaMap = useMemo(() => {
     const map = new Map<string, CardPreviewMeta>();
@@ -73,40 +119,44 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     return map;
   }, [cards]);
 
-  const refreshAll = useCallback(async () => {
-    if (!token) return;
-    if (inFlightRefreshRef.current) {
-      return inFlightRefreshRef.current;
-    }
-
-    const promise = (async () => {
-      setRefreshing(true);
-      setError(null);
-      try {
-        const [boot, notifRes] = await Promise.all([
-          fetchMobileBootstrap(token),
-          fetchNotifications(token),
-        ]);
-        setColumns(boot.columns);
-        setCards(boot.cards);
-        setDevelopers(boot.developers);
-        setLinkedDeveloperIds(boot.linked_developer_ids);
-        setNotifications(notifRes.notifications);
-        setUnreadCount(notifRes.unread_count);
-        setInitialLoaded(true);
-      } catch (err) {
-        setError(
-          err instanceof Error ? err.message : "Erro ao sincronizar dados."
-        );
-      } finally {
-        setRefreshing(false);
-        inFlightRefreshRef.current = null;
+  const refreshAll = useCallback(
+    async (silent = false) => {
+      if (!token) return;
+      if (inFlightRefreshRef.current) {
+        return inFlightRefreshRef.current;
       }
-    })();
 
-    inFlightRefreshRef.current = promise;
-    return promise;
-  }, [token]);
+      const promise = (async () => {
+        if (!silent) setRefreshing(true);
+        setError(null);
+        try {
+          const [boot, notifRes] = await Promise.all([
+            fetchMobileBootstrap(token),
+            fetchNotifications(token),
+          ]);
+          setColumns(boot.columns);
+          setCards(boot.cards);
+          setDevelopers(boot.developers);
+          setLinkedDeveloperIds(boot.linked_developer_ids);
+          setNotifications(notifRes.notifications);
+          setUnreadCount(notifRes.unread_count);
+          setInitialLoaded(true);
+          setLastSyncedAt(new Date().toISOString());
+        } catch (err) {
+          setError(
+            err instanceof Error ? err.message : "Erro ao sincronizar dados."
+          );
+        } finally {
+          if (!silent) setRefreshing(false);
+          inFlightRefreshRef.current = null;
+        }
+      })();
+
+      inFlightRefreshRef.current = promise;
+      return promise;
+    },
+    [token]
+  );
 
   const refreshNotificationsOnly = useCallback(async () => {
     if (!token) return;
@@ -129,9 +179,31 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       setUnreadCount(0);
       setInitialLoaded(false);
       setError(null);
+      setLastSyncedAt(null);
+      pendingFilterRef.current = null;
+      setPendingBoardFilterState(null);
       return;
     }
     void refreshAll();
+  }, [token, refreshAll]);
+
+  // Atualiza automaticamente ao retornar do background (throttle 25s)
+  useEffect(() => {
+    if (!token) return;
+    const sub = AppState.addEventListener("change", (nextState) => {
+      const prev = appStateRef.current;
+      appStateRef.current = nextState;
+      if (
+        (prev === "background" || prev === "inactive") &&
+        nextState === "active"
+      ) {
+        const now = Date.now();
+        if (now - lastAppStateRefreshRef.current < 25000) return;
+        lastAppStateRefreshRef.current = now;
+        void refreshAll(true);
+      }
+    });
+    return () => sub.remove();
   }, [token, refreshAll]);
 
   useEffect(() => {
@@ -140,7 +212,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       const now = Date.now();
       if (now - lastPushRefreshRef.current < 3000) return;
       lastPushRefreshRef.current = now;
-      void refreshAll();
+      void refreshAll(true);
     });
     return () => sub.remove();
   }, [token, refreshAll]);
@@ -161,7 +233,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           )
         );
       }
-      void refreshAll();
+      void refreshAll(true);
     },
     [token, columns, refreshAll]
   );
@@ -177,10 +249,12 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       const nowIso = new Date().toISOString();
       setCards((prev) =>
         prev.map((c) =>
-          c.id === cardId ? { ...c, column_id: columnId, updated_at: nowIso } : c
+          c.id === cardId
+            ? { ...c, column_id: columnId, updated_at: nowIso }
+            : c
         )
       );
-      void refreshAll();
+      void refreshAll(true);
     },
     [token, refreshAll]
   );
@@ -211,7 +285,7 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
           return { ...c, updated_at: nowIso, history: nextHistory };
         })
       );
-      void refreshAll();
+      void refreshAll(true);
     },
     [token, user?.full_name, refreshAll]
   );
@@ -220,12 +294,19 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     async (notificationId: string) => {
       if (!token) return;
       const now = new Date().toISOString();
+      let wasUnread = false;
       setNotifications((prev) =>
-        prev.map((n) =>
-          n.id === notificationId && !n.read_at ? { ...n, read_at: now } : n
-        )
+        prev.map((n) => {
+          if (n.id === notificationId && !n.read_at) {
+            wasUnread = true;
+            return { ...n, read_at: now };
+          }
+          return n;
+        })
       );
-      setUnreadCount((c) => Math.max(0, c - 1));
+      if (wasUnread) {
+        setUnreadCount((c) => Math.max(0, c - 1));
+      }
       await markNotificationRead(token, notificationId).catch(() => {});
     },
     [token]
@@ -241,6 +322,40 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
     await markAllNotificationsRead(token).catch(() => {});
   }, [token]);
 
+  const clearReadAlerts = useCallback(async () => {
+    if (!token) return;
+    const snapshot = notifications;
+    setNotifications((prev) => prev.filter((n) => !n.read_at));
+    try {
+      await clearReadNotificationsApi(token);
+    } catch (err) {
+      setNotifications(snapshot);
+      throw err;
+    }
+  }, [token, notifications]);
+
+  const deleteAlert = useCallback(
+    async (notificationId: string) => {
+      if (!token) return;
+      const snapshot = notifications;
+      const target = snapshot.find((n) => n.id === notificationId);
+      setNotifications((prev) => prev.filter((n) => n.id !== notificationId));
+      if (target && !target.read_at) {
+        setUnreadCount((c) => Math.max(0, c - 1));
+      }
+      try {
+        await deleteNotificationApi(token, notificationId);
+      } catch (err) {
+        setNotifications(snapshot);
+        if (target && !target.read_at) {
+          setUnreadCount((c) => c + 1);
+        }
+        throw err;
+      }
+    },
+    [token, notifications]
+  );
+
   const value = useMemo<DataContextValue>(
     () => ({
       columns,
@@ -253,13 +368,21 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       refreshing,
       initialLoaded,
       error,
+      syncError: error,
+      lastSyncedAt,
+      pendingBoardFilter,
+      setPendingBoardFilter,
+      consumePendingBoardFilter,
       refreshAll,
       refreshNotificationsOnly,
       sendCardToQa,
       moveCardToColumn,
       addCommentToCard,
+      addCardComment: addCommentToCard,
       markAlertRead,
       markAllAlertsRead,
+      clearReadAlerts,
+      deleteAlert,
     }),
     [
       columns,
@@ -272,6 +395,10 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       refreshing,
       initialLoaded,
       error,
+      lastSyncedAt,
+      pendingBoardFilter,
+      setPendingBoardFilter,
+      consumePendingBoardFilter,
       refreshAll,
       refreshNotificationsOnly,
       sendCardToQa,
@@ -279,6 +406,8 @@ export function DataProvider({ children }: { children: React.ReactNode }) {
       addCommentToCard,
       markAlertRead,
       markAllAlertsRead,
+      clearReadAlerts,
+      deleteAlert,
     ]
   );
 
