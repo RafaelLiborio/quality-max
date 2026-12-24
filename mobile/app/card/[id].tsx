@@ -55,7 +55,6 @@ import { useData } from "@/context/DataContext";
 import { useToast } from "@/context/ToastContext";
 import type { QaBoardCardAttachment } from "@/types";
 import {
-  extractInlineImageUrls,
   formatFileSize,
   formatRelativeTime,
   getChecklistProgress,
@@ -65,6 +64,7 @@ import {
   isImageAttachment,
   isQaColumnTitle,
   isRejectedColumnTitle,
+  parseDescriptionSegments,
   parseQaMetadataAndBody,
   resolveMediaUrl,
 } from "@/utils/text";
@@ -152,45 +152,61 @@ export default function CardDetailScreen() {
     }));
   }, [card, parsedMeta.checkedLines]);
 
-  const { allImages, fileAttachments } = useMemo(() => {
-    const imgs: string[] = [];
-    const imgSet = new Set<string>();
-    const addImg = (u: string) => {
-      if (u && !imgSet.has(u)) {
-        imgSet.add(u);
-        imgs.push(u);
-      }
-    };
+  const descriptionSegments = useMemo(
+    () => parseDescriptionSegments(card?.description),
+    [card?.description]
+  );
 
-    const atts = card?.attachments ?? [];
-    for (const att of atts) {
-      if (isImageAttachment(att)) {
-        addImg(resolveMediaUrl(att.public_url));
-      }
-    }
-    for (const inlineUrl of extractInlineImageUrls(card?.description)) {
-      addImg(inlineUrl);
-    }
+  const { allImages, imageIndexMap, extraAttachmentImages, fileAttachments } =
+    useMemo(() => {
+      const imgs: Array<{ url: string; alt?: string }> = [];
+      const indexMap = new Map<string, number>();
+      const addImg = (url: string, alt?: string): boolean => {
+        if (!url || indexMap.has(url)) return false;
+        indexMap.set(url, imgs.length);
+        imgs.push({ url, alt });
+        return true;
+      };
 
-    const fileMap = new Map<string, QaBoardCardAttachment>();
-    for (const att of atts) {
-      if (isImageAttachment(att)) continue;
-      const key = (att.file_name || att.id).trim().toLowerCase();
-      const prev = fileMap.get(key);
-      if (
-        !prev ||
-        (!prev.public_url.startsWith("http") &&
-          att.public_url.startsWith("http"))
-      ) {
-        fileMap.set(key, att);
+      for (const seg of descriptionSegments) {
+        if (seg.type === "image") {
+          addImg(seg.url, seg.alt);
+        }
       }
-    }
 
-    return {
-      allImages: imgs,
-      fileAttachments: Array.from(fileMap.values()),
-    };
-  }, [card?.attachments, card?.description]);
+      const extraImgs: Array<{ url: string; alt?: string }> = [];
+      const atts = card?.attachments ?? [];
+      for (const att of atts) {
+        if (isImageAttachment(att)) {
+          const resolved = resolveMediaUrl(att.public_url);
+          const label = att.file_name || undefined;
+          if (addImg(resolved, label)) {
+            extraImgs.push({ url: resolved, alt: label });
+          }
+        }
+      }
+
+      const fileMap = new Map<string, QaBoardCardAttachment>();
+      for (const att of atts) {
+        if (isImageAttachment(att)) continue;
+        const key = (att.file_name || att.id).trim().toLowerCase();
+        const prev = fileMap.get(key);
+        if (
+          !prev ||
+          (!prev.public_url.startsWith("http") &&
+            att.public_url.startsWith("http"))
+        ) {
+          fileMap.set(key, att);
+        }
+      }
+
+      return {
+        allImages: imgs,
+        imageIndexMap: indexMap,
+        extraAttachmentImages: extraImgs,
+        fileAttachments: Array.from(fileMap.values()),
+      };
+    }, [card?.attachments, descriptionSegments]);
 
   const historyList = useMemo(() => card?.history ?? [], [card?.history]);
 
@@ -246,8 +262,9 @@ export default function CardDetailScreen() {
   const typeMeta = getWorkItemTypeMeta(card.work_item_type);
   const priorityMeta = getPriorityMeta(card.priority);
   const deadline = getDeadlineBadgeInfo(card.due_date, card.due_date_owner);
-  const activeZoomUrl =
+  const activeZoomItem =
     zoomIndex !== null && allImages[zoomIndex] ? allImages[zoomIndex] : null;
+  const activeZoomUrl = activeZoomItem?.url ?? null;
 
   const heroAccent =
     isRejected || card.work_item_type === "bug"
@@ -897,55 +914,176 @@ export default function CardDetailScreen() {
                   </GlassSurface>
                 ) : null}
 
-                {!!parsedMeta.bodyText ? (
+                {descriptionSegments.length > 0 ||
+                extraAttachmentImages.length > 0 ? (
                   <GlassSurface radius={14} contentStyle={styles.sectionBody}>
-                    <Text
-                      style={[styles.sectionTitle, { color: palette.text }]}
-                    >
-                      Descrição / Passos
-                    </Text>
-                    <Text
-                      selectable
-                      style={[styles.descText, { color: palette.textMuted }]}
-                    >
-                      {parsedMeta.bodyText}
-                    </Text>
-                  </GlassSurface>
-                ) : null}
-
-                {allImages.length > 0 ? (
-                  <GlassSurface radius={14} contentStyle={styles.sectionBody}>
-                    <Text
-                      style={[styles.sectionTitle, { color: palette.text }]}
-                    >
-                      Prints e Imagens ({allImages.length})
-                    </Text>
-                    <ScrollView
-                      horizontal
-                      showsHorizontalScrollIndicator={false}
-                      contentContainerStyle={styles.galleryRow}
-                    >
-                      {allImages.map((imgUrl, idx) => (
-                        <TouchableOpacity
-                          key={`${idx}-${imgUrl.slice(0, 40)}`}
-                          activeOpacity={0.85}
-                          onPress={() => setZoomIndex(idx)}
+                    <View style={styles.descHeaderRow}>
+                      <Text
+                        style={[styles.sectionTitle, { color: palette.text }]}
+                      >
+                        Descrição / Passos
+                      </Text>
+                      {allImages.length > 0 ? (
+                        <View
                           style={[
-                            styles.thumbWrap,
-                            { borderColor: palette.border },
+                            styles.printsCountBadge,
+                            { backgroundColor: palette.brandSoft },
                           ]}
                         >
-                          <Image
-                            source={{ uri: imgUrl }}
-                            style={styles.thumbImg}
-                            resizeMode="cover"
-                          />
-                          <View style={styles.zoomBadge}>
-                            <ZoomIn size={13} color="#ffffff" />
-                          </View>
-                        </TouchableOpacity>
-                      ))}
-                    </ScrollView>
+                          <Text
+                            style={[
+                              styles.printsCountText,
+                              { color: palette.brand },
+                            ]}
+                          >
+                            {allImages.length}{" "}
+                            {allImages.length === 1 ? "print" : "prints"}
+                          </Text>
+                        </View>
+                      ) : null}
+                    </View>
+
+                    <View style={styles.descFlow}>
+                      {descriptionSegments.map((seg, idx) => {
+                        if (seg.type === "text") {
+                          return (
+                            <Text
+                              key={`txt-${idx}`}
+                              selectable
+                              style={[
+                                styles.descText,
+                                { color: palette.textMuted },
+                              ]}
+                            >
+                              {seg.content}
+                            </Text>
+                          );
+                        }
+                        const imgIdx = imageIndexMap.get(seg.url) ?? 0;
+                        const label = seg.alt || `Print ${imgIdx + 1}`;
+                        return (
+                          <TouchableOpacity
+                            key={`img-${idx}-${imgIdx}`}
+                            activeOpacity={0.86}
+                            onPress={() => setZoomIndex(imgIdx)}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Ampliar ${label}`}
+                            style={[
+                              styles.inlineImgCard,
+                              {
+                                backgroundColor: palette.surfaceMuted,
+                                borderColor: palette.border,
+                              },
+                            ]}
+                          >
+                            <Image
+                              source={{ uri: seg.url }}
+                              style={styles.inlineImg}
+                              resizeMode="contain"
+                            />
+                            <View
+                              style={[
+                                styles.inlineImgFooter,
+                                {
+                                  backgroundColor: palette.surface,
+                                  borderTopColor: palette.border,
+                                },
+                              ]}
+                            >
+                              <Text
+                                numberOfLines={1}
+                                style={[
+                                  styles.inlineImgLabel,
+                                  { color: palette.text },
+                                ]}
+                              >
+                                {label}
+                              </Text>
+                              <View style={styles.inlineImgZoomRow}>
+                                <ZoomIn size={13} color={palette.brand} />
+                                <Text
+                                  style={[
+                                    styles.inlineImgZoomText,
+                                    { color: palette.brand },
+                                  ]}
+                                >
+                                  Ampliar
+                                </Text>
+                              </View>
+                            </View>
+                          </TouchableOpacity>
+                        );
+                      })}
+
+                      {extraAttachmentImages.length > 0 ? (
+                        <View style={styles.extraPrintsWrap}>
+                          <Text
+                            style={[
+                              styles.extraPrintsTitle,
+                              { color: palette.textMuted },
+                            ]}
+                          >
+                            Prints anexados ({extraAttachmentImages.length})
+                          </Text>
+                          {extraAttachmentImages.map((img, idx) => {
+                            const imgIdx = imageIndexMap.get(img.url) ?? 0;
+                            const label = img.alt || `Print ${imgIdx + 1}`;
+                            return (
+                              <TouchableOpacity
+                                key={`extra-${idx}-${imgIdx}`}
+                                activeOpacity={0.86}
+                                onPress={() => setZoomIndex(imgIdx)}
+                                accessibilityRole="button"
+                                accessibilityLabel={`Ampliar ${label}`}
+                                style={[
+                                  styles.inlineImgCard,
+                                  {
+                                    backgroundColor: palette.surfaceMuted,
+                                    borderColor: palette.border,
+                                  },
+                                ]}
+                              >
+                                <Image
+                                  source={{ uri: img.url }}
+                                  style={styles.inlineImg}
+                                  resizeMode="contain"
+                                />
+                                <View
+                                  style={[
+                                    styles.inlineImgFooter,
+                                    {
+                                      backgroundColor: palette.surface,
+                                      borderTopColor: palette.border,
+                                    },
+                                  ]}
+                                >
+                                  <Text
+                                    numberOfLines={1}
+                                    style={[
+                                      styles.inlineImgLabel,
+                                      { color: palette.text },
+                                    ]}
+                                  >
+                                    {label}
+                                  </Text>
+                                  <View style={styles.inlineImgZoomRow}>
+                                    <ZoomIn size={13} color={palette.brand} />
+                                    <Text
+                                      style={[
+                                        styles.inlineImgZoomText,
+                                        { color: palette.brand },
+                                      ]}
+                                    >
+                                      Ampliar
+                                    </Text>
+                                  </View>
+                                </View>
+                              </TouchableOpacity>
+                            );
+                          })}
+                        </View>
+                      ) : null}
+                    </View>
                   </GlassSurface>
                 ) : null}
 
@@ -1089,7 +1227,7 @@ export default function CardDetailScreen() {
 
                 {!parentCard &&
                 checklistEntries.length === 0 &&
-                !parsedMeta.bodyText &&
+                descriptionSegments.length === 0 &&
                 allImages.length === 0 &&
                 fileAttachments.length === 0 &&
                 (card.child_bugs?.length ?? 0) === 0 ? (
@@ -1288,7 +1426,8 @@ export default function CardDetailScreen() {
         >
           <View style={styles.zoomOverlay}>
             <View style={styles.zoomTopRow}>
-              <Text style={styles.zoomCounter}>
+              <Text numberOfLines={1} style={styles.zoomCounter}>
+                {activeZoomItem?.alt ? `${activeZoomItem.alt} • ` : ""}
                 {(zoomIndex ?? 0) + 1} / {allImages.length}
               </Text>
               <View style={styles.zoomRightActions}>
@@ -1549,38 +1688,71 @@ const styles = StyleSheet.create({
     marginLeft: 24,
     marginTop: 2,
   },
+  descHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: 8,
+  },
+  printsCountBadge: {
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+  printsCountText: {
+    fontSize: 11,
+    fontWeight: "700",
+  },
+  descFlow: {
+    gap: 10,
+  },
   descText: {
     fontSize: 13.5,
     lineHeight: 20,
   },
-  emptyText: {
-    fontSize: 13,
-    lineHeight: 18,
-  },
-  galleryRow: {
-    gap: 10,
-  },
-  thumbWrap: {
-    width: 164,
-    height: 112,
-    borderRadius: 10,
+  inlineImgCard: {
+    borderRadius: 11,
     borderWidth: 1,
     overflow: "hidden",
   },
-  thumbImg: {
+  inlineImg: {
     width: "100%",
-    height: "100%",
+    height: 210,
   },
-  zoomBadge: {
-    position: "absolute",
-    bottom: 6,
-    right: 6,
-    width: 26,
-    height: 26,
-    borderRadius: 13,
-    backgroundColor: "rgba(0,0,0,0.68)",
+  inlineImgFooter: {
+    flexDirection: "row",
     alignItems: "center",
-    justifyContent: "center",
+    justifyContent: "space-between",
+    gap: 8,
+    paddingHorizontal: 10,
+    paddingVertical: 7,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  inlineImgLabel: {
+    flex: 1,
+    fontSize: 12,
+    fontWeight: "600",
+  },
+  inlineImgZoomRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
+  inlineImgZoomText: {
+    fontSize: 11.5,
+    fontWeight: "700",
+  },
+  extraPrintsWrap: {
+    gap: 10,
+    marginTop: 4,
+  },
+  extraPrintsTitle: {
+    fontSize: 12,
+    fontWeight: "700",
+  },
+  emptyText: {
+    fontSize: 13,
+    lineHeight: 18,
   },
   fileList: {
     gap: 8,

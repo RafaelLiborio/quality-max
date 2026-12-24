@@ -40,28 +40,24 @@ export function resolveMediaUrl(url?: string | null): string {
   return `${API_BASE_URL}${clean.startsWith("/") ? "" : "/"}${clean}`;
 }
 
-export function extractInlineImageUrls(html?: string | null): string[] {
-  if (!html) return [];
-  const results: string[] = [];
-  const seen = new Set<string>();
-  const regex = /<img[^>]+src\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/gi;
-  let match: RegExpExecArray | null;
-  while ((match = regex.exec(html)) !== null) {
-    const raw = (match[1] || match[2] || match[3] || "").trim();
-    const resolved = resolveMediaUrl(raw);
-    if (resolved && !seen.has(resolved)) {
-      seen.add(resolved);
-      results.push(resolved);
-    }
-  }
-  return results;
+export type DescriptionSegment =
+  | { type: "text"; content: string }
+  | { type: "image"; url: string; alt?: string };
+
+const INLINE_MEDIA_REGEX =
+  /<img\b[^>]*>|!\[([^\]]*)\]\(\s*<?([^)\s>"]+)>?(?:\s+"[^"]*")?\s*\)/gi;
+
+function extractImgTagAttrs(tag: string): { src: string; alt?: string } | null {
+  const srcMatch = /\bsrc\s*=\s*(?:"([^"]+)"|'([^']+)'|([^\s>]+))/i.exec(tag);
+  const rawSrc = (srcMatch?.[1] || srcMatch?.[2] || srcMatch?.[3] || "").trim();
+  if (!rawSrc) return null;
+  const altMatch = /\balt\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/i.exec(tag);
+  const rawAlt = (altMatch?.[1] || altMatch?.[2] || altMatch?.[3] || "").trim();
+  return { src: rawSrc, alt: rawAlt || undefined };
 }
 
-export function stripHtmlToText(html?: string | null): string {
-  if (!html) return "";
-  // Strip large inline <img> tags (e.g., base64 screenshots) BEFORE decoding or tag scanning
-  const stripped = html
-    .replace(/<img\b[^>]*>/gi, " ")
+function cleanTextFragment(raw: string): string {
+  const stripped = raw
     .replace(/<!--[\s\S]*?-->/g, " ")
     .replace(/<style[\s\S]*?<\/style>/gi, " ")
     .replace(/<script[\s\S]*?<\/script>/gi, " ")
@@ -74,6 +70,127 @@ export function stripHtmlToText(html?: string | null): string {
     .replace(/\n{3,}/g, "\n\n")
     .replace(/[ \t]{2,}/g, " ")
     .trim();
+}
+
+function isQaMetadataOrCheckedLine(line: string): boolean {
+  if (
+    /^-{2,}\s*Dados do Teste/i.test(line) ||
+    /^-{2,}\s*Fim Dados QA/i.test(line)
+  ) {
+    return true;
+  }
+  if (/^Tipo de tela:\s*.+$/i.test(line)) return true;
+  if (/^Navegador:\s*.+$/i.test(line)) return true;
+  if (/^Sistema testado:\s*.+$/i.test(line)) return true;
+  if (/^(\[\s*x\s*\]|x\s)/i.test(line)) return true;
+  return false;
+}
+
+export function extractInlineImageUrls(html?: string | null): string[] {
+  if (!html) return [];
+  const results: string[] = [];
+  const seen = new Set<string>();
+  const regex = new RegExp(INLINE_MEDIA_REGEX.source, "gi");
+  let match: RegExpExecArray | null;
+  while ((match = regex.exec(html)) !== null) {
+    let rawUrl = "";
+    if (match[2]) {
+      rawUrl = match[2].trim();
+    } else {
+      rawUrl = extractImgTagAttrs(match[0])?.src ?? "";
+    }
+    const resolved = resolveMediaUrl(rawUrl);
+    if (resolved && !seen.has(resolved)) {
+      seen.add(resolved);
+      results.push(resolved);
+    }
+  }
+  return results;
+}
+
+export function stripHtmlToText(html?: string | null): string {
+  if (!html) return "";
+  // Strip inline <img> tags and Markdown ![alt](url) images BEFORE decoding or tag scanning
+  const stripped = html
+    .replace(new RegExp(INLINE_MEDIA_REGEX.source, "gi"), " ")
+    .replace(/<!--[\s\S]*?-->/g, " ")
+    .replace(/<style[\s\S]*?<\/style>/gi, " ")
+    .replace(/<script[\s\S]*?<\/script>/gi, " ")
+    .replace(/<\s*br\s*\/?>/gi, "\n")
+    .replace(/<\/\s*(p|div|li|h[1-6]|tr)\s*>/gi, "\n")
+    .replace(/<[^>]+>/g, " ");
+  const decoded = decodeHtmlEntities(stripped);
+  return decoded
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .replace(/[ \t]{2,}/g, " ")
+    .trim();
+}
+
+export function parseDescriptionSegments(
+  html?: string | null
+): DescriptionSegment[] {
+  if (!html) return [];
+  const images: Array<{ url: string; alt?: string }> = [];
+  const markerPrefix = "@@QMAX_IMG_";
+  const markerSuffix = "@@";
+
+  const tokenized = html.replace(
+    new RegExp(INLINE_MEDIA_REGEX.source, "gi"),
+    (fullMatch, mdAlt?: string, mdUrl?: string) => {
+      let rawUrl = "";
+      let alt: string | undefined;
+      if (mdUrl) {
+        rawUrl = mdUrl.trim();
+        alt = (mdAlt || "").trim() || undefined;
+      } else {
+        const attrs = extractImgTagAttrs(fullMatch);
+        if (!attrs) return " ";
+        rawUrl = attrs.src;
+        alt = attrs.alt;
+      }
+      const resolved = resolveMediaUrl(rawUrl);
+      if (!resolved) return " ";
+      const idx = images.length;
+      images.push({ url: resolved, alt });
+      return `\n${markerPrefix}${idx}${markerSuffix}\n`;
+    }
+  );
+
+  const cleaned = cleanTextFragment(tokenized);
+  if (!cleaned) return [];
+
+  const lines = cleaned
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
+
+  const segments: DescriptionSegment[] = [];
+  let textBuffer: string[] = [];
+  const flushText = () => {
+    if (textBuffer.length > 0) {
+      segments.push({ type: "text", content: textBuffer.join("\n") });
+      textBuffer = [];
+    }
+  };
+
+  const markerRegex = /^@@QMAX_IMG_(\d+)@@$/;
+  for (const line of lines) {
+    const markerMatch = markerRegex.exec(line);
+    if (markerMatch) {
+      flushText();
+      const img = images[Number(markerMatch[1])];
+      if (img) {
+        segments.push({ type: "image", url: img.url, alt: img.alt });
+      }
+      continue;
+    }
+    if (isQaMetadataOrCheckedLine(line)) continue;
+    textBuffer.push(line);
+  }
+  flushText();
+
+  return segments;
 }
 
 export interface ParsedQaMetadata {
