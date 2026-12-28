@@ -77,6 +77,11 @@ import {
   checklistTemplateToCardSnapshot,
   syncQaAutoBlockIntoDescription,
 } from "@/lib/board-card-template";
+import {
+  DEFAULT_QA_FALLBACK,
+  findDefaultQaIdentityFromMembers,
+  findDefaultQaIdentityFromUsers,
+} from "@/lib/default-qa";
 import { hasInlineDataImageHtml } from "@/lib/clipboard-html";
 import {
   fetchScreenReviewHistory,
@@ -91,6 +96,7 @@ import {
 import {
   BOARD_TYPE_META,
   QA_STATUS_META,
+  isQaRoleUser,
   type QaAzureDevOpsSettingsPublic,
   type QaBoardCard,
   type QaBoardCardAttachment,
@@ -102,8 +108,11 @@ import {
   type QaScreenStatus,
   type QaTeamsSettingsPublic,
   type QaTeamsSettingsSummary,
+  type QaUserListItem,
 } from "@/lib/types";
 import { cn, formatDateTimeBr, formatShortDateBr } from "@/lib/utils";
+
+let cachedTelaQaUsers: QaUserListItem[] | null = null;
 
 const screenHistoryCache = new Map<
   string,
@@ -189,8 +198,12 @@ function ScreenWorkspaceInner() {
   const [status, setStatus] = useState<QaScreenStatus>("pendente");
   const [hasChanges, setHasChanges] = useState(false);
   const [developerId, setDeveloperId] = useState<string>("");
+  const [qaUsers, setQaUsers] = useState<QaUserListItem[]>(
+    () => cachedTelaQaUsers ?? []
+  );
   const [qaResponsibleName, setQaResponsibleName] = useState<string>("");
   const [qaResponsibleEmail, setQaResponsibleEmail] = useState<string>("");
+  const qaManuallyChangedRef = useRef(false);
   const [notes, setNotes] = useState("");
   const [savingReview, setSavingReview] = useState(false);
   const [savingProgression, setSavingProgression] = useState(false);
@@ -392,24 +405,79 @@ function ScreenWorkspaceInner() {
     setTestedSystem("");
     setLinkedRunIds([]);
     setCardChecklists([]);
-    setQaResponsibleName("");
-    setQaResponsibleEmail("");
+    qaManuallyChangedRef.current = false;
+    const defaultRafael =
+      findDefaultQaIdentityFromUsers(cachedTelaQaUsers ?? qaUsers) ??
+      findDefaultQaIdentityFromMembers(azureMembers, developers) ??
+      DEFAULT_QA_FALLBACK;
+    setQaResponsibleName(defaultRafael.name);
+    setQaResponsibleEmail(defaultRafael.email);
   }, [screenKey]);
+
+  useEffect(() => {
+    let cancelled = false;
+    fetch("/api/users", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { ok?: boolean; users?: QaUserListItem[] } | null) => {
+        if (cancelled || !data?.ok || !Array.isArray(data.users)) return;
+        const filtered = data.users.filter(
+          (u) => u.active && u.approval_status === "approved" && isQaRoleUser(u)
+        );
+        cachedTelaQaUsers = filtered;
+        setQaUsers(filtered);
+        const hasSavedQa = Boolean(
+          existingReview &&
+            !reviewExpired &&
+            (existingReview.qa_responsible_name?.trim() ||
+              existingReview.qa_responsible_email?.trim())
+        );
+        if (!hasSavedQa && !qaManuallyChangedRef.current) {
+          const defaultRafael =
+            findDefaultQaIdentityFromUsers(filtered) ??
+            findDefaultQaIdentityFromUsers(data.users);
+          if (defaultRafael) {
+            setQaResponsibleName(defaultRafael.name);
+            setQaResponsibleEmail(defaultRafael.email);
+          }
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [existingReview, reviewExpired]);
 
   useEffect(() => {
     if (existingReview && !reviewExpired) {
       setStatus(existingReview.status);
       setHasChanges(existingReview.has_changes);
       setDeveloperId(existingReview.developer_id ?? "");
-      setQaResponsibleName(existingReview.qa_responsible_name ?? "");
-      setQaResponsibleEmail(existingReview.qa_responsible_email ?? "");
+      const savedName = existingReview.qa_responsible_name ?? "";
+      const savedEmail = existingReview.qa_responsible_email ?? "";
+      if (savedName || savedEmail) {
+        setQaResponsibleName(savedName);
+        setQaResponsibleEmail(savedEmail);
+      } else if (!qaManuallyChangedRef.current) {
+        const defaultRafael =
+          findDefaultQaIdentityFromUsers(cachedTelaQaUsers ?? qaUsers) ??
+          findDefaultQaIdentityFromMembers(azureMembers, developers) ??
+          DEFAULT_QA_FALLBACK;
+        setQaResponsibleName(defaultRafael.name);
+        setQaResponsibleEmail(defaultRafael.email);
+      }
       setNotes(existingReview.notes ?? "");
     } else {
       setStatus("pendente");
       setHasChanges(false);
       setDeveloperId("");
-      setQaResponsibleName("");
-      setQaResponsibleEmail("");
+      if (!qaManuallyChangedRef.current) {
+        const defaultRafael =
+          findDefaultQaIdentityFromUsers(cachedTelaQaUsers ?? qaUsers) ??
+          findDefaultQaIdentityFromMembers(azureMembers, developers) ??
+          DEFAULT_QA_FALLBACK;
+        setQaResponsibleName(defaultRafael.name);
+        setQaResponsibleEmail(defaultRafael.email);
+      }
       setNotes("");
     }
 
@@ -664,6 +732,19 @@ function ScreenWorkspaceInner() {
       { value: "", label: "Sem QA responsável" },
     ];
     const seen = new Set<string>();
+    for (const u of qaUsers) {
+      const dedupe = (u.email || u.full_name).toLowerCase();
+      if (seen.has(dedupe)) continue;
+      seen.add(dedupe);
+      opts.push({
+        value: `${u.email || ""}|||${u.full_name}`,
+        label: u.full_name,
+        description: u.email,
+        avatarText: u.full_name.slice(0, 2).toUpperCase(),
+        avatarColor: "#059669",
+        badge: u.job_title || "QA",
+      });
+    }
     for (const m of azureMembers) {
       const dedupe = (m.uniqueName || m.displayName).toLowerCase();
       if (seen.has(dedupe)) continue;
@@ -703,7 +784,7 @@ function ScreenWorkspaceInner() {
       });
     }
     return opts;
-  }, [azureMembers, developers, qaSelectValue, qaResponsibleName, qaResponsibleEmail]);
+  }, [qaUsers, azureMembers, developers, qaSelectValue, qaResponsibleName, qaResponsibleEmail]);
 
   const activeProgression = getScreenProgressionStatus(screenKey);
   const selectedProgressionId =
@@ -1667,6 +1748,7 @@ function ScreenWorkspaceInner() {
                 searchable
                 value={qaSelectValue}
                 onChange={(encoded) => {
+                  qaManuallyChangedRef.current = true;
                   if (!encoded) {
                     setQaResponsibleName("");
                     setQaResponsibleEmail("");

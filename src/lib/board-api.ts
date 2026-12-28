@@ -1,3 +1,8 @@
+import {
+  DEFAULT_QA_FALLBACK,
+  findDefaultQaIdentityFromUsers,
+  type DefaultQaIdentity,
+} from "./default-qa";
 import { QA_ATTACHMENTS_BUCKET, supabase } from "./supabase";
 import {
   extractAllImageUrls,
@@ -470,6 +475,39 @@ export async function deleteBoardLane(
 // CARDS CRUD & COLUMN DRAG-AND-DROP
 // ============================================================================
 
+let cachedDefaultQa: DefaultQaIdentity | null = null;
+
+async function resolveDefaultQaResponsible(): Promise<DefaultQaIdentity> {
+  if (cachedDefaultQa) return cachedDefaultQa;
+  if (typeof window !== "undefined") {
+    try {
+      const res = await fetch("/api/users", { cache: "no-store" });
+      if (res.ok) {
+        const data = (await res.json()) as {
+          ok?: boolean;
+          users?: Array<{
+            full_name?: string | null;
+            email?: string | null;
+            job_title?: string | null;
+            active?: boolean | null;
+            approval_status?: string | null;
+          }>;
+        };
+        if (data?.ok && Array.isArray(data.users)) {
+          const found = findDefaultQaIdentityFromUsers(data.users);
+          if (found) {
+            cachedDefaultQa = found;
+            return found;
+          }
+        }
+      }
+    } catch {
+      // Fallback para o padrão Rafael
+    }
+  }
+  return DEFAULT_QA_FALLBACK;
+}
+
 export async function createBoardCard(payload: {
   screen_review_id?: string | null;
   column_id: string;
@@ -503,6 +541,19 @@ export async function createBoardCard(payload: {
   position: number;
   pendingFiles?: File[];
 }): Promise<QaBoardCard> {
+  const qaUnset =
+    payload.qa_responsible_name === undefined &&
+    payload.qa_responsible_email === undefined;
+  const resolvedDefaultQa = qaUnset
+    ? await resolveDefaultQaResponsible()
+    : null;
+  const qaName = qaUnset
+    ? resolvedDefaultQa!.name
+    : (payload.qa_responsible_name ?? "").trim();
+  const qaEmail = qaUnset
+    ? resolvedDefaultQa!.email
+    : (payload.qa_responsible_email ?? "").trim();
+
   const { data, error } = await supabase
     .from("qa_board_cards")
     .insert({
@@ -517,8 +568,8 @@ export async function createBoardCard(payload: {
       screen_name: payload.screen_name,
       module_name: payload.module_name,
       developer_id: payload.developer_id || null,
-      qa_responsible_name: (payload.qa_responsible_name ?? "").trim(),
-      qa_responsible_email: (payload.qa_responsible_email ?? "").trim(),
+      qa_responsible_name: qaName,
+      qa_responsible_email: qaEmail,
       parent_card_id: payload.parent_card_id ?? null,
       azure_parent_work_item_id: payload.azure_parent_work_item_id ?? null,
       severity: payload.severity || "3 - Medium",
@@ -546,8 +597,7 @@ export async function createBoardCard(payload: {
   ];
   if (payload.screen_name) parts.push(`Tela: ${payload.screen_name}`);
   if (payload.developer_name) parts.push(`Responsável: ${payload.developer_name}`);
-  if (payload.qa_responsible_name?.trim())
-    parts.push(`QA: ${payload.qa_responsible_name.trim()}`);
+  if (qaName) parts.push(`QA: ${qaName}`);
 
   await supabase.from("qa_board_card_history").insert({
     card_id: card.id,
@@ -1370,6 +1420,9 @@ export async function syncScreenReviewToBoardCard(params: {
     .eq("column_id", chosenCol.id);
   if (countErr) throw countErr;
 
+  const hasReviewQa = Boolean(
+    review.qa_responsible_name?.trim() || review.qa_responsible_email?.trim()
+  );
   const created = await createBoardCard({
     screen_review_id: review.id,
     column_id: chosenCol.id,
@@ -1385,8 +1438,12 @@ export async function syncScreenReviewToBoardCard(params: {
     module_name: review.module_name,
     developer_id: review.developer_id,
     developer_name: developerName,
-    qa_responsible_name: review.qa_responsible_name ?? "",
-    qa_responsible_email: review.qa_responsible_email ?? "",
+    qa_responsible_name: hasReviewQa
+      ? review.qa_responsible_name ?? ""
+      : undefined,
+    qa_responsible_email: hasReviewQa
+      ? review.qa_responsible_email ?? ""
+      : undefined,
     occurred_at: occurredAt,
     due_date: null,
     tags: baseTags,

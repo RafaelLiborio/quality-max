@@ -69,6 +69,10 @@ import {
   syncQaAutoBlockIntoDescription,
 } from "@/lib/board-card-template";
 import { upsertScreenProgression } from "@/lib/qa-api";
+import {
+  DEFAULT_QA_FALLBACK,
+  findDefaultQaIdentityFromUsers,
+} from "@/lib/default-qa";
 import { hasInlineDataImageHtml } from "@/lib/clipboard-html";
 import { detectScreenForCard } from "@/lib/screen-matcher";
 import {
@@ -279,6 +283,7 @@ function BoardCardDrawerContent({
   const [attBrokenIds, setAttBrokenIds] = useState<Record<string, boolean>>({});
   const backdropMouseDownRef = useRef(false);
   const initialSnapshotRef = useRef<string>("");
+  const qaManuallyChangedRef = useRef(false);
 
   const buildSnapshot = (vals: {
     title: string;
@@ -306,12 +311,38 @@ function BoardCardDrawerContent({
         );
         cachedQaOnlyUsers = filtered;
         setQaUsers(filtered);
+
+        const parentHasQa = Boolean(
+          parentCardForBug?.qa_responsible_name?.trim() ||
+            parentCardForBug?.qa_responsible_email?.trim()
+        );
+        if (!card && !parentHasQa && !qaManuallyChangedRef.current) {
+          const defaultRafael =
+            findDefaultQaIdentityFromUsers(filtered) ??
+            findDefaultQaIdentityFromUsers(data.users);
+          if (defaultRafael) {
+            setQaResponsibleName(defaultRafael.name);
+            setQaResponsibleEmail(defaultRafael.email);
+            if (initialSnapshotRef.current) {
+              try {
+                const parsedSnap = JSON.parse(
+                  initialSnapshotRef.current
+                ) as Record<string, unknown>;
+                parsedSnap.qaResponsibleName = defaultRafael.name;
+                parsedSnap.qaResponsibleEmail = defaultRafael.email;
+                initialSnapshotRef.current = JSON.stringify(parsedSnap);
+              } catch {
+                // ignore malformed snapshot
+              }
+            }
+          }
+        }
       })
       .catch(() => {});
     return () => {
       cancelled = true;
     };
-  }, [open]);
+  }, [open, card, parentCardForBug]);
 
   const azureCanPush = Boolean(
     azureConfig?.enabled && azureConfig?.has_token
@@ -351,6 +382,10 @@ function BoardCardDrawerContent({
 
   useEffect(() => {
     if (!open) return;
+    qaManuallyChangedRef.current = false;
+    const defaultRafael =
+      findDefaultQaIdentityFromUsers(cachedQaOnlyUsers ?? []) ??
+      DEFAULT_QA_FALLBACK;
     if (card) {
       const initialKey = card.screen_key ?? "";
       setTitle(card.title);
@@ -397,8 +432,20 @@ function BoardCardDrawerContent({
           : ""
       );
       setDeveloperId(parentCardForBug.developer_id ?? "");
-      setQaResponsibleName(parentCardForBug.qa_responsible_name ?? "");
-      setQaResponsibleEmail(parentCardForBug.qa_responsible_email ?? "");
+      const parentHasQa = Boolean(
+        parentCardForBug.qa_responsible_name?.trim() ||
+          parentCardForBug.qa_responsible_email?.trim()
+      );
+      setQaResponsibleName(
+        parentHasQa
+          ? parentCardForBug.qa_responsible_name ?? ""
+          : defaultRafael.name
+      );
+      setQaResponsibleEmail(
+        parentHasQa
+          ? parentCardForBug.qa_responsible_email ?? ""
+          : defaultRafael.email
+      );
       setSeverity("3 - Medium");
       setOccurredAt(toLocalDateTimeInput());
       setDueDate("");
@@ -433,8 +480,8 @@ function BoardCardDrawerContent({
           : ""
       );
       setDeveloperId("");
-      setQaResponsibleName("");
-      setQaResponsibleEmail("");
+      setQaResponsibleName(defaultRafael.name);
+      setQaResponsibleEmail(defaultRafael.email);
       setSeverity("3 - Medium");
       setOccurredAt(toLocalDateTimeInput());
       setDueDate("");
@@ -484,8 +531,16 @@ function BoardCardDrawerContent({
           parentCardForBug.column_id || defaultColumnId || columns[0]?.id || "",
         screenKey: parentCardForBug.screen_key ?? defaultScreenKey,
         developerId: parentCardForBug.developer_id ?? "",
-        qaResponsibleName: parentCardForBug.qa_responsible_name ?? "",
-        qaResponsibleEmail: parentCardForBug.qa_responsible_email ?? "",
+        qaResponsibleName:
+          parentCardForBug.qa_responsible_name?.trim() ||
+          parentCardForBug.qa_responsible_email?.trim()
+            ? parentCardForBug.qa_responsible_name ?? ""
+            : defaultRafael.name,
+        qaResponsibleEmail:
+          parentCardForBug.qa_responsible_name?.trim() ||
+          parentCardForBug.qa_responsible_email?.trim()
+            ? parentCardForBug.qa_responsible_email ?? ""
+            : defaultRafael.email,
         dueDate: "",
         dueDateOwner: null,
         tagsText: (parentCardForBug.tags ?? [])
@@ -500,8 +555,8 @@ function BoardCardDrawerContent({
         columnId: defaultColumnId || columns[0]?.id || "",
         screenKey: defaultScreenKey,
         developerId: "",
-        qaResponsibleName: "",
-        qaResponsibleEmail: "",
+        qaResponsibleName: defaultRafael.name,
+        qaResponsibleEmail: defaultRafael.email,
         dueDate: "",
         dueDateOwner: null,
         tagsText: "",
@@ -1996,6 +2051,7 @@ function BoardCardDrawerContent({
                   searchable
                   value={qaSelectValue}
                   onChange={(encoded) => {
+                    qaManuallyChangedRef.current = true;
                     const parsed = decodeQaIdentity(encoded);
                     setQaResponsibleName(parsed.name);
                     setQaResponsibleEmail(parsed.email);
